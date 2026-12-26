@@ -78,9 +78,19 @@ jobs:
 
       - name: Build libphonon from source (IPP off, minimal profile)
         working-directory: steam-audio-src/core/build
+        # Direct cmake instead of build.py --minimal: AVX must be
+        # off because upstream adds -fabi-version=6 with AVX, which
+        # breaks GCC 13 libstdc++ <future> (verified locally).
         run: |
           set -o pipefail
-          python3 build.py --minimal 2>&1 | tee build.log || {
+          { cmake -S ../.. -B . -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/steam-audio-src/core/bin" \
+              -DSTEAMAUDIO_BUILD_ITESTS=FALSE -DSTEAMAUDIO_BUILD_BENCHMARKS=FALSE \
+              -DSTEAMAUDIO_BUILD_SAMPLES=FALSE -DSTEAMAUDIO_BUILD_DOCS=FALSE \
+              -DSTEAMAUDIO_ENABLE_IPP=FALSE -DSTEAMAUDIO_ENABLE_EMBREE=FALSE \
+              -DSTEAMAUDIO_ENABLE_RADEONRAYS=FALSE -DSTEAMAUDIO_ENABLE_TRUEAUDIONEXT=FALSE \
+              -DSTEAMAUDIO_ENABLE_AVX=FALSE \
+            && cmake --build . --parallel 4 && cmake --install . ; } 2>&1 | tee build.log || {
             echo "::error::libphonon build failed; tail:"
             grep -m 20 -E 'error:|Error' build.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
