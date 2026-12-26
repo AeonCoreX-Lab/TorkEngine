@@ -56,7 +56,13 @@ jobs:
           set -o pipefail
           for dep in flatbuffers pffft zlib mysofa; do
             echo "=== dependency: $dep"
-            python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log
+            ok=0
+            for attempt in 1 2 3; do
+              if python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log; then ok=1; break; fi
+              echo "retry $dep (attempt $attempt failed)"
+              sleep 10
+            done
+            test "$ok" = 1
           done
 
       - name: Verify fetched dependencies layout
