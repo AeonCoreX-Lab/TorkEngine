@@ -1,27 +1,57 @@
 //! tork_ocean — FFT ocean, Tessendorf waves, own implementation.
 //!
 //! Phillips spectrum initial amplitudes, time-evolved dispersion
-//! w(k) = sqrt(g|k|), inverse FFT to height + choppy displacement +
-//! normals. CPU reference implementation; GPU compute port queued
-//! (same math, shader side). Algorithm from Tessendorf's
-//! "Simulating Ocean Water" (SIGGRAPH course notes).
+//! `omega(k) = sqrt(g|k|)`, inverse FFT to height + choppy
+//! displacement + normals. Algorithm from Tessendorf's "Simulating
+//! Ocean Water" (SIGGRAPH course notes, 2001); no third-party ocean
+//! code is used.
+//!
+//! Two execution paths share one parameter contract
+//! ([`contract::OceanParams`]):
+//!
+//! - [`Ocean`] — the CPU reference. Any power-of-two grid; the
+//!   ground truth the GPU path is checked against.
+//! - [`gpu`] — GLSL compute shaders for Godot's RenderingDevice
+//!   (evolve -> IFFT rows/columns x3 fields -> assemble), grid
+//!   16..=256. Source-complete and contract-tested; not yet
+//!   GPU-dispatched in this environment (see [`gpu`] docs).
 
+pub mod contract;
+pub mod gpu;
+
+pub use contract::{DispatchPlan, OceanParams, ParamError, SpectrumSample};
+
+use contract::evolve_spectrum;
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Default)]
-struct Cpx { re: f32, im: f32 }
+struct Cpx {
+    re: f32,
+    im: f32,
+}
 impl Cpx {
-    fn add(self, o: Cpx) -> Cpx { Cpx { re: self.re + o.re, im: self.im + o.im } }
-    fn sub(self, o: Cpx) -> Cpx { Cpx { re: self.re - o.re, im: self.im - o.im } }
-    fn mul(self, o: Cpx) -> Cpx {
-        Cpx { re: self.re * o.re - self.im * o.im, im: self.re * o.im + self.im * o.re }
+    fn add(self, o: Cpx) -> Cpx {
+        Cpx { re: self.re + o.re, im: self.im + o.im }
     }
-    fn scale(self, s: f32) -> Cpx { Cpx { re: self.re * s, im: self.im * s } }
-    fn conj(self) -> Cpx { Cpx { re: self.re, im: -self.im } }
-    fn exp_i(theta: f32) -> Cpx { Cpx { re: theta.cos(), im: theta.sin() } }
+    fn sub(self, o: Cpx) -> Cpx {
+        Cpx { re: self.re - o.re, im: self.im - o.im }
+    }
+    fn mul(self, o: Cpx) -> Cpx {
+        Cpx {
+            re: self.re * o.re - self.im * o.im,
+            im: self.re * o.im + self.im * o.re,
+        }
+    }
+    fn scale(self, s: f32) -> Cpx {
+        Cpx { re: self.re * s, im: self.im * s }
+    }
+    fn exp_i(theta: f32) -> Cpx {
+        Cpx { re: theta.cos(), im: theta.sin() }
+    }
 }
 
-/// In-place iterative radix-2 FFT (inverse when `inverse`).
+/// In-place iterative radix-2 FFT (inverse when `inverse`, with the
+/// 1/N scale the GPU IFFT stage also applies per axis).
 fn fft(values: &mut [Cpx], inverse: bool) {
     let n = values.len();
     let mut j = 0usize;
@@ -32,7 +62,9 @@ fn fft(values: &mut [Cpx], inverse: bool) {
             bit >>= 1;
         }
         j ^= bit;
-        if i < j { values.swap(i, j); }
+        if i < j {
+            values.swap(i, j);
+        }
     }
     let mut len = 2;
     while len <= n {
@@ -52,7 +84,9 @@ fn fft(values: &mut [Cpx], inverse: bool) {
     }
     if inverse {
         let s = 1.0 / n as f32;
-        for v in values.iter_mut() { *v = v.scale(s); }
+        for v in values.iter_mut() {
+            *v = v.scale(s);
+        }
     }
 }
 
@@ -62,9 +96,13 @@ fn ifft2(grid: &mut [Cpx], n: usize) {
     }
     let mut column = vec![Cpx::default(); n];
     for x in 0..n {
-        for y in 0..n { column[y] = grid[y * n + x]; }
+        for y in 0..n {
+            column[y] = grid[y * n + x];
+        }
         fft(&mut column, true);
-        for y in 0..n { grid[y * n + x] = column[y]; }
+        for y in 0..n {
+            grid[y * n + x] = column[y];
+        }
     }
 }
 
@@ -82,14 +120,12 @@ fn gaussian(rng: &mut u64) -> f32 {
     (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
 }
 
+/// One ocean tile: parameters plus the initial spectrum `h0`
+/// derived from them. The same `h0` feeds the CPU reference and is
+/// uploaded once for the GPU path, so both render the same sea.
 pub struct Ocean {
-    pub size: usize,        // grid N (power of two)
-    pub patch: f32,         // world size of the tile, metres
-    pub amplitude: f32,
-    pub wind_speed: f32,
-    pub wind_dir: (f32, f32),
-    pub choppiness: f32,
-    h0: Vec<Cpx>,
+    params: OceanParams,
+    h0: Vec<SpectrumSample>,
 }
 
 pub struct OceanFrame {
@@ -100,87 +136,69 @@ pub struct OceanFrame {
 }
 
 impl Ocean {
+    /// Convenience constructor (amplitude 1, wind +X, choppiness 1).
+    /// Panics on invalid parameters; use [`Ocean::from_params`] for
+    /// the checked path.
     pub fn new(size: usize, patch: f32, wind_speed: f32, seed: u64) -> Self {
-        assert!(size.is_power_of_two());
-        let mut ocean = Self {
-            size, patch, amplitude: 1.0, wind_speed,
-            wind_dir: (1.0, 0.0), choppiness: 1.0,
-            h0: vec![Cpx::default(); size * size],
-        };
-        ocean.build_spectrum(seed);
-        ocean
+        Self::from_params(OceanParams {
+            size,
+            patch,
+            wind_speed,
+            seed,
+            ..OceanParams::default()
+        })
+        .expect("invalid ocean parameters")
     }
 
-    fn wave_vector(&self, x: usize, y: usize) -> (f32, f32) {
-        let n = self.size as i32;
-        let kx = (if (x as i32) < n / 2 { x as i32 } else { x as i32 - n }) as f32
-            * 2.0 * PI / self.patch;
-        let ky = (if (y as i32) < n / 2 { y as i32 } else { y as i32 - n }) as f32
-            * 2.0 * PI / self.patch;
-        (kx, ky)
-    }
-
-    fn phillips(&self, kx: f32, ky: f32) -> f32 {
-        let k2 = kx * kx + ky * ky;
-        if k2 < 1e-8 { return 0.0; }
-        let k = k2.sqrt();
-        let l = self.wind_speed * self.wind_speed / 9.81;
-        let dot = (kx * self.wind_dir.0 + ky * self.wind_dir.1) / k;
-        self.amplitude * (-1.0 / (k2 * l * l)).exp() / (k2 * k2) * dot * dot
-    }
-
-    fn build_spectrum(&mut self, seed: u64) {
-        let mut rng = seed;
-        for y in 0..self.size {
-            for x in 0..self.size {
-                let (kx, ky) = self.wave_vector(x, y);
-                let p = self.phillips(kx, ky).sqrt() / std::f32::consts::SQRT_2;
-                self.h0[y * self.size + x] = Cpx {
-                    re: gaussian(&mut rng) * p,
-                    im: gaussian(&mut rng) * p,
-                };
-            }
-        }
-    }
-
-    /// Evaluate the ocean surface at time `t` (seconds).
-    pub fn evaluate(&self, t: f32) -> OceanFrame {
-        let n = self.size;
-        let mut height = vec![Cpx::default(); n * n];
-        let mut disp_x = vec![Cpx::default(); n * n];
-        let mut disp_z = vec![Cpx::default(); n * n];
+    pub fn from_params(params: OceanParams) -> Result<Self, ParamError> {
+        params.validate()?;
+        let mut rng = params.seed;
+        let n = params.size;
+        let mut h0 = vec![[0.0f32; 2]; n * n];
         for y in 0..n {
             for x in 0..n {
-                let idx = y * n + x;
-                let (kx, ky) = self.wave_vector(x, y);
-                let k = (kx * kx + ky * ky).sqrt();
-                let omega = (9.81 * k).sqrt();
-                // h(k,t) = h0(k) e^{iwt} + conj(h0(-k)) e^{-iwt}
-                let mx = (n - x) % n;
-                let my = (n - y) % n;
-                let h = self.h0[idx].mul(Cpx::exp_i(omega * t))
-                    .add(self.h0[my * n + mx].conj().mul(Cpx::exp_i(-omega * t)));
-                height[idx] = h;
-                if k > 1e-8 {
-                    // Choppy displacement: -i * (k/|k|) * h
-                    let factor = Cpx { re: 0.0, im: -self.choppiness };
-                    disp_x[idx] = h.mul(factor).scale(kx / k);
-                    disp_z[idx] = h.mul(factor).scale(ky / k);
-                }
+                let (kx, ky) = params.wave_vector(x, y);
+                let p = params.phillips(kx, ky).sqrt() / std::f32::consts::SQRT_2;
+                h0[y * n + x] = [gaussian(&mut rng) * p, gaussian(&mut rng) * p];
             }
         }
+        Ok(Ocean { params, h0 })
+    }
+
+    pub fn params(&self) -> &OceanParams {
+        &self.params
+    }
+
+    /// The initial spectrum `h0(k)`, row-major `size*size` complex
+    /// samples — exactly the buffer uploaded to the GPU evolve
+    /// stage's binding 0.
+    pub fn initial_spectrum(&self) -> &[SpectrumSample] {
+        &self.h0
+    }
+
+    /// Evaluate the ocean surface at time `t` (seconds), CPU
+    /// reference path.
+    pub fn evaluate(&self, t: f32) -> OceanFrame {
+        let n = self.params.size;
+        let (height, disp_x, disp_z) = evolve_spectrum(&self.params, &self.h0, t);
+        let to_cpx = |v: &[SpectrumSample]| -> Vec<Cpx> {
+            v.iter().map(|s| Cpx { re: s[0], im: s[1] }).collect()
+        };
+        let mut height = to_cpx(&height);
+        let mut disp_x = to_cpx(&disp_x);
+        let mut disp_z = to_cpx(&disp_z);
         ifft2(&mut height, n);
         ifft2(&mut disp_x, n);
         ifft2(&mut disp_z, n);
         let sign = |x: usize, y: usize| if (x + y) % 2 == 0 { 1.0 } else { -1.0 };
-        let heights: Vec<f32> = (0..n * n)
-            .map(|i| height[i].re * sign(i % n, i / n) ).collect();
-        let displacement_x: Vec<f32> = (0..n * n)
-            .map(|i| disp_x[i].re * sign(i % n, i / n) ).collect();
-        let displacement_z: Vec<f32> = (0..n * n)
-            .map(|i| disp_z[i].re * sign(i % n, i / n) ).collect();
+        let field = |grid: &[Cpx]| -> Vec<f32> {
+            (0..n * n).map(|i| grid[i].re * sign(i % n, i / n)).collect()
+        };
+        let heights = field(&height);
+        let displacement_x = field(&disp_x);
+        let displacement_z = field(&disp_z);
         // Normals from height gradient (central differences, wrapping).
-        let cell = self.patch / n as f32;
+        let cell = self.params.patch / n as f32;
         let mut normals = vec![[0.0f32, 1.0, 0.0]; n * n];
         for y in 0..n {
             for x in 0..n {
