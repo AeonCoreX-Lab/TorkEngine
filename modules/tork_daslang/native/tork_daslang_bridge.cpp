@@ -27,9 +27,12 @@ namespace {
 // daslang module state is process-global: initialize once and
 // never shut down while hosts may still be created (Shutdown +
 // re-Initialize is not a supported host pattern upstream).
-std::once_flag g_init_once;
+std::mutex g_init_mutex;
+bool g_initialized = false;
+int g_host_refs = 0;
 void ensure_initialized() {
-    std::call_once(g_init_once, [] {
+    std::lock_guard<std::mutex> lock(g_init_mutex);
+    if (!g_initialized) {
         NEED_ALL_DEFAULT_MODULES;
         Module::Initialize();
         // daslib/*.das are resolved from the das root; honour
@@ -38,10 +41,8 @@ void ensure_initialized() {
         if (const char* root = std::getenv("DAS_ROOT")) {
             setDasRoot(root);
         }
-        // Balance Initialize at process exit; upstream treats
-        // an unbalanced exit as fatal.
-        std::atexit([] { Module::Shutdown(); });
-    });
+        g_initialized = true;
+    }
 }
 
 // Host functions: daslang's addExtern binds a compile-time
@@ -144,10 +145,23 @@ extern "C" {
 
 tork_daslang_host* tork_daslang_create(void) {
     ensure_initialized();
+    std::lock_guard<std::mutex> lock(g_init_mutex);
+    ++g_host_refs;
     return new tork_daslang_host();
 }
 
-void tork_daslang_destroy(tork_daslang_host* host) { delete host; }
+void tork_daslang_destroy(tork_daslang_host* host) {
+    delete host;
+    // Balance Initialize when the last host goes away;
+    // upstream treats an unbalanced exit as fatal, and
+    // Shutdown from atexit segfaults against static teardown.
+    std::lock_guard<std::mutex> lock(g_init_mutex);
+    if (--g_host_refs <= 0 && g_initialized) {
+        Module::Shutdown();
+        g_initialized = false;
+        g_host_refs = 0;
+    }
+}
 
 int32_t tork_daslang_register_function(tork_daslang_host* host,
                                        const char* signature,
