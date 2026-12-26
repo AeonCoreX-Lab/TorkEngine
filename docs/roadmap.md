@@ -402,3 +402,29 @@ RenderingDevice), FleX/XeSS never default.
   `core/` vs `core/build/`); workflow fixed, re-dispatch pending.
 - See `docs/production-readiness.md` for the honest usable-now vs
   needs-device split.
+
+## Allocator / modding / debug / scripting run (2026-12-26)
+Registry 82 -> 86 modules, 78 -> 82 integrated. Default physics
+stays Jolt, one renderer, FleX/XeSS never default.
+
+- `tork_alloc`: mimalloc opt-in global allocator (MIT verified,
+  feature default off) + arena/pool/generational-handle/scratch
+  allocators and budgets (14 tests off / 16 on).
+- Crash reporting in `tork_crash` (17 tests): panic hook,
+  breadcrumbs, consent-gated upload payload, redaction, atomic
+  on-disk queue. Crashpad Apache-2.0 verified; Sentry client MIT,
+  server FSL — own implementation, no minidump yet.
+- `tork_modding` (19 tests): deterministic sandboxed bytecode VM,
+  fuel/memory/call limits, host whitelist, manifest permissions.
+  Wasmtime (Apache-2.0 WITH LLVM-exception) and LuaJIT (MIT)
+  verified as optional future backends, not linked.
+- `tork_debugui` (30 tests): immediate-mode debug overlay, ECS
+  inspector, perf graphs, gizmos, draw-list layer (GPU wiring
+  queued). Dear ImGui / ImGuizmo MIT verified as references.
+- `tork_daslang` (16 tests): optional daslang scripting host
+  (BSD-3-Clause verified from upstream LICENSE, attribution
+  required), manifest/bindings/hot-reload/sandbox limits;
+  native SDK build/link queued, never default scripting.
+- CI: `build-linux` success and new headless `module-tests`
+  workflow success; Steam Audio native build still in progress
+  at last check.
