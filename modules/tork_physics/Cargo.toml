@@ -3,7 +3,8 @@ name = "tork_physics"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian/Bullet/ReactPhysics3D/Newton/PhysX-style own solvers (opt-in)"
+description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian/Bullet/ReactPhysics3D/Newton/PhysX-style own solvers and real upstream engines (all opt-in)"
+build = "build/main.rs"
 
 # One feature per backend; a game compiles only the engines it uses.
 # Runtime selection is Backend + create_world() in src/backend.rs:
@@ -35,17 +36,47 @@ avian = []
 # NewtonStyleWorld: high-iteration substeps + island sleep;
 # PhysXStyleWorld: TGS substeps + speculative contacts). NOT the
 # upstream engines: no upstream code is linked or copied, and no
-# dependency is pulled in. Upstream licences for reference:
-# Bullet zlib, ReactPhysics3D zlib (expected), Newton zlib
-# (expected), PhysX BSD-3 (expected) -- verify from source before
-# linking any upstream code. Opt-in only; default stays Jolt.
+# dependency is pulled in. Opt-in only; default stays Jolt.
 bullet = []
 reactphysics3d = []
 newton = []
 physx = []
 
+# Real upstream engines (opt-in only, never default; default
+# physics stays Jolt). Licences verified 2026-12-26 from each
+# official repo's LICENSE at the pinned tag -- see
+# docs/upstream-backends.md and build/pins.rs.
+# Avian: avian3d crate, MIT OR Apache-2.0, exact pin. Pulls the
+# Bevy ECS (bevy_app/ecs/math/transform) -- that weight is why
+# it is opt-in and the own-code `avian` style backend exists.
+avian-upstream = ["dep:avian3d", "dep:bevy"]
+# Bullet tag 3.25, zlib (Extras + examples/ThirdPartyLibs
+# excluded upstream, never compiled here). C++ FFI bridge in
+# native/bullet_bridge.cpp; build/ fetches the pinned source
+# (or TORK_BULLET_DIR / vendor/bullet/).
+bullet-upstream = []
+# ReactPhysics3D tag v0.10.2, zlib. Same FFI pattern
+# (TORK_REACTPHYSICS3D_DIR / vendor/reactphysics3d/).
+reactphysics3d-upstream = []
+# Newton Dynamics tag v4.02, zlib. Same FFI pattern over
+# Newton's C++ API (TORK_NEWTON_DIR / vendor/newton/).
+newton-upstream = []
+# NVIDIA PhysX tag ovphysx-0.8.1 (SDK 5.13.0): physx/ source
+# Apache-2.0, but prebuilt binaries/SDK distributions are
+# under NVIDIA Omniverse terms -- source build only, ship the
+# Apache notice + THIRD_PARTY_NOTICES, optional only, NEVER a
+# default. Needs a PhysX SDK built from the pinned source:
+# TORK_PHYSX_DIR (see docs/upstream-backends.md).
+physx-upstream = []
+
 [dependencies]
 rapier3d = { version = "0.22", optional = true }
+# Exact pin: Avian is version-locked to Bevy (0.8 <-> Bevy 0.20);
+# a floating requirement would silently change the ECS version.
+avian3d = { version = "=0.8.0", optional = true, default-features = false, features = ["3d", "parry-f32", "xpbd_joints"] }
+# Bevy is Avian's ECS; version-locked to avian3d 0.8 (Bevy 0.20).
+# Minimal feature set: app/ecs/time/transform only, no render.
+bevy = { version = "0.20", optional = true, default-features = false, features = ["std", "bevy_log", "bevy_asset"] }
 
 # The bench and the Rapier integration tests need the implemented
 # backend; without the feature they are skipped, not broken.
