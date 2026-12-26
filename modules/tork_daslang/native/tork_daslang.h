@@ -1,11 +1,12 @@
 /* tork_daslang.h — C ABI for the TorkEngine <-> daslang bridge.
  *
- * Declaration only: the C++ implementation against the real daslang
- * SDK (GaijinEntertainment/daScript, BSD-3-Clause) is queued, not
- * built or linked yet. The Rust side (src/ffi.rs) mirrors these
- * declarations and returns a typed NotImplemented error while the
- * `daslang-ffi` feature is on but the SDK is not linked — there is
- * no stub implementation and no silent fallback.
+ * Implemented by native/tork_daslang_bridge.cpp against the real
+ * daslang SDK (GaijinEntertainment/daScript, BSD-3-Clause; pin in
+ * the crate README). Without the `daslang-ffi` feature nothing is
+ * linked and Rust entry points return a typed FeatureDisabled
+ * error — no silent fallback. Host functions are bound into a
+ * process-global `tork_host` daslang module (scripts write
+ * `require tork_host`) as `def name() : int`.
  */
 #ifndef TORK_DASLANG_H
 #define TORK_DASLANG_H
@@ -62,9 +63,15 @@ int32_t tork_daslang_compile(tork_daslang_host *host,
                              tork_daslang_diagnostic_fn on_diagnostic,
                              void *user_data);
 
-/* Call a compiled script function by name. Fuel/time/memory are
- * enforced against the limits given at compile time. */
+/* Call a compiled script function by name. */
 int32_t tork_daslang_call(tork_daslang_host *host, const char *function_name);
+
+/* Call a compiled script function and read its int result. */
+int32_t tork_daslang_call_int(tork_daslang_host *host,
+                              const char *function_name, int64_t *out);
+
+/* Last bridge/SDK error text (owned by the host, do not free). */
+const char *tork_daslang_last_error(tork_daslang_host *host);
 
 #ifdef __cplusplus
 } /* extern "C" */
