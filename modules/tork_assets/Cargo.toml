@@ -1,0 +1,9 @@
+[package]
+name = "tork_assets"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Asset dependency graph and incremental cooking for TorkEngine (O3DE-inspired, own implementation)"
+
+[profile.release]
+opt-level = 3
