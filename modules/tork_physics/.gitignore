@@ -1,0 +1,8 @@
+# The repo-root .gitignore ignores `upstream/` (the Godot
+# checkout) at any depth; our own src/upstream/ module is
+# TorkEngine code and must be tracked.
+!/src/upstream/
+!/src/upstream/**
+# User-vendored upstream engine checkouts stay local, under
+# their own licences; TorkEngine does not vendor them.
+vendor/
