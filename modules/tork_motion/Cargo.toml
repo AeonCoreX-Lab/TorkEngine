@@ -1,0 +1,9 @@
+[package]
+name = "tork_motion"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Motion matching for TorkEngine: motion database, normalised feature vectors, KD-tree nearest search, inertialisation blending, procedural walk/run/idle clips (own implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
