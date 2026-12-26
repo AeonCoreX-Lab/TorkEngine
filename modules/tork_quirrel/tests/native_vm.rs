@@ -26,7 +26,9 @@ fn native_vm_compiles_calls_and_resumes_generator() {
         "function tork_smoke() { return 40 + 2; }\n\
          function tork_counter() { yield 1; yield 2; yield 3; }\n\
          class TorkThing { value = 7; function get() { return value; } }\n\
-         function tork_class_value() { local t = TorkThing(); return t.get(); }\n",
+         function tork_class_value() { local t = TorkThing(); return t.get(); }\n\
+         return { tork_smoke = tork_smoke, tork_counter = tork_counter,\n\
+                  tork_class_value = tork_class_value };\n",
     )
     .unwrap();
     let prev = std::env::current_dir().unwrap();
