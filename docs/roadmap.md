@@ -428,3 +428,18 @@ stays Jolt, one renderer, FleX/XeSS never default.
 - CI: `build-linux` success and new headless `module-tests`
   workflow success; Steam Audio native build still in progress
   at last check.
+
+## Quirrel / Lua scripting + s&box study (2026-12-26)
+Registry 86 -> 88 modules, 82 -> 84 integrated.
+
+- `tork_quirrel` (20 tests): optional Quirrel host layer,
+  MIT verified from upstream COPYRIGHT (Squirrel fork,
+  attribution required); native VM build/link queued.
+- `tork_lua`: real sandboxed Lua 5.4.7 via mlua (both MIT
+  verified), feature default off, no os/io/package/debug,
+  instruction/memory limits, host whitelist.
+- Study: Facepunch sbox-public cloned shallow to
+  `~/workspace/study/sbox-public` (269 MB); MIT for C#
+  engine/editor/Borealis renderer, native Source 2 binaries
+  under s&box EULA and not in repo. Ideas in
+  `docs/sbox-study.md`; no code copied.
