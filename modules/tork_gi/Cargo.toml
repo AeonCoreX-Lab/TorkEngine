@@ -1,0 +1,9 @@
+[package]
+name = "tork_gi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Voxel SDF brick grid (Brixelizer-style) and 2D radiance cascades for TorkEngine, own implementation"
+
+[profile.release]
+opt-level = 3
