@@ -1,0 +1,12 @@
+[package]
+name = "tork_replay"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Match replay and low-latency client layer for TorkEngine: input/state stream recording encode/decode round-trip, observer free-camera and x-ray outline selection, sub-frame input queue with anti-lag frame pacing, Opus-frame-size voice packet framing (no codec)"
+
+# Zero external dependencies: std only.
+[dependencies]
+
+[profile.release]
+opt-level = 3
