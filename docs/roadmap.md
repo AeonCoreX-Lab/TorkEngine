@@ -79,11 +79,15 @@ until its registry status says so.
    non-open component (e.g. Steam Audio prebuilt IPP).
 
 ### Step B — data and assets
-4. **Assimp** (asset import, many model formats) — licence to
-   verify from source before integration (expected BSD-3).
-5. **FlatBuffers / Cap'n Proto** (zero-copy serialisation for
-   saves/replication) — licences to verify (expected
-   Apache-2.0 / MIT); pick one after a size/speed bench.
+4. **Assimp** — done: `modules/tork_import` (native OBJ/glTF
+   core + Assimp FFI behind `assimp` feature). Licence
+   BSD-3-Clause verified, pin v6.0.6; FFI verified against a
+   locally built static libassimp.
+5. **FlatBuffers / Cap'n Proto** — done: `modules/tork_serial`.
+   Bench measured (10k entities): Cap'n Proto faster/smaller,
+   FlatBuffers shipped for verifier + stable public API;
+   capnp codec kept behind `capnp-eval` feature. Licences
+   verified: FlatBuffers Apache-2.0, Cap'n Proto MIT.
 6. **zstd** — done: `modules/tork_compress` unified zstd+LZ4 API +
    save-pack container (10 tests).
 
@@ -145,3 +149,23 @@ any claim:
 - **Opus voice**: Opus codec for voice chat (licence to verify
   from source before integration; expected BSD-3), over the
   networking module.
+
+## Module on/off — two tiers (user decision 2026-12-26)
+
+Heavy native/GPU backends are compile-time feature flags
+(off = not built); ordinary modules toggle at runtime from
+an editor tick with no rebuild; export ships only enabled
+modules. Implemented in `tork_modules::toggle`
+(`ModuleSet`, config round-trip, export manifest, compile
+flags; 5 tests). Full rule: `docs/module-toggles.md`.
+
+## Step B verification (2026-12-26, docs/step-b-verification.md)
+
+- Terrain3D pin: `v1.1.0-stable` @
+  `629bbd65526bbdc3d1aa371840c7028055c30b02`, MIT, Godot
+  4.5-4.8+ — first line usable on our 4.8 pin.
+- ozz-animation 0.17.0, MIT verified; runtime C++17-only,
+  FBX off, bridge via `tork_bridge` C ABI. Queued.
+- Steam Audio 4.8.1, Apache-2.0; IPP is prebuilt-only —
+  build pinned source with IPP off, opt-in, never default.
+  Queued.
