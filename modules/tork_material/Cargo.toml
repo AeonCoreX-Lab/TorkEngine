@@ -1,0 +1,9 @@
+[package]
+name = "tork_material"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Global material parameter collections for TorkEngine: typed parameters, dirty tracking with generations, std140-style uniform packing, and timed interpolation between presets (weather transitions)"
+
+[profile.release]
+opt-level = 3
