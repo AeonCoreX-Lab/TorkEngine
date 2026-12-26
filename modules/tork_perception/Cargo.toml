@@ -1,0 +1,9 @@
+[package]
+name = "tork_perception"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AI perception and environment query (EQS) for TorkEngine: sight cone + LOS, hearing falloff, stimulus memory decay, grid/ring candidate scoring. Sits above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
