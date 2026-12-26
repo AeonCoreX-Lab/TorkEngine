@@ -21,8 +21,20 @@
 //!
 //! The trait is the contract every backend implements, so game code
 //! does not change when the backend does.
+//!
+//! Each backend is behind a Cargo feature (`jolt` and `rapier` by
+//! default; `bullet`, `avian`, `reactphysics3d`, `newton`, `physx`
+//! opt-in) with runtime selection through [`create_world`]:
+//! selecting a backend whose feature is off is a typed
+//! [`BackendError::FeatureDisabled`], never a silent fallback. See
+//! the `backend` module for the full table.
 
+pub mod backend;
+pub use backend::{create_world, Backend, BackendError, GameType};
+
+#[cfg(feature = "rapier")]
 mod rapier_backend;
+#[cfg(feature = "rapier")]
 pub use rapier_backend::RapierWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,57 +67,6 @@ impl BodyDesc {
     pub fn fixed(shape: Shape, position: Vec3) -> Self {
         Self { shape, position, dynamic: false, density: 1.0, friction: 0.5, restitution: 0.0 }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Backend {
-    Jolt,
-    Rapier,
-    Avian,
-    Bullet,
-    ReactPhysics3D,
-    Newton,
-    PhysX,
-}
-
-impl Default for Backend {
-    /// Default physics is Jolt (user rule 2026-12-26); other backends
-    /// are chosen per game type when needed.
-    fn default() -> Self { Backend::Jolt }
-}
-
-impl Backend {
-    /// Recommendation by game type (documented in README).
-    pub fn recommended(game: GameType) -> Backend {
-        match game {
-            GameType::SimulationHeavy | GameType::Deterministic => Backend::Rapier,
-            GameType::EcsDriven => Backend::Avian,
-            GameType::SceneTreeAction | GameType::Vehicle => Backend::Jolt,
-            GameType::SoftBody | GameType::Robotics => Backend::Bullet,
-        }
-    }
-    pub fn licence(&self) -> &'static str {
-        match self {
-            Backend::Jolt => "MIT",
-            Backend::Rapier => "Apache-2.0",
-            Backend::Avian => "MIT OR Apache-2.0",
-            Backend::Bullet => "zlib (Extras/ThirdPartyLibs excluded)",
-            Backend::ReactPhysics3D => "to verify from source before use",
-            Backend::Newton => "to verify from source before use",
-            Backend::PhysX => "BSD-3 (SDK 5.11+ source Apache-2.0; pin version)",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GameType {
-    SimulationHeavy,
-    Deterministic,
-    EcsDriven,
-    SceneTreeAction,
-    Vehicle,
-    SoftBody,
-    Robotics,
 }
 
 /// Contract implemented by every physics backend.
