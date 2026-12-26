@@ -14,6 +14,10 @@
 //!   licence to verify from source before any code use.
 //! - **Newton Dynamics** (C++): vehicle/joint-heavy backend, queued;
 //!   licence to verify from source before any code use.
+//! - **NVIDIA PhysX** (C++/GPU): large-scale destruction/cloth/fluid
+//!   backend, queued. Licence BSD-3 historically; SDK 5.11+ source
+//!   Apache-2.0 per component licences — pin a version and record
+//!   its licence before use.
 //!
 //! The trait is the contract every backend implements, so game code
 //! does not change when the backend does.
@@ -61,6 +65,7 @@ pub enum Backend {
     Bullet,
     ReactPhysics3D,
     Newton,
+    PhysX,
 }
 
 impl Default for Backend {
@@ -87,6 +92,7 @@ impl Backend {
             Backend::Bullet => "zlib (Extras/ThirdPartyLibs excluded)",
             Backend::ReactPhysics3D => "to verify from source before use",
             Backend::Newton => "to verify from source before use",
+            Backend::PhysX => "BSD-3 (SDK 5.11+ source Apache-2.0; pin version)",
         }
     }
 }
