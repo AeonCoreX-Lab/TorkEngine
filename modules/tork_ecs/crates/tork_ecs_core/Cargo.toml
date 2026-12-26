@@ -1,0 +1,9 @@
+[package]
+name = "tork_ecs_core"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine ECS core: archetype/chunk storage, query, schedule, parallel iteration (Bevy-inspired, own implementation)"
+
+[dependencies]
+rayon = "1.10"
