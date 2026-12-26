@@ -5,9 +5,13 @@
 //!   via project setting `physics/3d/physics_engine="Jolt Physics"`.
 //! - **Rapier** (Rust, Apache-2.0): implemented here, deterministic
 //!   option, best for simulation-heavy / ECS-driven games.
-//! - **Avian** (Rust, MIT OR Apache-2.0): Bevy ECS-native physics;
-//!   design reference for ECS-physics integration, backend queued
-//!   (needs Bevy ECS or an adapter over tork_ecs).
+//! - **Avian-style XPBD** (feature `avian`, opt-in): TorkEngine's
+//!   own ECS-style XPBD rigid-body solver following Avian's API
+//!   concepts (components + substep XPBD). **Not** the upstream
+//!   `avian3d` crate: upstream Avian (MIT OR Apache-2.0) requires
+//!   the Bevy ECS, a second ECS beside Godot/`tork_ecs`, so it is
+//!   not pulled in. See `avian_backend` module docs for limits
+//!   (translation only, no joints/CCD/broadphase).
 //! - **Bullet** (zlib, Extras excluded): C++ backend for soft-body /
 //!   robotics-style games; FFI build queued (C++ toolchain in CI).
 //! - **ReactPhysics3D** (C++): lightweight rigid-body backend, queued;
@@ -23,8 +27,8 @@
 //! does not change when the backend does.
 //!
 //! Each backend is behind a Cargo feature (`jolt` and `rapier` by
-//! default; `bullet`, `avian`, `reactphysics3d`, `newton`, `physx`
-//! opt-in) with runtime selection through [`create_world`]:
+//! default; `avian` implemented opt-in; `bullet`,
+//! `reactphysics3d`, `newton`, `physx` queued opt-in) with runtime selection through [`create_world`]:
 //! selecting a backend whose feature is off is a typed
 //! [`BackendError::FeatureDisabled`], never a silent fallback. See
 //! the `backend` module for the full table.
@@ -36,6 +40,11 @@ pub use backend::{create_world, Backend, BackendError, GameType};
 mod rapier_backend;
 #[cfg(feature = "rapier")]
 pub use rapier_backend::RapierWorld;
+
+#[cfg(feature = "avian")]
+pub mod avian_backend;
+#[cfg(feature = "avian")]
+pub use avian_backend::AvianStyleWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vec3(pub f32, pub f32, pub f32);
