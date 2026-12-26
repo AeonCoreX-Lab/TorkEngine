@@ -11,7 +11,7 @@ implementation in Rust — no stub/demo. Modular crates:
   frequently toggled components (add/remove never moves the entity),
   query archetype caching, run conditions (state gating), access
   declarations with conflict-free parallel batch planning, deferred
-  commands, plugins. Unit tests in `tests/ecs.rs` (11 tests), bench in `examples/bench.rs`.
+  commands, hierarchy, plugins. Unit tests in `tests/ecs.rs` (12 tests), bench in `examples/bench.rs`.
 - `crates/tork_ecs_godot` — GDExtension binding: `TorkWorld` /
   `TorkEcsNode` for GDScript, dynamic Variant components on the same
   archetype storage, GDScript systems, native movement step.
