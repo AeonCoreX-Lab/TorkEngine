@@ -31,9 +31,10 @@ fn full_host_flow_without_vm_is_explicit() {
 
     let results = host.process_queue();
     assert_eq!(results.len(), 1);
-    // No VM linked yet: explicit typed failure, never fake success.
+    // Feature off: FeatureDisabled. Feature on: the entry file
+    // does not exist, a real native load failure. Never fake success.
     match &results[0].1 {
-        Err(Error::FeatureDisabled) | Err(Error::NotImplemented(_)) => {}
+        Err(Error::FeatureDisabled) | Err(Error::Native(_)) => {}
         other => panic!("expected explicit typed error, got {other:?}"),
     }
     assert!(matches!(host.state("gameplay"), Some(ModuleState::Failed(_))));
