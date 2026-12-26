@@ -335,3 +335,49 @@ upstream use.
   `tork_wanted` witness/wanted/perimeter AI (9),
   `tork_megacity` predictive streaming, buoyancy, interest
   management (8).
+
+## Continue run (2026-12-26, Battlefield/RDR3/Palworld/Valorant)
+6 new own-implementation Rust modules (143 tests + 3 doctests, all
+passing), registry 74 -> 80 modules, 69 -> 75 integrated. Default
+physics stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS
+never default. Research-first: primary sources cited in each README
+(EA Battlefield Labs, Holling 1959, Kavan dual-quaternion, Macklin
+XPBD, Riot/Valve netcode blogs, RFC 6716); no external code copied.
+Proven tech is reused where it exists (Godot/Jolt/addons); own
+implementation only where nothing ready exists or licence blocks.
+CPU logic layers — GPU/editor/net wiring queued, no GPU run claimed.
+
+- Battlefield: `tork_destruction` apple-core tactical destruction,
+  rubble cover, debris budgeter (18); `tork_kinesthetic`
+  drag-revive, weapon mounting, hitch-ride (20).
+- RDR3/Palworld: `tork_ecology` food chain, migration, world
+  evolution, muscle deformation, weathering (30 + doctest);
+  `tork_base` job-board/logistics, capture/breeding, off-screen
+  production, delta replication (26).
+- Valorant: `tork_compnet` 128-tick, lag-compensation rewind,
+  anti-wallhack visibility, spray/counter-strafe (25 + doctest);
+  `tork_replay` replay codec, observer/x-ray, input pacing, voice
+  framing (24 + doctest; no Opus codec, framing only).
+
+## Physics upstream + queued addons (2026-12-26)
+Proven tech reused first; own implementation only where nothing
+ready exists or licence blocks. Default physics stays Jolt; every
+upstream backend is opt-in, none default.
+
+- Avian `avian3d =0.8.0` (MIT OR Apache-2.0) build-verified 5/5;
+  Bullet tag `3.25` (zlib, Extras excluded) build-verified 5/5;
+  ReactPhysics3D `v0.10.2` (zlib) build-verified 5/5; Newton
+  Dynamics `v4.02` (zlib) build-verified 5/5. All via own FFI
+  bridges, pinned-tag fetch at build time, no upstream code copied.
+- NVIDIA PhysX `ovphysx-0.8.1` (source Apache-2.0; prebuilt binary
+  under NVIDIA Omniverse terms): bridge compiles against pinned
+  headers, SDK build/link/run NOT verified; source-built SDK via
+  `TORK_PHYSX_DIR` required, NVIDIA binaries never shipped,
+  optional only, never default.
+- LimboAI v1.9.0 (MIT) smoke-verified on Godot 4.8 headless;
+  Yarn Spinner GDScript alpha (YSPL, fetch-on-demand) smoke-verified,
+  shipping path is upstream C# (MIT, .NET build).
+- FFT Ocean compute shaders SPIR-V compile-verified (GPU dispatch
+  queued); FSR 3.1 SDK v1.1.4 dispatch descriptors + FFI (MIT);
+  XeSS v3.0.2 descriptor-only, Intel Simplified licence, never
+  default, no Linux/Android Vulkan library.
