@@ -1,0 +1,9 @@
+[package]
+name = "tork_megacity"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Megacity systems for TorkEngine: predictive cell streaming, buoyancy with spray events, interest management with bandwidth budgeting"
+
+[profile.release]
+opt-level = 3
