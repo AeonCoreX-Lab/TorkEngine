@@ -1,0 +1,9 @@
+[package]
+name = "tork_upscale"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "FSR 3.1 compositor-pass logic for TorkEngine: quality modes, dynamic resolution, temporal jitter, parameter validation and a Godot CompositorEffect pass descriptor (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
