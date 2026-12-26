@@ -7,3 +7,8 @@ description = "In-editor mesh modeling core for TorkEngine: primitives, extrusio
 
 [profile.release]
 opt-level = 3
+
+[features]
+# Exact CSG via upstream Manifold (Apache-2.0 pin in README);
+# off by default, own SDF core is the always-available backend.
+manifold-ffi = []
