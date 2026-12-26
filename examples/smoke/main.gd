@@ -1,23 +1,8 @@
 extends Node3D
-## Headless smoke: engine version + ECS core scenario (spawn, systems,
-## plugin, query, despawn/stale handle, parallel iteration).
-
-const WorldScript := preload("res://addons/tork_ecs/tork_world.gd")
-const PluginScript := preload("res://addons/tork_ecs/tork_plugin.gd")
-const EcsNodeScript := preload("res://addons/tork_ecs/tork_ecs_node.gd")
-
-
-class HungerPlugin:
-	extends PluginScript
-
-	func _init() -> void:
-		plugin_name = &"hunger"
-
-	func build(world: Object) -> void:
-		world.add_system(&"hunger", func(w: Object, delta: float) -> void:
-			for handle in w.query([&"hunger"]):
-				w.set_component(handle, &"hunger",
-					float(w.get_component(handle, &"hunger")) + delta))
+## Headless smoke for the Rust ECS GDExtension: spawn, systems, plugin-style
+## registration, query, despawn/stale handle, resources, events, change
+## detection, deferred commands, priority order, bridge node, native step.
+## (GDScript here is test harness only; engine code is Rust.)
 
 
 func _fail(message: String) -> void:
@@ -27,19 +12,21 @@ func _fail(message: String) -> void:
 
 func _ready() -> void:
 	print("TorkEngine smoke OK: ", Engine.get_version_info()["string"])
-
-	var world: RefCounted = WorldScript.new()
+	var world: Object = TorkWorld.new()
 	world.add_system(&"movement", func(w: Object, delta: float) -> void:
 		for handle in w.query([&"position", &"velocity"]):
 			w.set_component(handle, &"position",
 				(w.get_component(handle, &"position") as Vector2)
-				+ (w.get_component(handle, &"velocity") as Vector2) * delta))
-	if not world.add_plugin(HungerPlugin.new()):
-		_fail("plugin build")
-		return
-	if world.add_plugin(HungerPlugin.new()):
-		_fail("plugin built twice")
-		return
+				+ (w.get_component(handle, &"velocity") as Vector2) * delta),
+		&"update", 0)
+	# Plugin-style modular registration: a unit that registers its systems.
+	var hunger_plugin := func(w: Object) -> void:
+		w.add_system(&"hunger", func(ww: Object, delta: float) -> void:
+			for handle in ww.query([&"hunger"]):
+				ww.set_component(handle, &"hunger",
+					float(ww.get_component(handle, &"hunger")) + delta),
+			&"update", 0)
+	hunger_plugin.call(world)
 
 	var handles: Array[int] = []
 	for i in 1000:
@@ -51,10 +38,8 @@ func _ready() -> void:
 	if world.entity_count() != 1000 or world.query([&"position"]).size() != 1000:
 		_fail("spawn/query count")
 		return
-
 	for step in 10:
 		world.run_schedule(&"update", 0.1)
-
 	var first: Vector2 = world.get_component(handles[0], &"position")
 	if not first.is_equal_approx(Vector2(1.0, 2.0)):
 		_fail("movement result %s" % first)
@@ -63,16 +48,11 @@ func _ready() -> void:
 		_fail("hunger plugin system")
 		return
 
-	# Parallel per-entity writes, deterministic afterwards.
-	var squares: Array = []
-	squares.resize(handles.size())
-	world.parallel_each(handles, func(index: int, _handle: int) -> void:
-		squares[index] = index * index)
-	var total := 0
-	for value in squares:
-		total += int(value)
-	if total != 332833500: # sum of squares 0..999
-		_fail("parallel_each total %d" % total)
+	# Native Rust movement step.
+	world.step_movement(1.0)
+	first = world.get_component(handles[0], &"position")
+	if not first.is_equal_approx(Vector2(2.0, 4.0)):
+		_fail("native step_movement %s" % first)
 		return
 
 	# Despawn + id reuse: the stale handle must never resolve again.
@@ -84,18 +64,50 @@ func _ready() -> void:
 	if reused == stale or world.is_alive(stale) or not world.is_alive(reused):
 		_fail("stale handle after id reuse")
 		return
-	if world.entity_count() != 1000:
-		_fail("entity count after reuse")
+
+	# Resources, events, change detection, commands, priority.
+	world.set_resource(&"season", &"winter")
+	if world.get_resource(&"season") != &"winter" or not world.has_resource(&"season"):
+		_fail("resource")
+		return
+	var tick_before: int = world.current_tick()
+	world.set_component(handles[0], &"hunger", 5.0)
+	if not world.changed_since(&"hunger", tick_before - 1).has(handles[0]):
+		_fail("change detection")
+		return
+	world.send_event(&"born", 42)
+	if world.read_events(&"born") != [42]:
+		_fail("event read")
+		return
+	world.queue_spawn({&"position": Vector2(9, 9)})
+	world.queue_despawn(handles[1])
+	world.run_schedule(&"update", 0.0)
+	if world.last_applied_spawns().size() != 1 or world.is_alive(handles[1]):
+		_fail("deferred commands")
+		return
+	if world.read_events(&"born") != [42]:
+		_fail("event survives one rotation")
+		return
+	world.run_schedule(&"update", 0.0)
+	if not world.read_events(&"born").is_empty():
+		_fail("event expires after rotation")
+		return
+	var order: Array[StringName] = []
+	world.add_system(&"late", func(_w: Object, _d: float) -> void: order.append(&"late"), &"order", 10)
+	world.add_system(&"early", func(_w: Object, _d: float) -> void: order.append(&"early"), &"order", -10)
+	world.run_schedule(&"order", 0.0)
+	if order != [&"early", &"late"]:
+		_fail("system priority order %s" % [order])
 		return
 
 	# Bridge node owns a world and runs its schedule.
-	var bridge: Node = EcsNodeScript.new()
+	var bridge: Object = TorkEcsNode.new()
 	add_child(bridge)
 	var bridged: int = bridge.spawn({&"position": Vector2.ZERO})
-	if bridged == 0 or bridge.world.entity_count() != 1:
+	if bridged == 0 or bridge.world().entity_count() != 1:
 		_fail("bridge node")
 		return
 
 	print("ECS_SMOKE_OK entities=", world.entity_count(),
-		" systems=", world.system_names())
+		" systems=", world.system_names(&"update"))
 	get_tree().quit()
