@@ -1,0 +1,9 @@
+[package]
+name = "tork_destruction"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine tactical apple-core destruction: layered per-part health (plaster vs structural), indestructible core nodes, support-graph collapse preserving the core, rubble-pile cover, debris collateral damage and a debris budgeter/LOD pool. Deterministic, zero dependencies; decides what breaks, physics simulates the pieces."
+
+[profile.release]
+opt-level = 3
