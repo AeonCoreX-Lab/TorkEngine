@@ -51,3 +51,56 @@ network replication layer, in-engine profiler overlay.
 Better-than-Godot, queued: parallel system executor with access
 conflict detection (Bevy-style), deterministic simulation mode,
 hot-reload of data + systems.
+
+## Module expansion plan (user order 2026-12-26, from Gemini lists)
+
+Order of steps; each module: licence verified from source first,
+real implementation, tests/benchmarks, English docs, registry
+entry in `tork_modules`. Nothing here is claimed integrated
+until its registry status says so.
+
+### Step A — foundations first
+1. **FFI batch bridge**: batched C/C++ FFI calls (one crossing per
+   system batch, not per entity) so Bullet/PhysX/Steam Audio/
+   libpd/SoLoud backends do not pay per-call overhead.
+2. **Physics feature flags**: every physics backend behind a
+   Cargo feature + runtime selection; default stays **Jolt**,
+   others opt-in per game type (Rapier done; Bullet, Avian,
+   ReactPhysics3D, Newton, PhysX queued).
+3. **Licence caution (standing rule)**: NVIDIA FleX (proprietary
+   EULA) and Intel XeSS (Intel Simplified Software License,
+   binary-only) are **never defaults** and never required;
+   own PBF/XPBD and FSR paths come first. Same caution for any
+   non-open component (e.g. Steam Audio prebuilt IPP).
+
+### Step B — data and assets
+4. **Assimp** (asset import, many model formats) — licence to
+   verify from source before integration (expected BSD-3).
+5. **FlatBuffers / Cap'n Proto** (zero-copy serialisation for
+   saves/replication) — licences to verify (expected
+   Apache-2.0 / MIT); pick one after a size/speed bench.
+6. **zstd** (compression, complements LZ4) — licence to verify
+   (expected BSD-3/GPL dual; use BSD terms).
+
+### Step C — editor and tools
+7. **Dear ImGui + ImGuizmo** (debug/editor UI, gizmos) —
+   licences to verify (expected MIT); dev/editor builds only.
+8. **Headless CI test runner**: run module tests + Godot smoke
+   + export checks headlessly in CI on every push.
+9. **Crashpad / Sentry** (crash reporting) — licences to verify
+   (Crashpad expected Apache-2.0; Sentry SDK expected MIT, but
+   the Sentry server is not open source — self-host caution).
+
+### Step D — gameplay systems
+10. **Detour TileCache** (Recast/Detour dynamic navmesh tiles) —
+    licence to verify (expected zlib).
+11. **ThorVG / RmlUi** (vector UI / HTML-CSS game UI) — licences
+    to verify (expected MIT); evaluate against Godot Control.
+12. **Wasmtime / LuaJIT modding** (sandboxed game mods) —
+    licences to verify (Wasmtime expected Apache-2.0 with LLVM
+    exception; LuaJIT expected MIT); sandbox limits documented
+    before any mod loading ships.
+
+### Step E — performance
+13. **mimalloc** (allocator) — licence to verify (expected
+    MIT); adopt only if bench shows a real win on our workloads.
