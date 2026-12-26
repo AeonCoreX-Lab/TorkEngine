@@ -38,6 +38,9 @@ void ensure_initialized() {
         if (const char* root = std::getenv("DAS_ROOT")) {
             setDasRoot(root);
         }
+        // Balance Initialize at process exit; upstream treats
+        // an unbalanced exit as fatal.
+        std::atexit([] { Module::Shutdown(); });
     });
 }
 
