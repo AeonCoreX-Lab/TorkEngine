@@ -1,11 +1,12 @@
 //! tork_modeling — in-editor mesh modeling core for TorkEngine.
 //!
-//! Own implementation, zero dependencies. The CSG side follows the
-//! Manifold library's idea (elalish/manifold, Apache-2.0 expected;
-//! an FFI binding to Manifold is queued — see README) but no Manifold
-//! code is used: booleans here are analytic signed-distance fields
+//! Own implementation, zero dependencies by default. Booleans in
+//! the always-available core are analytic signed-distance fields
 //! meshed with marching tetrahedra, which trades exactness for a
 //! small, dependency-free core that always produces a closed mesh.
+//! Exact CSG is available behind the `manifold-ffi` feature via
+//! the upstream Manifold library (elalish/manifold v4.0.0,
+//! Apache-2.0; see [`manifold_ffi`] and the README).
 //!
 //! Pieces:
 //! - [`Mesh`]: indexed triangles with volume/bounds/transform/merge.
@@ -18,6 +19,7 @@
 
 pub mod extract;
 pub mod extrude;
+pub mod manifold_ffi;
 pub mod math;
 pub mod mesh;
 pub mod primitives;
