@@ -1,0 +1,9 @@
+[package]
+name = "tork_modding"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Sandboxed modding layer for TorkEngine: deterministic stack bytecode VM, mod manifest and permission checks, own Rust implementation"
+
+[profile.release]
+opt-level = 3
