@@ -1,0 +1,9 @@
+[package]
+name = "tork_vfs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Encrypted virtual file system and binary delta patcher for TorkEngine: own ChaCha20, SHA-256 and HMAC implementations, zero dependencies"
+
+[profile.release]
+opt-level = 3
