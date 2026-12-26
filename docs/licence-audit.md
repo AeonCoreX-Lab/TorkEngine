@@ -50,3 +50,22 @@ acceptance needed for TorkEngine.
 - Proprietary/EULA material (EdenSpark, console SDKs): never copied.
 - Trademarks (Godot, Dagor, EdenSpark, Bevy names/logos): factual
   attribution only, never TorkEngine branding or endorsement claims.
+
+
+## Source study record (2026-12-26)
+
+- **Bevy cloned** (shallow, `~/workspace/study/bevy`, outside this
+  repo): LICENSE-MIT read in the clone — MIT OR Apache-2.0 confirmed.
+  ECS design studied (table vs sparse-set storage, tick-based change
+  detection, query archetype caching, schedule executors). Ideas
+  implemented in our own Rust; no Bevy code copied.
+- **Dagor cloned** (shallow, `~/workspace/study/dagor`, outside this
+  repo): LICENSE read in the clone — **BSD 3-Clause, Copyright (c)
+  2023 Gaijin Entertainment**, confirmed. Conditions: retain copyright
+  notice in source redistribution, reproduce notice in binary
+  redistribution docs, no endorsement use of names. First/third-party
+  components under `prog/1stPartyLibs` / `prog/3rdPartyLibs` carry
+  their own licences and must be checked per file before any use.
+  Study only so far; no Dagor code taken. If code is ever ported, the
+  BSD notice goes into NOTICE and this audit in the same commit.
+- **EdenSpark**: proprietary service terms, no code reuse. Nothing taken.
