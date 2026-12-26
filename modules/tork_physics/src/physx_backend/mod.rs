@@ -7,7 +7,7 @@
 //! small substeps with one solver iteration each — plus
 //! speculative contacts (a small contact margin resolved before
 //! penetration) and sleep counters.
-//! Upstream NVIDIA PhysX is BSD-3-licensed (expected; newer SDK source releases carry per-component licences — verify and pin a version before linking any upstream code). None is linked or copied here.
+//! Upstream NVIDIA PhysX `physx/` source is Apache-2.0 at the pinned tag ovphysx-0.8.1 / SDK 5.13.0 (verified 2026-12-26; prebuilt binaries under NVIDIA Omniverse terms, source build only); the real engine is the separate `physx-upstream` feature. None is linked or copied here.
 //!
 //! Shared limits (see `impulse_core`): translation only — no
 //! rotation/angular dynamics (boxes axis-aligned, capsules
