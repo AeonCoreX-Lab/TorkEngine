@@ -137,3 +137,49 @@ fn plugin_builds_once() {
     assert_eq!(world.get::<Hunger>(e).unwrap().0, 0.5);
     let _ = Entity::from_handle(e.to_handle());
 }
+
+
+#[derive(Debug, PartialEq)]
+struct Poisoned(u32);
+
+#[test]
+fn sparse_components_do_not_move_entities() {
+    let mut world = World::new();
+    let mut entities = Vec::new();
+    for i in 0..100 {
+        entities.push(world.spawn(Position(i as f32, 0.0)));
+    }
+    // Toggle sparse component on half; table data must stay put.
+    for (i, &e) in entities.iter().enumerate() {
+        if i % 2 == 0 {
+            assert!(world.insert_sparse(e, Poisoned(i as u32)));
+        }
+    }
+    for (i, &e) in entities.iter().enumerate() {
+        assert_eq!(world.get::<Position>(e).unwrap().0, i as f32);
+        assert_eq!(world.has_sparse::<Poisoned>(e), i % 2 == 0);
+    }
+    // Remove + despawn cleanup.
+    assert_eq!(world.remove_sparse::<Poisoned>(entities[0]), Some(Poisoned(0)));
+    assert!(world.despawn(entities[2]));
+    assert!(!world.has_sparse::<Poisoned>(entities[2]));
+    // Swap-remove index fixup: remaining sparse values still resolve.
+    assert_eq!(world.get_sparse::<Poisoned>(entities[98]), Some(&Poisoned(98)));
+}
+
+#[test]
+fn query_cache_invalidates_on_new_archetype() {
+    let mut world = World::new();
+    let e1 = world.spawn(Position(1.0, 0.0));
+    world.insert(e1, Velocity(1.0, 0.0));
+    let mut count = 0;
+    world.for_each_mut::<Position, Velocity>(|_, _, _| count += 1);
+    assert_eq!(count, 1);
+    // New archetype with same pair via insert path.
+    let e2 = world.spawn(Position(2.0, 0.0));
+    world.insert(e2, Velocity(1.0, 0.0));
+    let mut count = 0;
+    world.for_each_mut::<Position, Velocity>(|_, _, _| count += 1);
+    assert_eq!(count, 2);
+    let _ = e1;
+}
