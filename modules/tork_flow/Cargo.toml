@@ -1,0 +1,9 @@
+[package]
+name = "tork_flow"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Grid fluid (density/temperature/velocity) for TorkEngine, own implementation in the style of grid-based smoke/fire solvers"
+
+[profile.release]
+opt-level = 3
