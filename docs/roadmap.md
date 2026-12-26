@@ -447,3 +447,39 @@ Registry 86 -> 88 modules, 82 -> 84 integrated.
   tork_hiz/tork_gpu, no code copied).
 - Professional English README with logo, registry summary,
   build/export, licence/attribution and honest limits.
+
+
+## Native SDK/VM linking run (2026-12-26, night)
+
+All pins licence-verified from primary sources at the pin;
+each item source-built on pinned ubuntu-24.04 in its own
+manual-dispatch `native-*` workflow with a real link/run smoke
+test. Default physics stays Jolt, one renderer (Godot
+RenderingDevice), FleX/XeSS never default.
+
+- daslang (daScript v0.6.5, BSD-3-Clause): native SDK linked
+  behind `daslang-ffi`, interpreter compile/host-call/run;
+  **default enabled, GDScript stays on alongside**. AOT/JIT
+  not linked (explicit error, no silent downgrade).
+- Quirrel (pinned commit 8d091e38, MIT): native VM linked
+  behind `quirrel-ffi` via SqModules (math/string native
+  modules only, host functions via `tork_host` import);
+  compile/call/class/generator/GC proven. Never default.
+- PhysX (`ovphysx-0.8.1`, Apache-2.0 `physx/` source):
+  source-built CPU-only static SDK, bridge linked, upstream
+  contract tests pass. Optional only; NVIDIA prebuilt
+  binaries never used or shipped.
+- FSR 3.1 (FidelityFX SDK v1.1.4, MIT): upscaler component
+  source-built (`-fshort-wchar` for the SDK's designed ABI)
+  and linked behind `fsr-sdk`; CPU entry points proven.
+  **Limit:** GPU dispatch still queued — the Vulkan backend
+  needs FidelityFX_SC-generated shader blobs (Windows tool)
+  and native Vulkan handles from RenderingDevice. XeSS stays
+  descriptor-only, never default, no Intel binary fetched.
+- Basis Universal (v2_50, Apache-2.0): codec linked behind
+  `basis-ffi`; ETC1S/UASTC encode + KTX2 transcode proven.
+- Manifold (v4.0.0, Apache-2.0): exact CSG behind
+  `manifold-ffi`; own SDF core stays the default backend.
+- libpd (0.16.1, BSD-3-Clause) + SoLoud (pinned commit,
+  zlib/libpng): patch render / sample mix proven behind
+  `libpd-ffi` / `soloud-ffi`; own synth stays default tier.
