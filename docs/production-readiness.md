@@ -11,7 +11,7 @@ RenderingDevice); FleX and XeSS are never default.
   47/47), Linux/Windows/Android export verified in CI earlier.
 - Simulation: Rust ECS, FFI batch bridge, task scheduler, streaming,
   crowd/navmesh/perception/ecosystem and the genre modules in the
-  registry (82 modules, 78 integrated).
+  registry (86 modules, 82 integrated).
 - GPU wiring: `modules/tork_gpu` frame graph (passes, barriers,
   lifetimes, dispatch sizing, PSO prewarm plan; 20 tests + doctest)
   plus `gpu/` CompositorEffect harness with Hi-Z, foliage-bend and
@@ -23,6 +23,11 @@ RenderingDevice); FleX and XeSS are never default.
 - Asset pipeline: `scripts/asset-pipeline.py` validates and
   manifests assets with hashes and attribution enforcement; see
   `docs/asset-pipeline.md`.
+- Allocator/modding/debug/scripting: `tork_alloc` (mimalloc
+  opt-in feature, MIT), `tork_modding` sandboxed VM, `tork_debugui`
+  draw-list overlay/gizmos, `tork_daslang` optional scripting host
+  (BSD-3-Clause, native SDK link queued), crash reporting in
+  `tork_crash` (consent + redaction + queue).
 - Session/net/save: `modules/tork_session` (16 tests) save format,
   delta replication, interest filtering over `tork_net` transport.
 
