@@ -2,10 +2,11 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 10);
+    assert_eq!(MODULES.len(), 15);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
-                 "GameNetworkingSockets", "Terrain3D"] {
+                 "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
+                 "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -13,7 +14,7 @@ fn registry_complete_and_honest() {
     // Only meshoptimizer claims Integrated today.
     let integrated: Vec<_> = MODULES.iter()
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
-    assert_eq!(integrated, vec!["meshoptimizer"]);
+    assert_eq!(integrated, vec!["meshoptimizer", "WaveFunctionCollapse", "FastNoiseLite", "LZ4"]);
 }
 
 #[test]
@@ -40,4 +41,14 @@ fn meshoptimizer_simplifies_grid() {
     assert!(simplified.len() < indices.len(), "{} vs {}", simplified.len(), indices.len());
     assert_eq!(simplified.len() % 3, 0);
     assert!(simplified.iter().all(|&i| (i as usize) < positions.len()));
+}
+
+
+#[test]
+fn lz4_roundtrip_compresses() {
+    let data = vec![b'a'; 10_000];
+    let compressed = tork_modules::compress(&data);
+    assert!(compressed.len() < data.len() / 10);
+    assert_eq!(tork_modules::decompress(&compressed).unwrap(), data);
+    assert!(tork_modules::decompress(&[1, 2, 3]).is_none());
 }
