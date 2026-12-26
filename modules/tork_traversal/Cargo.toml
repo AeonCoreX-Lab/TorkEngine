@@ -1,0 +1,9 @@
+[package]
+name = "tork_traversal"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Parkour and grapple traversal logic for TorkEngine: vault/ledge-grab/wall-run state logic over raycast inputs, dynamic grapple anchor scoring, pendulum swing solver with momentum, and prop-to-physics socket states (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
