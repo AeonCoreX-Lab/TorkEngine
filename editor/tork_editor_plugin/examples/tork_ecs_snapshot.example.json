@@ -1,0 +1,1 @@
+{"captured_at":"2026-12-26T18:00:00+06:00","components":{"hunger":1,"position":3,"velocity":2},"entities":[{"components":["position","velocity","hunger"],"id":1},{"components":["position","velocity"],"id":2},{"components":["position"],"id":3}],"entity_count":3,"version":1}
