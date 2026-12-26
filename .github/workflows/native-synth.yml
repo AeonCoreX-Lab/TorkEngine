@@ -75,6 +75,10 @@ jobs:
             }
           done
           [ "$fail" = 0 ] || exit 1
+          for src in soloud-src/src/audiosource/wav/*.c; do
+            obj="soloud-objs/$(echo "$src" | tr '/' '_').o"
+            gcc -O2 -fPIC -w -I soloud-src/include -c "$src" -o "$obj" || exit 1
+          done
           ar rcs synth-artifact/libsoloud.a soloud-objs/*.o
           cp soloud-src/LICENSE synth-artifact/LICENSE-soloud.txt
           ls -la synth-artifact
