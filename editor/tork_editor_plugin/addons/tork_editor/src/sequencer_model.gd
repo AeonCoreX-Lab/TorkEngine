@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
-## Pure-logic model for the "Tork Sequencer" dock: a tracks /
-## keyframes list editor over a tork_sequencer timeline JSON
+## Pure-logic model for the "Tork Sequencer" dock: the timeline
+## behind the track-lane canvas, over a tork_sequencer JSON
 ## document, with playhead scrub sampling for value preview.
 ## No UI in this file, so the headless harness can exercise it.
 ##
@@ -146,6 +146,76 @@ func remove_key(track_index: int, key_index: int) -> bool:
 		return false
 	keys.remove_at(key_index)
 	return true
+
+
+## Move a key to a new time (canvas drag), keeping its fields.
+## Replace-on-rekey rules apply to the destination time, like
+## add_key. Returns the key's new index, or -1 on bad input.
+func move_key(track_index: int, key_index: int, new_time: float) -> int:
+	if track_index < 0 or track_index >= tracks.size():
+		return -1
+	var keys: Array = tracks[track_index]["keys"]
+	if key_index < 0 or key_index >= keys.size() or new_time < 0.0:
+		return -1
+	var key: Dictionary = keys[key_index].duplicate(true)
+	keys.remove_at(key_index)
+	key["time"] = new_time
+	if add_key(track_index, key) != "":
+		return -1
+	# add_key re-sorts (and may replace); find the moved key.
+	for i in keys.size():
+		if is_equal_approx(float(keys[i]["time"]), new_time):
+			return i
+	return -1
+
+
+## Discrete cues crossed moving the playhead from `from_t` to
+## `to_t` in unwrapped playback time, half-open (from, to] like
+## Timeline::events_between in Rust: audio before markers at the
+## same instant, loop wraps included, reverse fires nothing.
+## The dock's transport uses this to list fired cues; scrubbing
+## by hand does not call it (silent, like Rust).
+func cues_between(from_t: float, to_t: float) -> Array:
+	var fired: Array = []
+	if to_t <= from_t or duration <= 0.000000001:
+		return fired
+	for track in tracks:
+		var track_type := str(track["type"])
+		if track_type not in ["audio", "event"]:
+			continue
+		for key in track["keys"]:
+			var base := float(key["time"])
+			# Every loop wrap of this cue inside (from_t, to_t].
+			var first_wrap := 0
+			if mode == "loop":
+				first_wrap = maxi(0,
+					int(floor((from_t - base) / duration)) + 1)
+			var wrap := first_wrap
+			while true:
+				var at := base + float(wrap) * duration \
+					if mode == "loop" else base
+				if at > to_t:
+					break
+				if at > from_t:
+					fired.append({"type": track_type, "time": at,
+						"timeline_time": base,
+						"name": str(key.get("clip_id",
+							key.get("name", "")))})
+				if mode != "loop":
+					break
+				wrap += 1
+	fired.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if not is_equal_approx(float(a["time"]), float(b["time"])):
+			return float(a["time"]) < float(b["time"])
+		return str(a["type"]) == "audio" and str(b["type"]) != "audio")
+	return fired
+
+
+func total_keys() -> int:
+	var n := 0
+	for track in tracks:
+		n += track["keys"].size()
+	return n
 
 
 ## Mirror of Timeline::normalize_time.
