@@ -2,11 +2,12 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 15);
+    assert_eq!(MODULES.len(), 19);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
-                 "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4"] {
+                 "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4",
+                 "FFT Ocean", "enkiTS", "Brixelizer", "Radiance Cascades"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -14,7 +15,7 @@ fn registry_complete_and_honest() {
     // Only meshoptimizer claims Integrated today.
     let integrated: Vec<_> = MODULES.iter()
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
-    assert_eq!(integrated, vec!["meshoptimizer", "WaveFunctionCollapse", "FastNoiseLite", "LZ4"]);
+    assert_eq!(integrated, vec!["meshoptimizer", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean"]);
 }
 
 #[test]
