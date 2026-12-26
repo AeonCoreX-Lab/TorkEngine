@@ -9,6 +9,10 @@ name: steam-audio
 # resulting libphonon has no IPP linkage.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/steam-audio.yml"
+      - "modules/tork_audio_spatial/**"
 permissions:
   contents: read
 concurrency:
@@ -39,9 +43,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake python3
 
-      - name: Fetch Steam Audio dependencies
+      - name: Fetch Steam Audio dependencies (minimal set only)
         working-directory: steam-audio-src/core/build
-        run: python3 get_dependencies.py --platform linux
+        # Minimal build needs only FlatBuffers, PFFFT, zlib and
+        # MySOFA (core/CMakeLists.txt REQUIRED packages). Fetching
+        # everything also pulls IPP/Embree/ISPC, which the minimal
+        # profile disables and whose downloads failed in CI.
+        run: |
+          set -o pipefail
+          for dep in flatbuffers pffft zlib mysofa; do
+            echo "=== dependency: $dep"
+            python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log
+          done
 
       - name: Build libphonon from source (IPP off, minimal profile)
         working-directory: steam-audio-src/core/build
