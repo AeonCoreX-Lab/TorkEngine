@@ -2,6 +2,11 @@
 
 Engine first, game later (user decision 2026-12-26).
 
+Direction (2026-12-26): mobile later. Muse builds/uses the engine, so
+the current focus is a PC-level game engine — while games built with
+it must stay multiplatform-optimised (Android/Windows/Linux export
+pipeline kept working from the start, performance budgets measured).
+
 ## Phase 0 — bootstrap (2026-12-26, done)
 - [x] Repo, upstream pin (Godot 4.8-stable), branding patch + assets
 - [x] Fetch/apply/build/smoke scripts, headless smoke project
