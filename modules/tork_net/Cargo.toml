@@ -1,0 +1,12 @@
+[package]
+name = "tork_net"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Reliable/unreliable UDP channel for TorkEngine: sequence numbers, selective acks, retransmission, fragmentation, basic congestion window"
+
+# Zero external dependencies: std only (UdpSocket for the real transport).
+[dependencies]
+
+[profile.release]
+opt-level = 3
