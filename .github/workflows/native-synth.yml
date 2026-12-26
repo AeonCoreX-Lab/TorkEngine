@@ -102,7 +102,7 @@ jobs:
           set -o pipefail
           cargo test --features libpd-ffi,soloud-ffi --test native_synth -- --nocapture --test-threads=1 \
             2>&1 | tee /tmp/synth-test.log || {
-            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined' /tmp/synth-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|NATIVE_OK|test .* \.\.\.' /tmp/synth-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q LIBPD_NATIVE_OK /tmp/synth-test.log
