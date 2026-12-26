@@ -1,0 +1,12 @@
+[package]
+name = "tork_physics"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Modular physics backends for TorkEngine: Rapier (Rust), Jolt (Godot built-in), Bullet (C++)"
+
+[dependencies]
+rapier3d = "0.22"
+
+[profile.release]
+opt-level = 3
