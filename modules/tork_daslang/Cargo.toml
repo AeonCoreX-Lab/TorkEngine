@@ -3,14 +3,14 @@ name = "tork_daslang"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Optional daslang (daScript) scripting host layer for TorkEngine: manifest, bindings, hot-reload, compile queue, sandbox limits; native SDK link queued"
+description = "daslang (daScript) scripting host layer for TorkEngine (default-enabled, GDScript alongside): manifest, bindings, hot-reload, compile queue, sandbox limits; native SDK behind daslang-ffi"
 
 [features]
 default = []
-# Optional compile-time tier. Enabling this feature does NOT silently
-# fall back to a stub: SDK entry points return a typed
-# Error::NotImplemented until the real daslang C++ SDK build/link
-# lands (queued). See README "Honest limits".
+# Native SDK tier. Links the real daslang SDK built from the
+# pinned source (BSD-3-Clause); build.rs requires
+# TORK_DASLANG_LIB_DIR / TORK_DASLANG_INCLUDE_DIR and fails
+# loudly without them. See README.
 daslang-ffi = []
 
 [profile.release]
