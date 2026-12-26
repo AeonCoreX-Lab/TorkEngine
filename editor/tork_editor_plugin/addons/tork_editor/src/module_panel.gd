@@ -1,0 +1,183 @@
+@tool
+extends VBoxContainer
+## "Tork Modules" dock: two-tier module toggles backed by
+## res://tork_modules.cfg (see module_config.gd / module_registry.gd
+## and docs/module-toggles.md).
+##
+## - Runtime modules: live checkboxes. Toggling saves the config
+##   immediately; no rebuild. The game/export reads the same file.
+## - Compile-time modules: shown locked (disabled checkbox) with
+##   their build feature flag and a "needs rebuild" note. Their
+##   on/off value in the config records the build selection; this
+##   panel deliberately does not change it, mirroring
+##   ModuleSet::set_runtime returning NeedsRebuild in Rust.
+
+const Registry := preload("res://addons/tork_editor/src/module_registry.gd")
+const ModuleConfig := preload("res://addons/tork_editor/src/module_config.gd")
+const TorkTheme := preload("res://addons/tork_editor/src/tork_theme.gd")
+
+var _enabled: Dictionary = {}
+var _preserved: Array = []
+var _building := false
+var _status: Label
+var _search: LineEdit
+var _list: VBoxContainer
+
+
+func _ready() -> void:
+	name = "Tork Modules"
+	add_theme_constant_override("separation", 6)
+	add_child(TorkTheme.build_header("TorkEngine Modules"))
+
+	var intro := Label.new()
+	intro.text = "Runtime ticks save to tork_modules.cfg, no rebuild. " \
+		+ "Compile-time backends are locked here: change the build " \
+		+ "feature flag and rebuild. Export ships enabled modules only."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_color_override("font_color", TorkTheme.TEXT_MUTED)
+	add_child(intro)
+
+	_search = LineEdit.new()
+	_search.placeholder_text = "Filter modules..."
+	_search.clear_button_enabled = true
+	_search.text_changed.connect(func(_t: String) -> void: _rebuild_list())
+	add_child(_search)
+
+	var buttons := HBoxContainer.new()
+	var reload_button := Button.new()
+	reload_button.text = "Reload from disk"
+	reload_button.pressed.connect(reload)
+	buttons.add_child(reload_button)
+	var defaults_button := Button.new()
+	defaults_button.text = "Reset runtime to defaults"
+	defaults_button.pressed.connect(_reset_runtime_defaults)
+	buttons.add_child(defaults_button)
+	add_child(buttons)
+
+	_status = Label.new()
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_status)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 2)
+	scroll.add_child(_list)
+
+	reload()
+
+
+func reload() -> void:
+	var cfg := ModuleConfig.load_config()
+	_enabled = cfg["enabled"]
+	_preserved = cfg["preserved"]
+	if str(cfg["error"]) != "":
+		_set_status("Error: " + str(cfg["error"]), true)
+	elif not bool(cfg["exists"]):
+		_set_status("No tork_modules.cfg yet; showing registry defaults. "
+			+ "Toggling a runtime module creates the file.", false)
+	else:
+		var notes: Array[String] = []
+		if not (cfg["unknown"] as Array).is_empty():
+			notes.append("unknown modules in file (kept as comments on save): "
+				+ ", ".join(cfg["unknown"]))
+		if not (cfg["bad_lines"] as Array).is_empty():
+			notes.append("%d malformed line(s) (kept as comments on save)"
+				% (cfg["bad_lines"] as Array).size())
+		_set_status("Loaded res://tork_modules.cfg."
+			+ ("" if notes.is_empty() else " Warning: " + "; ".join(notes)),
+			not notes.is_empty())
+	_rebuild_list()
+
+
+func _set_status(text: String, is_warning: bool) -> void:
+	_status.text = text
+	_status.add_theme_color_override("font_color",
+		TorkTheme.ORANGE if is_warning else TorkTheme.TEXT_MUTED)
+
+
+func _matches(module_name: String) -> bool:
+	var query := _search.text.strip_edges().to_lower()
+	return query.is_empty() or module_name.to_lower().contains(query)
+
+
+func _rebuild_list() -> void:
+	_building = true
+	for child in _list.get_children():
+		_list.remove_child(child)
+		child.queue_free()
+	_add_section("Runtime — editor tick, no rebuild", Registry.TIER_RUNTIME)
+	_add_section("Compile-time — locked, needs rebuild", Registry.TIER_COMPILE_TIME)
+	_building = false
+
+
+func _add_section(title: String, tier: String) -> void:
+	var heading := Label.new()
+	heading.text = title
+	heading.add_theme_font_size_override("font_size", 13)
+	heading.add_theme_color_override("font_color", TorkTheme.ORANGE)
+	_list.add_child(heading)
+	var shown := 0
+	for entry in Registry.MODULES:
+		if entry[1] != tier or not _matches(entry[0]):
+			continue
+		shown += 1
+		_list.add_child(_module_row(entry))
+	if shown == 0:
+		var empty := Label.new()
+		empty.text = "  (no modules match the filter)"
+		empty.add_theme_color_override("font_color", TorkTheme.TEXT_MUTED)
+		_list.add_child(empty)
+	_list.add_child(HSeparator.new())
+
+
+func _module_row(entry: Array) -> Control:
+	var module_name := String(entry[0])
+	var tier := String(entry[1])
+	var row := HBoxContainer.new()
+	var check := CheckBox.new()
+	check.text = module_name
+	check.button_pressed = bool(_enabled.get(module_name, entry[2]))
+	check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(check)
+	if tier == Registry.TIER_RUNTIME:
+		check.tooltip_text = "Runtime module: tick saves to tork_modules.cfg, no rebuild."
+		check.toggled.connect(_on_runtime_toggled.bind(module_name))
+	else:
+		# Locked: the value records the build selection only.
+		check.disabled = true
+		check.tooltip_text = "Compile-time backend. Off = not built at all. " \
+			+ "Change feature flag '%s' and rebuild to change this." \
+			% Registry.feature_name(module_name)
+		var lock := Label.new()
+		lock.text = "locked · --features %s · needs rebuild" \
+			% Registry.feature_name(module_name)
+		lock.add_theme_color_override("font_color", TorkTheme.TEXT_MUTED)
+		row.add_child(lock)
+	return row
+
+
+func _on_runtime_toggled(on: bool, module_name: String) -> void:
+	if _building:
+		return
+	_enabled[module_name] = on
+	_save("%s %s" % [module_name, "on" if on else "off"])
+
+
+func _reset_runtime_defaults() -> void:
+	for entry in Registry.MODULES:
+		if entry[1] == Registry.TIER_RUNTIME:
+			_enabled[entry[0]] = entry[2]
+	_save("runtime modules reset to defaults")
+	_rebuild_list()
+
+
+func _save(what: String) -> void:
+	var err := ModuleConfig.save_config(_enabled, _preserved)
+	if err != "":
+		_set_status("Save failed: " + err, true)
+	else:
+		_set_status("Saved res://tork_modules.cfg (%s)." % what, false)
