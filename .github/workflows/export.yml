@@ -82,6 +82,7 @@ jobs:
           export/android/debug_keystore = "/tmp/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
+          export/android/build/automatically_delete_build_directory = true
           EOF
           cp ~/.config/godot/editor_settings-4.8.tres ~/.config/godot/editor_settings-4.tres
           echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" | head; java -version
