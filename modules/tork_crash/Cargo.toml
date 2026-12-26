@@ -3,7 +3,7 @@ name = "tork_crash"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Vehicle crash deformation for TorkEngine: vertex impact dents with permanent accumulation, breakable joint stress/failure, damage zones"
+description = "Crash handling for TorkEngine: vehicle crash deformation (vertex dents, breakable joints, damage zones) and crash reporting (JSON reports, breadcrumbs, panic hook, on-disk queue, redaction, upload payload)"
 
 [profile.release]
 opt-level = 3
