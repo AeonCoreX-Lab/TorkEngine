@@ -1,0 +1,9 @@
+[package]
+name = "tork_input"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Input layer for TorkEngine: frame-stamped input buffering with consume windows, action remapping with conflict detection, haptics envelopes (rumble curves, adaptive-trigger profiles) and deadzone/response-curve shaping (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
