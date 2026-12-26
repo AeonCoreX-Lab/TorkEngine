@@ -50,13 +50,7 @@ mod native {
         pub fn Soloud_stopAll(s: *mut Soloud);
         pub fn Wav_create() -> *mut Wav;
         pub fn Wav_destroy(w: *mut Wav);
-        pub fn Wav_loadMemEx(
-            w: *mut Wav,
-            mem: *const u8,
-            length: c_uint,
-            copy: c_int,
-            take_ownership: c_int,
-        ) -> c_int;
+pub fn Wav_loadMem(w: *mut Wav, mem: *const u8, length: c_uint) -> c_int;
     }
     /// SOLOUD_NULLDRIVER from soloud_c.h at the pin.
     pub const NULL_DRIVER: c_uint = 16;
@@ -168,16 +162,19 @@ impl Sample {
             if ptr.is_null() {
                 return Err(SoloudError::LoadFailed);
             }
-            // copy=1, take_ownership=0: upstream must not free
-            // our Vec (double-free at drop otherwise).
             let rc = unsafe {
-                native::Wav_loadMemEx(ptr, bytes.as_ptr(), bytes.len() as u32, 1, 0)
+                native::Wav_loadMem(ptr, bytes.as_ptr(), bytes.len() as u32)
             };
             if rc != 0 {
                 unsafe { native::Wav_destroy(ptr) };
                 return Err(SoloudError::LoadFailed);
             }
-            Ok(Self { ptr, _bytes: bytes })
+            // Wav_loadMem takes ownership of the buffer at the
+            // pin; leak the Vec allocation into upstream rather
+            // than double-freeing it on drop.
+            let leaked = bytes.leak();
+            let _ = leaked;
+            Ok(Self { ptr, _bytes: Vec::new() })
         }
         #[cfg(not(feature = "soloud-ffi"))]
         {
