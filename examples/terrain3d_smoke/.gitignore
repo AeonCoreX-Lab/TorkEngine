@@ -1,0 +1,4 @@
+# Fetched by fetch_terrain3d.sh; Terrain3D is not vendored in this repo.
+addons/
+.godot/
+*.import
