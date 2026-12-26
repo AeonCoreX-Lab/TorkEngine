@@ -166,6 +166,27 @@ pub const MODULES: &[Module] = &[
         integration: "Godot Vulkan RenderingDevice custom compositor pass; ship Intel notices",
     },
     Module {
+        name: "SPlisHSPlasH",
+        purpose: "SPH fluid simulation (2D/3D)",
+        licence: "MIT (verified; extern deps separate)",
+        status: Status::Queued,
+        integration: "C++ FFI; particles into tork_ecs/rendering",
+    },
+    Module {
+        name: "NVIDIA FleX / PBF",
+        purpose: "Position-based fluids/soft bodies",
+        licence: "FleX proprietary EULA to verify; PBF algorithm own implementation path",
+        status: Status::Queued,
+        integration: "Own PBF compute solver preferred over FleX binary",
+    },
+    Module {
+        name: "FFT Ocean Compute",
+        purpose: "GPU FFT ocean (custom compute shader)",
+        licence: "Own implementation (Tessendorf algorithm)",
+        status: Status::Queued,
+        integration: "Godot RenderingDevice compute; CPU reference in tork_ocean",
+    },
+    Module {
         name: "Terrain3D",
         purpose: "Clipmap terrain editor + runtime for Godot",
         licence: "MIT (verified)",
