@@ -1,7 +1,8 @@
 @tool
 extends RefCounted
-## Pure-logic model for the "Tork PCG" dock: a node-list editor over
-## a tork_pcg graph JSON document. No UI in this file, so the
+## Pure-logic model for the "Tork PCG" dock: the graph behind the
+## node canvas, over a tork_pcg graph JSON document. No UI in
+## this file, so the
 ## headless harness can exercise every operation directly.
 ##
 ## The JSON schema mirrors the Rust types in
@@ -15,8 +16,11 @@ extends RefCounted
 ##
 ## Schema (version 1):
 ##   {"version": 1, "kind": "tork_pcg_graph", "nodes": [
-##     {"id": 0, "kind": "NoiseField", "params": {...}, "inputs": []},
+##     {"id": 0, "kind": "NoiseField", "params": {...}, "inputs": [],
+##      "position": [40, 40]},
 ##     {"id": 1, "kind": "Scatter", "params": {...}, "inputs": [0]}]}
+## "position" is editor-only canvas layout (optional; auto-layout
+## fills it in when absent). A Rust loader ignores it.
 ## Node ids are stable editor ids (removing a node does not
 ## renumber the rest); a Rust loader maps them to insertion order.
 
@@ -73,7 +77,7 @@ const NODE_KINDS := {
 	},
 }
 
-var nodes: Array = []  # [{id:int, kind:String, params:Dictionary, inputs:Array[int]}]
+var nodes: Array = []  # [{id, kind, params, inputs, position:[x,y]}]
 var _next_id := 0
 
 
@@ -96,7 +100,8 @@ func node_count() -> int:
 
 ## Add a node with the Rust-mirroring default params.
 ## Returns the new id, or -1 for an unknown kind.
-func add_node(kind: String, params: Dictionary = {}) -> int:
+func add_node(kind: String, params: Dictionary = {},
+		position: Array = []) -> int:
 	if not NODE_KINDS.has(kind):
 		return -1
 	var merged: Dictionary = NODE_KINDS[kind]["defaults"].duplicate(true)
@@ -104,8 +109,81 @@ func add_node(kind: String, params: Dictionary = {}) -> int:
 		merged[key] = params[key]
 	var id := _next_id
 	_next_id += 1
-	nodes.append({"id": id, "kind": kind, "params": merged, "inputs": []})
+	var pos := position.duplicate() if position.size() == 2 \
+		else [40.0 + 36.0 * float(nodes.size() % 5),
+			40.0 + 110.0 * float(nodes.size() / 5)]
+	nodes.append({"id": id, "kind": kind, "params": merged,
+		"inputs": [], "position": pos})
 	return id
+
+
+## Canvas layout: store a node's editor position (JSON-safe).
+func set_node_position(id: int, x: float, y: float) -> bool:
+	var node := node_by_id(id)
+	if node.is_empty():
+		return false
+	node["position"] = [x, y]
+	return true
+
+
+func node_position(id: int) -> Vector2:
+	var node := node_by_id(id)
+	var pos: Array = node.get("position", []) if not node.is_empty() else []
+	if pos.size() == 2:
+		return Vector2(float(pos[0]), float(pos[1]))
+	return Vector2(40, 40)
+
+
+## Edit one scalar/array param in place (canvas inspector).
+## Returns "" or an error message.
+func set_param(id: int, key: String, value: Variant) -> String:
+	var node := node_by_id(id)
+	if node.is_empty():
+		return "unknown node %d" % id
+	if not NODE_KINDS[node["kind"]]["defaults"].has(key):
+		return "node %d (%s) has no param '%s'" % [id, node["kind"], key]
+	node["params"][key] = value
+	return ""
+
+
+## Duplicate a node (params copied, edges not copied, offset on
+## the canvas). Returns the new id or -1.
+func duplicate_node(id: int) -> int:
+	var node := node_by_id(id)
+	if node.is_empty():
+		return -1
+	var pos := node_position(id) + Vector2(36, 36)
+	return add_node(str(node["kind"]),
+		node["params"].duplicate(true), [pos.x, pos.y])
+
+
+## Left-to-right layout by longest-path depth from the sources,
+## for imported graphs without positions and the dock's
+## "Auto-layout" button. Cycles fall back to id order columns.
+func auto_layout() -> void:
+	var depth := {}
+	for node in nodes:
+		depth[int(node["id"])] = 0
+	# Relax longest paths; bounded passes keep cycles finite.
+	for _pass in maxi(nodes.size(), 1):
+		var changed := false
+		for node in nodes:
+			for up in node["inputs"]:
+				if depth.has(int(up)) \
+						and depth[int(node["id"])] < depth[int(up)] + 1:
+					depth[int(node["id"])] = depth[int(up)] + 1
+					changed = true
+		if not changed:
+			break
+	var row_in_column := {}
+	var sorted := nodes.duplicate()
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["id"]) < int(b["id"]))
+	for node in sorted:
+		var column := int(depth[int(node["id"])])
+		var row := int(row_in_column.get(column, 0))
+		row_in_column[column] = row + 1
+		node["position"] = [40.0 + 230.0 * column, 76.0 + 150.0 * row]
 
 
 ## Remove a node and every edge touching it. False if unknown.
@@ -233,9 +311,11 @@ func validate() -> Dictionary:
 func to_dict() -> Dictionary:
 	var out_nodes: Array = []
 	for node in nodes:
+		var pos := node_position(int(node["id"]))
 		out_nodes.append({"id": int(node["id"]), "kind": str(node["kind"]),
 			"params": node["params"].duplicate(true),
-			"inputs": node["inputs"].duplicate()})
+			"inputs": node["inputs"].duplicate(),
+			"position": [pos.x, pos.y]})
 	return {"version": SCHEMA_VERSION, "kind": SCHEMA_KIND, "nodes": out_nodes}
 
 
@@ -271,10 +351,19 @@ func from_dict(data: Variant) -> String:
 			for up in entry["inputs"]:
 				inputs.append(int(up))
 		var id := int(entry["id"])
-		parsed.append({"id": id, "kind": kind, "params": params, "inputs": inputs})
+		var pos: Array = []
+		if typeof(entry.get("position")) == TYPE_ARRAY \
+				and entry["position"].size() == 2:
+			pos = [float(entry["position"][0]), float(entry["position"][1])]
+		parsed.append({"id": id, "kind": kind, "params": params,
+			"inputs": inputs, "position": pos})
 		max_id = maxi(max_id, id)
 	nodes = parsed
 	_next_id = max_id + 1
+	for node in nodes:
+		if (node["position"] as Array).size() != 2:
+			auto_layout()
+			break
 	return ""
 
 
@@ -300,4 +389,5 @@ static func example() -> RefCounted:
 	model.connect_nodes(scatter, filter_node)
 	model.connect_nodes(mask, filter_node)
 	model.connect_nodes(filter_node, jitter)
+	model.auto_layout()
 	return model
