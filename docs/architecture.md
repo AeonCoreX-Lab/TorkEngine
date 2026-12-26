@@ -29,6 +29,10 @@ applied on sync. TorkEngine follows exactly that model:
   module with a narrow interface (Bevy crates / Godot modules style);
   no giant single files, no monolith. A module that grows splits.
 - **English only** in code, docs and comments.
+- **PC-level engine focus, multiplatform-optimised games.** Mobile
+  comes later; the engine is built/used by Muse at PC level now, and
+  every design choice keeps exported games optimised across
+  Android/Windows/Linux.
 - **Engine first, game later.** No game work until the engine core
   (build, ECS, export, performance) is verified.
 - **Real implementation, never stub/demo.** Every important module
