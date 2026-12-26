@@ -1,0 +1,15 @@
+[package]
+name = "tork_compress"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Unified zstd + LZ4 compression, streaming chunks and a save-pack container for TorkEngine"
+
+[dependencies]
+# zstd crate: MIT/Apache-2.0 wrapper; bundled zstd C library is BSD-3-Clause.
+zstd = "0.13"
+# lz4_flex: MIT/Apache-2.0, pure Rust.
+lz4_flex = "0.11"
+
+[profile.release]
+opt-level = 3
