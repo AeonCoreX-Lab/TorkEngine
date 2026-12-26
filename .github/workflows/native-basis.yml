@@ -94,7 +94,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --features basis-ffi -- --nocapture 2>&1 | tee /tmp/basis-test.log || {
-            grep -m 30 -E 'error|panicked|FAILED' /tmp/basis-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED' /tmp/basis-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q BASIS_NATIVE_OK /tmp/basis-test.log
