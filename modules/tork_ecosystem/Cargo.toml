@@ -1,0 +1,9 @@
+[package]
+name = "tork_ecosystem"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Living-world simulation for TorkEngine: utility AI, GOAP planner, 24h routines, abstract background simulation"
+
+[profile.release]
+opt-level = 3
