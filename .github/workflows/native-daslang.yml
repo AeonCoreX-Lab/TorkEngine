@@ -107,7 +107,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --features daslang-ffi -- --nocapture 2>&1 | tee /tmp/daslang-test.log || {
-            grep -m 30 -E 'error|panicked|FAILED' /tmp/daslang-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED' /tmp/daslang-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q DASLANG_NATIVE_OK /tmp/daslang-test.log
