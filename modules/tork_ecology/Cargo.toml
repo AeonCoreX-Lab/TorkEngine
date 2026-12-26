@@ -1,0 +1,9 @@
+[package]
+name = "tork_ecology"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Living-world simulation for TorkEngine: predator/prey food chains with carrying capacity and overhunting depletion, seasonal migration, settlement evolution timeline (camp to town), muscle/tendon deformation parameters with a dual-quaternion skinning CPU reference, and character weathering (dirt/blood/sweat, hair/beard growth, cloth wetness for XPBD) (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
