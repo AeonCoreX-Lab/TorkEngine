@@ -1,59 +1,339 @@
-# TorkEngine
+<p align="center">
+  <img src="branding/logo.png" alt="TorkEngine logo" width="320">
+</p>
 
-AeonCoreX's own game engine, built on Godot 4.8 with its own branding
-and patch layer. Goal: native phone/PC games (first project: a stylized
-zoo simulation), with an ECS simulation core where large simulations
-need it. Engine first, game later.
+<h1 align="center">TorkEngine</h1>
 
-> Status: **engine core under construction (2026-12-26)** — upstream pin,
-> branding patch, build scripts, headless smoke, Rust ECS core
-> (`modules/tork_ecs/`). Plan: `docs/roadmap.md`.
+<p align="center">
+  AeonCoreX's modular game engine: a pinned Godot 4.8 foundation,
+  extended with TorkEngine's own Rust modules.
+</p>
 
-## Architecture (Brave model)
+> **Status: under active construction (2026-12-26).** The editor build,
+> module test suite, and Linux/Windows/Android export pipeline have been
+> verified in CI, and a headless playable slice runs through real Jolt
+> physics. This is a pre-release engine, not a finished product: several
+> GPU passes still need verification on a real device and some optional
+> native SDK links are still queued (see [Honest limits](#honest-limits)).
+> No claim of parity with any established commercial engine is made.
 
-This repo does not vendor Godot's full source. Verified 2026-12-26:
-Brave does the same — `brave-core` is a patch layer and Chromium is
-fetched at a pinned revision, not stored in Brave's repo. TorkEngine
-follows that model:
+## What TorkEngine is
 
-- `upstream.json` — pinned upstream (Godot `4.8-stable`, commit `6b1d992`)
-- `patches/` — small, reviewable patch layer (branding, later customisation)
-- `branding/` — logo, splash, app icon (asset overlay)
+TorkEngine is an independent AeonCoreX project built on the open-source
+[Godot Engine](https://godotengine.org) 4.8 (`4.8-stable`, pinned by
+commit in [`upstream.json`](upstream.json)). It follows a patch-layer
+model: upstream Godot source is fetched at the pinned revision at build
+time and is never vendored into this repository. TorkEngine's own
+changes live in a small, reviewable layer on top:
+
+- `patches/` — numbered patches to upstream (branding first, then
+  customisation where a module cannot do the job)
+- `branding/` — TorkEngine logo, splash, and app icon, overlaid at
+  apply time
 - `modules/` — TorkEngine's own engine modules, written in Rust
-- `scripts/` — fetch upstream, apply patches, build, smoke test, export
-- `docs/` — architecture, upstream sync, licence audit, roadmap
-- `examples/smoke/` — headless verification project (ECS scenario)
-- `examples/bench/` — ECS performance bench
+- `editor/` — the Tork editor plugin (module panel, ECS inspector,
+  PCG and sequencer docks, Tork theme)
+- `scripts/` — fetch upstream, apply patches, build, smoke-test, export
+- `examples/` — smoke projects, benchmarks, and a playable slice
+- `docs/` — architecture, roadmap, licence audit, and design studies
 
-On an upstream update the pin moves and patches re-apply; conflicts
-stay small. See `docs/upstream-sync.md`.
+On an upstream update the pin moves and the patches re-apply, so
+conflicts stay small. See
+[`docs/upstream-sync.md`](docs/upstream-sync.md) and
+[`docs/architecture.md`](docs/architecture.md).
 
-## Rules
+### Design rules
 
-- **Everything added to TorkEngine is written in Rust.** New engine
-  core/features are Rust (GDExtension modules, or upstream patches
-  where the interface requires C++), never GDScript. GDScript remains
-  only in throwaway test/bench harness scenes.
-- **Fully modular, like Bevy/Godot.** Every new core/feature is its own
-  module with a narrow interface; no giant single files, no monolith.
-- **English only** in engine code, docs and comments.
-- Upstream copyright/licence notices are never removed.
+- **One renderer.** All rendering goes through Godot's
+  `RenderingDevice`. TorkEngine adds custom render passes and compute
+  work on top of it; there is no second renderer.
+- **Default physics is Jolt** (Godot's built-in). Other backends are
+  optional, per-game choices behind feature flags in `tork_physics` —
+  never defaults.
+- **Everything TorkEngine adds is Rust.** New engine core and features
+  are Rust modules (GDExtension where they bind to Godot); GDScript is
+  used only in throwaway test/bench harness scenes.
+- **Fully modular.** Every core system and feature is its own module
+  with a narrow interface. No monolith, no giant single files.
+- **Licence discipline.** Every third-party component's licence is
+  verified from source before integration and recorded in
+  [`docs/licence-audit.md`](docs/licence-audit.md). Upstream copyright
+  and licence notices are never removed.
+- **Honest status.** A module counts as integrated only when its
+  registry entry says so, with tests behind it. CPU references are
+  labelled as CPU references; a GPU run is never claimed without a
+  real device.
 
-## Build (Linux)
+## Features
+
+- **Rust ECS simulation core** (`modules/tork_ecs/`) — archetype/chunk
+  storage, typed queries with parallel iteration, schedules, resources,
+  events, change detection, deferred commands, and plugins, plus a
+  Godot binding crate. Measured bench: 100k entities at 0.30 ms/step
+  serial (see `examples/bench/`).
+- **FFI batch bridge** (`modules/tork_bridge/`) — one batched crossing
+  per system instead of per-entity FFI calls, with generational handles
+  and a C ABI + header. Rust ECS ↔ Godot C++ data crosses only here.
+- **Physics** (`modules/tork_physics/`) — Jolt by default through
+  Godot; optional Rapier (implemented), an own-code Avian-style XPBD
+  backend, and build-verified upstream Bullet, ReactPhysics3D, Newton
+  Dynamics, and Avian integrations behind feature flags. NVIDIA PhysX
+  is conditional and optional only (source-built SDK required; see
+  limits below).
+- **GPU layer** (`modules/tork_gpu/`, `gpu/`) — a frame graph (passes,
+  barriers, resource lifetimes, dispatch sizing, PSO pre-warm plan)
+  over `RenderingDevice`, plus a `CompositorEffect` harness whose
+  Hi-Z, foliage-bend, and particle compute shaders are SPIR-V
+  compile-verified. FSR 3.1 is the default upscale path; XeSS is
+  opt-in only.
+- **World and simulation systems** — world streaming and LOD rings,
+  data-driven content blocks, an asset dependency graph, crowd
+  navigation (own ORCA implementation), dynamic navmesh tiles,
+  perception/EQS, living-ecosystem and ecology simulation, and a set
+  of genre modules (vehicle/tire, traversal, combat timing, city
+  traffic, base automation, competitive netcode, and more).
+- **Networking and session** (`modules/tork_net/`,
+  `modules/tork_session/`) — reliable/unreliable UDP channels with
+  fragmentation, ack/retransmit, and congestion control; versioned
+  CRC-checked saves, dirty-flag delta replication, interest filtering,
+  rollback netcode, and replay/observer support.
+- **Data and assets** — FlatBuffers serialisation (verified on load),
+  unified zstd + LZ4 compression with a save-pack container, native
+  OBJ/glTF import with Assimp behind a feature flag, Basis/KTX2
+  texture handling, and an asset pipeline script that validates and
+  manifests assets with hashes and attribution enforcement
+  ([`docs/asset-pipeline.md`](docs/asset-pipeline.md)).
+- **Editor tooling** — module on/off panel with two-tier ticks, ECS
+  inspector, PCG graph dock, sequencer timeline dock, in-editor
+  modeling core (primitives, extrusion, lathe, SDF booleans), scene
+  diff/asset locks, and a debug overlay with gizmos and perf graphs.
+- **Playable slice** (`examples/playable_slice/`) — a small end-to-end
+  project seed with a deterministic headless self-test
+  (`PLAYABLE_SLICE_OK collected=5/5`) running through real Jolt
+  physics.
+- **Multiplatform export** — Linux, Windows, and Android (arm64)
+  presets with GDExtension support, verified as produced artifacts in
+  CI. Native first; web is for light demos only.
+
+## Module registry
+
+Every add-on is recorded in the registry at
+[`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
+with its purpose, verified licence, integration status, toggle tier,
+and default state. As of 2026-12-26 the registry holds **88 modules:
+84 integrated** (real implementation in this repo, tests passing),
+**3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
+GDExtension/addon installs, smoke-verified headless), and **1 queued**
+(Intel XeSS).
+
+| Category | Modules | Integrated | Representative entries |
+| --- | ---: | ---: | --- |
+| Core runtime & data | 13 | 13 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
+| Rendering & GPU | 16 | 15 | GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
+| World, terrain & procedural | 10 | 9 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
+| Physics, fluids & destruction | 11 | 11 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction |
+| Character, animation & traversal | 9 | 9 | ozz-animation pipeline, learned motion matching, IK retargeting, quadruped locomotion, camera rig, parkour/grapple, qinggong, martial combat timing, kinesthetic combat |
+| AI, crowd & living world | 10 | 9 | LimboAI (addon), ORCA crowd, Detour-style tile navmesh, perception/EQS, living ecosystem, persistent world/encounters, social memory/bounty, witness/wanted AI, living ecology, base automation/creatures |
+| Networking & competitive | 4 | 4 | UDP transport (own implementation), rollback netcode, 128-tick competitive netcode, replay/observer/voice framing |
+| Audio, narrative & music | 6 | 5 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), interactive music, Ink runtime, Yarn Spinner (addon) |
+| Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
+| Scripting | 3 | 3 | daslang, Quirrel, and Lua hosts (all optional, none default) |
+| **Total** | **88** | **84** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+
+"Integrated" means the module's own implementation and tests live in
+this repo. Where a module is currently a CPU reference or logic layer
+with GPU/editor wiring still queued, its registry entry and README say
+so explicitly — see [Honest limits](#honest-limits).
+
+### Module on/off: two tiers
+
+Every registry module carries a toggle tier and a default state
+(full rule: [`docs/module-toggles.md`](docs/module-toggles.md)):
+
+1. **Compile-time tier** (19 modules) — heavy native/GPU backends and
+   GDExtension addons (Steam Audio, ozz-animation, Basis, FSR, XeSS,
+   Terrain3D, the optional scripting hosts, …). Controlled by a build
+   feature flag; off means **not built** — no binary weight, no
+   licence surface, no runtime cost. Changing one needs a rebuild.
+   All compile-time modules default **off**.
+2. **Runtime tier** (69 modules) — ordinary Rust/logic modules already
+   in the binary. Controlled by an editor tick with **no rebuild**;
+   tick state is saved per project in `tork_modules.cfg`. Integrated
+   runtime modules default **on** (the own-PBF entry is the one
+   deliberate exception, defaulting off).
+
+Export ships **only enabled modules**: the export manifest lists
+exactly what enters the shipped game, disabled backends are not even
+compiled, and the runtime config carries the ticks so disabled runtime
+modules stay off.
+
+## Scripting
+
+| Language | Status |
+| --- | --- |
+| GDScript | Available from the Godot foundation. In this repo it is used only in test/bench harness scenes; engine code is Rust. |
+| C# | Available through Godot's .NET build (the shipping path for Yarn Spinner dialogue). Not used for TorkEngine's own modules. |
+| Lua 5.4 | Optional (`modules/tork_lua/`, feature `lua`, default off): real sandboxed Lua via `mlua` — no `os`/`io`/`package`/`debug`, instruction and memory limits, host whitelist. |
+| daslang | Optional host layer (`modules/tork_daslang/`): manifest, bindings, hot reload, sandbox limits. Native SDK build/link still queued; never default scripting. |
+| Quirrel | Optional host layer (`modules/tork_quirrel/`): dynamic values, classes/generators, GC/stack budgets, hot reload. Native VM build/link still queued; never default scripting. |
+| Sandboxed modding VM | Own deterministic bytecode VM (`modules/tork_modding/`) for game mods: fuel/memory/call limits, host whitelist, manifest permissions, no filesystem/network opcodes. |
+
+## Building
+
+Prerequisites: Git, Python 3, SCons, a C/C++ toolchain (gcc/g++ or
+clang) with the platform libraries Godot needs (see Godot's build
+docs), and a Rust toolchain for the modules.
 
 ```sh
-scripts/fetch-upstream.sh     # pinned Godot source -> upstream/
+scripts/fetch-upstream.sh     # pinned Godot 4.8 source -> upstream/ (exact commit checked)
 scripts/apply-patches.sh      # patches/ + branding overlay
 scripts/build-linux.sh        # scons editor build (headless-capable)
 scripts/smoke-headless.sh     # --headless --version + smoke project
 scripts/build-ecs.sh          # Rust ECS GDExtension
 ```
 
+### Exporting
+
+```sh
+scripts/build-ecs.sh                 # Rust ECS library for this OS
+scripts/install-ecs.sh examples/smoke
+scripts/export.sh Linux              # or "Windows Desktop" / Android
+```
+
+`scripts/export.sh` downloads the official Godot 4.8 export templates
+once, imports the project, and runs `--export-release`. Android
+additionally needs the Android SDK and a keystore configured in editor
+settings (CI generates a debug keystore automatically; a real release
+needs your own). Details: [`docs/export.md`](docs/export.md).
+
+### CI workflows
+
+| Workflow | Trigger | What it verifies |
+| --- | --- | --- |
+| `.github/workflows/build-linux.yml` | manual dispatch | Full TorkEngine editor build from pinned upstream + patches, headless smoke |
+| `.github/workflows/module-tests.yml` | push + manual | Headless Rust module test suite |
+| `.github/workflows/export.yml` | manual dispatch | Linux + Windows artifacts and Android APK export |
+| `.github/workflows/steam-audio.yml` | push + manual | Steam Audio v4.8.1 native build from source, IPP off, symbol/linkage checks |
+
+## Honest limits
+
+What is **not** done or not yet verified, stated plainly (detail:
+[`docs/production-readiness.md`](docs/production-readiness.md) and
+[`docs/roadmap.md`](docs/roadmap.md)):
+
+- **GPU dispatch needs a real device.** The compute passes (Hi-Z,
+  foliage, particles, FFT ocean) and the FSR SDK dispatch are
+  SPIR-V compile-verified and descriptor-complete, but have not been
+  run on a real GPU in this environment. No GPU performance numbers
+  are claimed.
+- **Some native SDK links are queued.** daslang and Quirrel are host
+  layers with typed `NotImplemented` FFI until their native SDK/VM
+  builds are linked; the Basis codec FFI, Manifold FFI, and libpd/SoLoud
+  FFIs are likewise queued behind feature flags. The pure-Rust cores
+  behind each of these are implemented and tested.
+- **Steam Audio native build** (source build, IPP off) is wired in CI;
+  the first dispatch failed on a wrong script path, the workflow is
+  fixed, and the re-dispatch result is pending. The pure-Rust spatial
+  fallback works today.
+- **PhysX is not build-verified.** The bridge compiles against pinned
+  headers and the Rust FFI type-checks, but the SDK itself has not
+  been built/linked/run here. It is optional only, requires a
+  source-built SDK via `TORK_PHYSX_DIR`, and NVIDIA binaries are never
+  shipped.
+- **FleX and XeSS are never defaults.** NVIDIA FleX is proprietary —
+  TorkEngine ships its own PBF solver instead and does not use the
+  FleX binary. Intel XeSS is binary-only under the Intel Simplified
+  Software License, is descriptor-only/queued, and has no
+  Linux/Android Vulkan library; FSR is the default upscale path.
+- **Many genre/world modules are CPU logic layers** with GPU, editor,
+  or net wiring still queued, as noted per module. They are tested
+  logic, not yet wired into a shipped game loop.
+- **Exports are verified as CI artifacts.** Real-phone install and
+  playtest, a visual editor check of the branded binary, and branded-
+  binary re-runs of the addon smokes are still manual steps.
+- **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
+  test vectors); key management is queued. Do not treat it as
+  production-grade security yet.
+- Crash reporting has consent, redaction, and an on-disk queue, but
+  no minidump capture yet.
+
 ## Licence and attribution
 
-TorkEngine's own parts (patches, branding, scripts, docs, modules) are
-MIT licensed, © 2026 AeonCoreX. The Godot Engine foundation is also
-MIT licensed — © 2014-present Godot Engine contributors, © 2007-2014
-Juan Linietsky, Ariel Manzur. Details in `LICENSE.md`, `NOTICE.md` and
-`docs/licence-audit.md`. Godot's name/logo are not TorkEngine branding;
-TorkEngine is not affiliated with the Godot project.
+TorkEngine's own work (patches, branding, scripts, docs, modules) is
+**MIT licensed, © 2026 AeonCoreX** — see [`LICENSE.md`](LICENSE.md).
+
+The Godot Engine foundation is also **MIT licensed** — © 2014-present
+Godot Engine contributors, © 2007-2014 Juan Linietsky and Ariel
+Manzur. The full upstream licence text ships in the Godot source as
+`LICENSE.txt` and must be preserved in any distribution; third-party
+components bundled with Godot keep their own licences (upstream
+`COPYRIGHT.txt`).
+
+TorkEngine is not affiliated with, endorsed by, or sponsored by the
+Godot Engine project, the Godot Foundation, or W4 Games. "Godot" and
+the Godot logo are trademarks of their respective owners and are not
+used as TorkEngine branding — see [`NOTICE.md`](NOTICE.md).
+
+Third-party components were licence-verified from source before
+integration; the full audit is in
+[`docs/licence-audit.md`](docs/licence-audit.md). Summary:
+
+| Component | Licence | How TorkEngine uses it |
+| --- | --- | --- |
+| Godot Engine 4.8 | MIT | Foundation (pinned upstream + patch layer); notices preserved |
+| Bevy | MIT OR Apache-2.0 | Design study only (ECS/schedules); own Rust implementation, no code copied |
+| Dagor Engine | BSD-3-Clause | Study only (streaming/LOD ideas); no code taken |
+| O3DE | Apache-2.0 or MIT | Study only; no code taken (per-file checks required before any reuse) |
+| EdenSpark | Proprietary Terms of Use | Nothing taken — no code, no assets |
+| Jolt (default physics) | MIT | Godot built-in |
+| Rapier / Avian | Apache-2.0 / MIT OR Apache-2.0 | Optional physics backends, pinned |
+| Bullet / ReactPhysics3D / Newton Dynamics | zlib | Optional physics backends, pinned tags, excluded trees never compiled |
+| NVIDIA PhysX | Apache-2.0 (`physx/` source at pinned tag); prebuilt binaries under NVIDIA Omniverse terms | Optional only, source build required, binaries never shipped, not yet build-verified |
+| meshoptimizer, LimboAI, Terrain3D, Ink, ozz-animation, FastNoiseLite, WaveFunctionCollapse | MIT | Integrated or pinned addons (WFC sample tilesets excluded) |
+| Steam Audio | Apache-2.0 | Optional; prebuilt library contains proprietary Intel IPP, so build from source with IPP off, never default |
+| Basis Universal, FlatBuffers | Apache-2.0 | Integrated (ship NOTICE for Basis) |
+| Assimp, Tracy Profiler, Pure Data (libpd), daslang | BSD-3-Clause | Integrated/optional with attribution; daslang native link queued |
+| LZ4 | BSD-2-Clause (library) | Integrated via the `lz4_flex` crate |
+| zstd | BSD-3-Clause (C library) | Integrated |
+| SoLoud, enkiTS | zlib | Own implementations shipped; concepts only |
+| FidelityFX FSR 3.1 | MIT | Default upscale path; SDK dispatch verification queued |
+| Quirrel, Lua + mlua, mimalloc | MIT | Optional scripting/allocator, attribution required where applicable |
+| Yarn Spinner | C# MIT; GDScript addon under YSPL (alpha, fetch-on-demand, not vendored) | Addon smoke-verified; shipping path is upstream C# |
+| Intel XeSS | Intel Simplified Software License (not open source) | Queued/descriptor-only, opt-in, never default, ship Intel notices |
+| NVIDIA FleX / Flow | Proprietary | Not used; own PBF/grid-fluid implementations instead, never default |
+| Horde3D | EPL-1.0 (editor GPLv3, excluded) | Study list only |
+| OpenAL Soft | LGPL-2.0-or-later | Optional backend candidate, dynamic linking only |
+
+This summary is an engineering record, not legal advice; re-verify
+licences from source before relying on it for a release.
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — patch-layer model and design rules
+- [`docs/roadmap.md`](docs/roadmap.md) — phases, module expansion history, and what is queued
+- [`docs/production-readiness.md`](docs/production-readiness.md) — usable now vs. needs a real device
+- [`docs/module-toggles.md`](docs/module-toggles.md) — the two-tier module on/off rule
+- [`docs/export.md`](docs/export.md) — export presets, local export, CI
+- [`docs/asset-pipeline.md`](docs/asset-pipeline.md) — asset validation and manifesting
+- [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
+- [`docs/upstream-sync.md`](docs/upstream-sync.md) — moving the upstream pin
+- [`docs/step-b-verification.md`](docs/step-b-verification.md) — Terrain3D/ozz/Steam Audio verification notes
+- Study notes (ideas only, no code copied):
+  [`docs/study-notes.md`](docs/study-notes.md),
+  [`docs/o3de-study.md`](docs/o3de-study.md),
+  [`docs/sbox-study.md`](docs/sbox-study.md),
+  [`docs/borealis-study.md`](docs/borealis-study.md)
+
+## Repository layout
+
+```
+branding/    logo, splash, app icon
+docs/        architecture, roadmap, licence audit, studies
+editor/      Tork editor plugin
+examples/    smoke, bench, playable slice, addon smokes
+gpu/         RenderingDevice compositor harness + compute shaders
+modules/     TorkEngine's own Rust modules (tork_*)
+patches/     numbered patches over pinned Godot upstream
+scripts/     fetch / apply / build / smoke / export / asset pipeline
+upstream.json  pinned Godot tag + commit
+```
