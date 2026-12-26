@@ -3,14 +3,14 @@ name = "tork_quirrel"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Optional Quirrel scripting host layer for TorkEngine: manifest, dynamic-type bindings (functions, generators, classes), hot-reload, compile queue, sandbox + GC/stack budgets; native VM link queued"
+description = "Optional Quirrel scripting host layer for TorkEngine: manifest, dynamic-type bindings (functions, generators, classes), hot-reload, compile queue, sandbox + GC/stack budgets; native VM behind quirrel-ffi"
 
 [features]
 default = []
-# Optional compile-time tier. Enabling this feature does NOT silently
-# fall back to a stub: VM entry points return a typed
-# Error::NotImplemented until the real Quirrel C++ VM build/link
-# lands (queued). See README "Honest limits".
+# Optional compile-time tier, never default scripting. Links the
+# real Quirrel VM built from the pinned source (MIT); build.rs
+# requires TORK_QUIRREL_LIB_DIR / TORK_QUIRREL_INCLUDE_DIR and
+# fails loudly without them. See README.
 quirrel-ffi = []
 
 [profile.release]
