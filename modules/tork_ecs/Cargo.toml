@@ -1,15 +1,6 @@
-[package]
-name = "tork_ecs"
-version = "0.2.0"
-edition = "2021"
-license = "MIT"
-description = "TorkEngine ECS simulation core (Rust GDExtension, Bevy-inspired)"
-
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-godot = "0.5"
+[workspace]
+resolver = "2"
+members = ["crates/tork_ecs_core", "crates/tork_ecs_godot"]
 
 [profile.release]
 opt-level = 3
