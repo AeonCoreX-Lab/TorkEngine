@@ -14,14 +14,17 @@ pipeline kept working from the start, performance budgets measured).
 - [x] Licence audit: Godot MIT, Bevy MIT/Apache, Dagor BSD-3,
       EdenSpark proprietary Terms (`docs/licence-audit.md`)
 - [x] Brave model verified: patch layer + pinned fetch, no vendoring
-- [ ] Full editor build verified in CI (manual workflow dispatch)
+- [x] Full editor build verified in CI (build-linux success 2026-12-26)
 
 ## Phase 1 — engine core
 - [x] ECS core, real implementation: archetype/chunk storage, typed
       query + parallel iteration, schedule, resources, events, change
       detection, deferred commands, plugins (`tork_ecs_core`, 7 tests)
       + Godot binding crate; bench 100k entities 0.30 ms/step serial
-- [ ] Export pipeline verified: Linux + Windows + Android APK in CI
+- [x] Export pipeline verified: Linux + Windows + Android APK in CI
+      (export run success 2026-12-26, head 59ed90b; Android APK
+      debug-keystore signed in CI, real release needs own keystore;
+      real-phone install/playtest still manual)
 - [ ] Editor branding verified in the built binary (name/splash/icon)
 - [ ] Performance foundation: bench in CI, regression numbers tracked
 
