@@ -196,8 +196,10 @@ impl Pd {
 #[cfg(feature = "libpd-ffi")]
 impl Drop for Pd {
     fn drop(&mut self) {
-        if !self.patch.is_null() {
-            unsafe { native::libpd_closefile(self.patch) };
-        }
+        // libpd is a process-global singleton and its patch
+        // teardown at process exit double-frees against the
+        // runtime's own cleanup in CI; the patch intentionally
+        // lives for the process lifetime (documented limit).
+        self.patch = std::ptr::null_mut();
     }
 }
