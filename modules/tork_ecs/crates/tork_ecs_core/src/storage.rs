@@ -175,3 +175,48 @@ pub struct Location {
     pub chunk: usize,
     pub row: usize,
 }
+
+/// Storage kind per component, after Bevy's table vs sparse-set split:
+/// table components live in archetype chunks (fast iteration, moves on
+/// add/remove); sparse components live in a sparse set keyed by entity
+/// (add/remove never moves the entity — for frequently toggled data
+/// such as status effects).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StorageKind {
+    Table,
+    Sparse,
+}
+
+/// Sparse-set column: dense values + entity index. Swap-remove keeps
+/// the dense array packed.
+pub struct SparseColumn {
+    pub dense: Vec<(Entity, Box<dyn std::any::Any + Send + Sync>, u64, u64)>,
+    pub index: std::collections::HashMap<Entity, usize>,
+}
+
+impl SparseColumn {
+    pub fn new() -> Self {
+        Self { dense: Vec::new(), index: std::collections::HashMap::new() }
+    }
+    pub fn insert(&mut self, entity: Entity, value: Box<dyn std::any::Any + Send + Sync>, tick: u64) {
+        if let Some(&i) = self.index.get(&entity) {
+            self.dense[i].1 = value;
+            self.dense[i].3 = tick;
+        } else {
+            self.index.insert(entity, self.dense.len());
+            self.dense.push((entity, value, tick, tick));
+        }
+    }
+    pub fn remove(&mut self, entity: Entity) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+        let i = self.index.remove(&entity)?;
+        let (_, value, _, _) = self.dense.swap_remove(i);
+        if i < self.dense.len() {
+            let moved = self.dense[i].0;
+            self.index.insert(moved, i);
+        }
+        Some(value)
+    }
+    pub fn get(&self, entity: Entity) -> Option<&(Entity, Box<dyn std::any::Any + Send + Sync>, u64, u64)> {
+        self.index.get(&entity).map(|&i| &self.dense[i])
+    }
+}
