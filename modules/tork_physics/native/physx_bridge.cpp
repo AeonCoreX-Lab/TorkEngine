@@ -93,6 +93,7 @@ TorkPhysxWorld* tork_physx_world_create(const float gravity[3]) {
     desc.gravity = PxVec3(gravity[0], gravity[1], gravity[2]);
     desc.cpuDispatcher = g.dispatcher;
     desc.filterShader = PxDefaultSimulationFilterShader;
+    desc.solverType = PxSolverType::eTGS;
     PxScene* scene = g.physics->createScene(desc);
     if (!scene) {
         release_global();
@@ -170,8 +171,11 @@ std::uint64_t tork_physx_add_body(TorkPhysxWorld* w, int shape,
     }
     actor->attachShape(*body.shape);
     if (dynamic) {
-        PxRigidBodyExt::updateMassAndInertia(
-            *static_cast<PxRigidDynamic*>(actor), density);
+        auto* dyn = static_cast<PxRigidDynamic*>(actor);
+        PxRigidBodyExt::updateMassAndInertia(*dyn, density);
+        dyn->setSolverIterationCounts(8, 2);
+        dyn->setMaxDepenetrationVelocity(2.0f);
+        dyn->setSleepThreshold(0.05f);
     }
     w->scene->addActor(*actor);
     const std::uint64_t id = w->next_id++;
