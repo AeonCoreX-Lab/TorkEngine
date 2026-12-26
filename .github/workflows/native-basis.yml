@@ -1,0 +1,100 @@
+name: native-basis
+# Manual / path-scoped: builds Basis Universal from pinned
+# source and link-tests tork_basis against it. Basis Universal
+# is Apache-2.0 (Binomial LLC); the licence + NOTICE ship with
+# any binary that links it. No prebuilt binary is used.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-basis.yml"
+      - "modules/tork_basis/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-basis
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Basis Universal pin: latest release tag, licence
+      # verified 2026-12-26 from the upstream LICENSE file.
+      BASIS_TAG: v2_50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Basis Universal source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: BinomialLLC/basis_universal
+          ref: ${{ env.BASIS_TAG }}
+          path: basis-src
+
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Apache License" basis-src/LICENSE
+          grep -q "Version 2.0" basis-src/LICENSE
+
+      - name: Build basisu_encoder + pure C API from source
+        run: |
+          set -o pipefail
+          cmake -S basis-src -B basis-build -DCMAKE_BUILD_TYPE=Release \
+            -DBASISU_EXAMPLES=OFF -DBASISU_OPENCL=OFF 2>&1 | tee basis-configure.log || {
+            echo "::error::Basis configure failed; tail:"
+            tail -30 basis-configure.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cmake --build basis-build --parallel 4 --target basisu_encoder \
+            2>&1 | tee basis-build.log || {
+            echo "::error::Basis build failed; errors:"
+            grep -m 20 -E 'error:' basis-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          # The pure C API (bu_*/bt_*) is two upstream .cpp files
+          # the CMake library target does not include; compile
+          # them the same way upstream's example_capi does.
+          mkdir -p basis-artifact
+          for src in encoder/basisu_wasm_api.cpp encoder/basisu_wasm_transcoder_api.cpp; do
+            obj="basis-artifact/$(basename "$src" .cpp).o"
+            g++ -std=c++17 -O2 -fPIC -fno-strict-aliasing -w \
+              -Ibasis-src -c "basis-src/$src" -o "$obj"
+          done
+          ar rcs basis-artifact/libbasisu_wasm_api.a basis-artifact/*.o
+          rm basis-artifact/*.o
+          cp "$(find basis-build -name 'libbasisu_encoder.a' | head -n 1)" basis-artifact/
+          cp basis-src/LICENSE basis-artifact/
+          ls -la basis-artifact
+          test -f basis-artifact/libbasisu_encoder.a
+          test -f basis-artifact/libbasisu_wasm_api.a
+          for sym in bu_init bu_compress_texture bt_ktx2_open bt_ktx2_transcode_image_level; do
+            nm basis-artifact/libbasisu_wasm_api.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing from libbasisu_wasm_api.a"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libbasis-linux-x64-v2_50-apache2
+          path: basis-artifact/
+          if-no-files-found: error
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Container tests (feature off)
+        working-directory: modules/tork_basis
+        run: cargo test
+
+      - name: Link-test tork_basis (basis-ffi)
+        working-directory: modules/tork_basis
+        env:
+          TORK_BASIS_LIB_DIR: ${{ github.workspace }}/basis-artifact
+          TORK_BASIS_INCLUDE_DIR: ${{ github.workspace }}/basis-src
+        run: |
+          set -o pipefail
+          cargo test --features basis-ffi -- --nocapture 2>&1 | tee /tmp/basis-test.log || {
+            grep -m 30 -E 'error|panicked|FAILED' /tmp/basis-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q BASIS_NATIVE_OK /tmp/basis-test.log
