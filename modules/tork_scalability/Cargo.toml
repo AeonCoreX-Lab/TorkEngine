@@ -1,0 +1,9 @@
+[package]
+name = "tork_scalability"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Scalability system for TorkEngine: hardware probe and GPU tier scoring, auto quality-tier selection with hysteresis, per-tier settings matrix, and an FPS-driven runtime tier controller (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
