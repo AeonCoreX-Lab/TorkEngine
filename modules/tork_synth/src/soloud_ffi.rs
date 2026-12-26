@@ -47,7 +47,6 @@ mod native {
         pub fn Soloud_deinit(s: *mut Soloud);
         pub fn Soloud_play(s: *mut Soloud, sound: *mut c_void) -> c_uint;
         pub fn Soloud_mix(s: *mut Soloud, buffer: *mut c_float, samples: c_uint);
-        pub fn Soloud_stopAll(s: *mut Soloud);
         pub fn Wav_create() -> *mut Wav;
         pub fn Wav_destroy(w: *mut Wav);
 pub fn Wav_loadMem(w: *mut Wav, mem: *const u8, length: c_uint) -> c_int;
@@ -149,7 +148,6 @@ impl Drop for SoloudEngine {
         // mixing in CI; the engine is process-lifetime in
         // practice (documented limit).
         if !self.ptr.is_null() {
-            unsafe { native::Soloud_stopAll(self.ptr) };
             self.ptr = std::ptr::null_mut();
         }
     }
