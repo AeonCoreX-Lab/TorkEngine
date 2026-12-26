@@ -1,0 +1,9 @@
+[package]
+name = "tork_procgen"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Procedural generation for TorkEngine: WaveFunctionCollapse solver + fractal noise (own implementation)"
+
+[profile.release]
+opt-level = 3
