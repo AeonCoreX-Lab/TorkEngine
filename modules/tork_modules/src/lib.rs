@@ -1,0 +1,127 @@
+//! tork_modules — modular add-on registry for TorkEngine.
+//!
+//! Every add-on is a module with a verified licence, an honest
+//! integration status, and an integration path. Nothing is claimed
+//! working until its status says Integrated with tests behind it.
+//! Default physics stays Jolt (see tork_physics).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Real integration in this repo, tests passing.
+    Integrated,
+    /// Godot GDExtension/addon: install into project, version-pin.
+    GodotAddon,
+    /// Queued: licence/path recorded, code not yet integrated.
+    Queued,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Module {
+    pub name: &'static str,
+    pub purpose: &'static str,
+    pub licence: &'static str,
+    pub status: Status,
+    pub integration: &'static str,
+}
+
+pub const MODULES: &[Module] = &[
+    Module {
+        name: "meshoptimizer",
+        purpose: "Mesh simplification/LOD, vertex cache optimization",
+        licence: "MIT (verified)",
+        status: Status::Integrated,
+        integration: "Rust `meshopt` crate in this module; simplify() below",
+    },
+    Module {
+        name: "Steam Audio",
+        purpose: "HRTF spatial audio, occlusion, reverb",
+        licence: "Apache-2.0 (verified); prebuilt lib contains Intel IPP proprietary — build from source or ship notices",
+        status: Status::Queued,
+        integration: "C API FFI crate + Godot AudioServer bus effect",
+    },
+    Module {
+        name: "ozz-animation",
+        purpose: "Skeletal animation runtime",
+        licence: "to verify from source before use",
+        status: Status::Queued,
+        integration: "C++ FFI or Rust port evaluation; feeds tork_ecs transforms",
+    },
+    Module {
+        name: "NVIDIA Blast",
+        purpose: "Destruction/fracture",
+        licence: "BSD-3 historically in PhysX repo; pin version, verify",
+        status: Status::Queued,
+        integration: "C++ FFI with PhysX/Jolt bodies",
+    },
+    Module {
+        name: "NVIDIA Flow",
+        purpose: "GPU fluid/smoke simulation",
+        licence: "BSD-3 historically in PhysX repo; pin version, verify",
+        status: Status::Queued,
+        integration: "GPU compute; PC-level first (mobile later)",
+    },
+    Module {
+        name: "LimboAI",
+        purpose: "Behavior trees + state machines for Godot",
+        licence: "MIT (verified)",
+        status: Status::GodotAddon,
+        integration: "GDExtension addon, supports Godot 4.8; pin release",
+    },
+    Module {
+        name: "RVO2",
+        purpose: "Crowd navigation / ORCA avoidance",
+        licence: "to verify from source before use",
+        status: Status::Queued,
+        integration: "Rust port or C++ FFI; agents as tork_ecs entities",
+    },
+    Module {
+        name: "Tracy Profiler",
+        purpose: "Frame/CPU profiling",
+        licence: "BSD-3-Clause (verified)",
+        status: Status::Queued,
+        integration: "tracy-client crate behind dev feature; never in shipping builds",
+    },
+    Module {
+        name: "GameNetworkingSockets",
+        purpose: "UDP networking, relay, encryption (Valve)",
+        licence: "to verify from source before use",
+        status: Status::Queued,
+        integration: "C API FFI crate; replication layer over tork_ecs",
+    },
+    Module {
+        name: "Terrain3D",
+        purpose: "Clipmap terrain editor + runtime for Godot",
+        licence: "MIT (verified)",
+        status: Status::GodotAddon,
+        integration: "GDExtension addon; check 4.8 build before pinning",
+    },
+];
+
+pub fn find(name: &str) -> Option<&'static Module> {
+    MODULES.iter().find(|m| m.name.eq_ignore_ascii_case(name))
+}
+
+/// meshoptimizer integration: simplify an indexed triangle mesh.
+/// Returns simplified indices. `target_ratio` 0.0–1.0 of index count.
+pub fn simplify_mesh(
+    indices: &[u32],
+    positions: &[[f32; 3]],
+    target_ratio: f32,
+    target_error: f32,
+) -> Vec<u32> {
+    let target_count = ((indices.len() as f32 * target_ratio) as usize / 3) * 3;
+    let vertex_positions: Vec<u8> = positions
+        .iter()
+        .flat_map(|p| p.iter().flat_map(|v| v.to_ne_bytes()))
+        .collect();
+    let adapter = meshopt::VertexDataAdapter::new(&vertex_positions, 12, 0)
+        .expect("position adapter");
+    meshopt::simplify(
+        indices,
+        &adapter,
+        target_count.max(3),
+        target_error,
+        meshopt::SimplifyOptions::None,
+        None,
+    )
+}
