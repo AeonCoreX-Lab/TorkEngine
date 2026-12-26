@@ -1,0 +1,9 @@
+[package]
+name = "tork_quadruped"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Quadruped locomotion for TorkEngine: 4-leg ground alignment with foot IK targets, gait phase patterns, momentum turning, obstacle avoidance steering. Sits above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
