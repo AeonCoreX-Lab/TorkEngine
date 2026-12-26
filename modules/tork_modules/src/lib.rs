@@ -55,7 +55,7 @@ pub const MODULES: &[Module] = &[
         purpose: "HRTF spatial audio, occlusion, reverb",
         licence: "Apache-2.0 (verified, v4.8.1 pin); prebuilt lib contains Intel IPP proprietary — build from source IPP-off, never default",
         status: Status::Integrated,
-        integration: "modules/tork_audio_spatial: pure-Rust spatial fallback (11 tests) + steam-audio FFI feature (type-checked; native IPP-off build in .github/workflows/steam-audio.yml, first dispatch pending)",
+        integration: "modules/tork_audio_spatial: pure-Rust spatial fallback (11 tests) + steam-audio FFI feature (type-checked; native IPP-off build + link test CI success ebd8ff4)",
         tier: ToggleTier::CompileTime,
         default_enabled: false,
     },
