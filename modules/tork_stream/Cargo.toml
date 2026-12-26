@@ -1,0 +1,9 @@
+[package]
+name = "tork_stream"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "World chunk streaming and LOD rings for TorkEngine (Dagor-inspired, own implementation)"
+
+[profile.release]
+opt-level = 3
