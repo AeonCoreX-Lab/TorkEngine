@@ -35,3 +35,18 @@ pipeline kept working from the start, performance budgets measured).
 - [ ] First game slice (stylized zoo) on the verified engine
 - [ ] XPhage GDExtension binding (after whole-language proof)
 - [ ] Public release decision (repo currently private)
+
+
+## Feature priority (user, 2026-12-26)
+
+Best of Bevy + Dagor, real implementation only. Order: first what
+Godot does not have, then what beats Godot, then new ideas.
+
+Godot-missing, done: ECS core (`tork_ecs`), data-driven content
+blocks (`tork_data`), world streaming + LOD rings (`tork_stream`).
+Godot-missing, queued: state machines / system sets in ECS schedule,
+asset pipeline with dependency graph, terrain heightmap streaming,
+network replication layer, in-engine profiler overlay.
+Better-than-Godot, queued: parallel system executor with access
+conflict detection (Bevy-style), deterministic simulation mode,
+hot-reload of data + systems.
