@@ -15,9 +15,9 @@ fi
 mkdir -p examples/smoke/build/linux examples/smoke/build/windows examples/smoke/build/android
 "$BIN" --headless --import --path examples/smoke || true
 case "$PRESET" in
-  Linux) OUT=examples/smoke/build/linux/tork-smoke.x86_64 ;;
-  "Windows Desktop") OUT=examples/smoke/build/windows/tork-smoke.exe ;;
-  Android) OUT=examples/smoke/build/android/tork-smoke.apk ;;
+  Linux) OUT=$PWD/examples/smoke/build/linux/tork-smoke.x86_64 ;;
+  "Windows Desktop") OUT=$PWD/examples/smoke/build/windows/tork-smoke.exe ;;
+  Android) OUT=$PWD/examples/smoke/build/android/tork-smoke.apk ;;
   *) echo "unknown preset: $PRESET" >&2; exit 1 ;;
 esac
 "$BIN" --headless --path examples/smoke --export-release "$PRESET" "$OUT"
