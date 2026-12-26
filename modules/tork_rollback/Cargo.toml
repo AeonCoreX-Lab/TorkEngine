@@ -1,0 +1,9 @@
+[package]
+name = "tork_rollback"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Deterministic rollback netcode core for TorkEngine: snapshot ring buffer, input delay, prediction, rollback/resimulate, replay with divergence detection. Sits above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
