@@ -75,3 +75,14 @@ acceptance needed for TorkEngine.
   components carry separate licences, including copyleft (Qt,
   LGPLv3); per-file checks required before any reuse. Study only;
   no O3DE code taken. Feature notes: `docs/o3de-study.md`.
+
+## Physics backends (2026-12-26)
+- Default physics: **Jolt** (MIT, Godot built-in). Others chosen per
+  game type when needed.
+- Rapier: Apache-2.0 (verified, dimforge/rapier). Implemented in
+  `modules/tork_physics` as a dependency, attribution here + README.
+- Avian: MIT OR Apache-2.0 (verified, avianphysics/avian). Queued.
+- Bullet: zlib, Extras and examples/ThirdPartyLibs excluded
+  (verified from bullet3 README/LICENSE). Queued, C++ FFI.
+- ReactPhysics3D, Newton Dynamics: listed as backends; licence must
+  be verified from their source before any code use. Queued.
