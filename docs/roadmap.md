@@ -44,7 +44,7 @@ Godot does not have, then what beats Godot, then new ideas.
 
 Godot-missing, done: ECS core (`tork_ecs`), data-driven content
 blocks (`tork_data`), world streaming + LOD rings (`tork_stream`).
-Godot-missing, queued: state machines / system sets in ECS schedule,
+ECS run conditions + parallel batch planning done. Godot-missing, queued:
 asset pipeline with dependency graph, terrain heightmap streaming,
 network replication layer, in-engine profiler overlay.
 Better-than-Godot, queued: parallel system executor with access
