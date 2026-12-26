@@ -104,3 +104,17 @@ until its registry status says so.
 ### Step E — performance
 13. **mimalloc** (allocator) — licence to verify (expected
     MIT); adopt only if bench shows a real win on our workloads.
+
+### Study list additions (user, 2026-12-26)
+- **Horde3D** — study only for now: lightweight renderer that
+  ran well on budget phones (user played OTR2). Licence
+  **EPL-1.0** (verified, horde3d/Horde3D); static linking
+  allowed, improvements to Horde3D itself must be shared back.
+  Its scene editor is GPLv3 — never take editor code. Study
+  targets: pipeline/shader structure, crowd/animation
+  rendering, mobile performance choices. Ideas in own style.
+- **OpenAL Soft** — optional audio backend. Licence
+  **LGPL-2.0-or-later** (verified, kcat/openal-soft; default
+  HRTF dataset Apache-2.0). Optional only, dynamic linking,
+  never a required/default dependency; Godot audio + Steam
+  Audio/SoLoud paths come first.
