@@ -185,3 +185,63 @@ flags; 5 tests). Full rule: `docs/module-toggles.md`.
 - enkiTS-style scheduler `modules/tork_tasks` (13 tests) and
   Detour TileCache-style `modules/tork_nav` (10 tests), own code.
 - Registry: 36 modules.
+
+## Production layer (Gemini suggestions, user order 2026-12-26)
+
+Queued after the current module steps, in this order. Each item:
+licence verified from source first, real modular implementation,
+tests/benchmarks, English docs, registry entry. One renderer only
+(Godot RenderingDevice + custom render-pass Gems); FleX/XeSS never
+defaults; default physics stays Jolt.
+
+1. **In-editor mesh modeling (Manifold)** — CSG/Boolean level
+   blockout inside the editor, faster and more robust than Godot's
+   built-in CSG. Manifold licence to verify from source (expected
+   Apache-2.0) before integration; compile-time tier.
+2. **PCG graph** — node-based procedural scatter graph in the
+   editor over FastNoiseLite/WFC (`tork_procgen`): drag-and-drop
+   hills, rocks, foliage, spline roads/rivers. Runtime tier core,
+   editor graph as plugin.
+3. **Cinematic sequencer + camera rig** — multi-track timeline
+   (camera cuts, facial animation, audio, particle events) beyond
+   AnimationPlayer; spring-arm procedural camera with trauma shake
+   and collision avoidance.
+4. **IK retargeting / control rig** — full-body IK retargeting
+   layer over the ozz-animation pipeline (`tork_anim`) so one
+   animation fits different character/animal proportions.
+5. **PSO cache / shader pre-warming** — Vulkan pipeline state
+   objects compiled before gameplay (background pre-warm + disk
+   cache) so first-use effects never stutter. Pairs with the
+   precompiled shader pack above.
+6. **Async texture mip streaming** — camera-distance-driven mip
+   residency: high mips stream in near, VRAM freed far; builds on
+   Basis/KTX2 (`tork_basis`) and texture group atlases.
+7. **Material parameter collection** — global shader parameter
+   system (rain, wind, ground wetness) every material reads, so
+   weather changes need no per-object shader edits. Pairs with
+   RVT deformation (`tork_deform`).
+
+Scope guardrails (standing): optional Gem off = engine still
+builds; zero per-frame heap allocation in the game loop; Rust ECS
+<-> Godot C++ data crosses only through the one FFI batch bridge
+(`tork_bridge`).
+
+## Continue run (2026-12-26, late evening)
+- Basis/KTX2: `modules/tork_basis` KTX2 parse/write+validate,
+  ETC1S/UASTC detection, transcode target ladder (ASTC/BC7/ETC2/
+  RGBA32), atlas packers, mip-streaming hints (14 tests). Native
+  Basis codec FFI queued behind `basis-ffi` feature.
+- FSR compositor: `modules/tork_upscale` quality modes, dynamic
+  resolution controller, Halton jitter, parameter validation,
+  pass descriptor (16 tests; XeSS opt-in enforced in code, never
+  default) + `examples/fsr_compositor` CompositorEffect pass.
+  AMD FSR 3.1 SDK dispatch and GPU run verification queued.
+- Avian backend: upstream avian3d is bound to Bevy ECS, so
+  `tork_physics` ships an own ECS-style XPBD rigid-body backend
+  (`AvianStyleWorld`, honest naming, 5 tests) behind the opt-in
+  `avian` feature. Default physics stays Jolt.
+- Steam Audio native CI: `.github/workflows/steam-audio.yml`
+  (manual dispatch, pinned ubuntu-24.04, v4.8.1 source, IPP off,
+  symbol/IPP-linkage checks, link test). First dispatch pending;
+  never default, no prebuilt IPP binary.
+- Registry: 36 modules, 27 integrated.
