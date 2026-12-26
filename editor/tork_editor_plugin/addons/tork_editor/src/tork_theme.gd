@@ -60,7 +60,13 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "CheckBox", TEXT)
 	theme.set_color("font_disabled_color", "CheckBox", TEXT_MUTED)
 	theme.set_color("font_hover_color", "CheckBox", TEXT)
-	theme.set_color("font_pressed_color", "CheckBox", ORANGE)
+	theme.set_color("font_pressed_color", "CheckBox", TEXT)
+	theme.set_stylebox("normal", "CheckBox", _style(NAVY_PANEL, BORDER))
+	theme.set_stylebox("hover", "CheckBox",
+		_style(NAVY_RAISED, ORANGE_DIM))
+	theme.set_stylebox("pressed", "CheckBox", _style(NAVY_RAISED, ORANGE))
+	theme.set_stylebox("disabled", "CheckBox", _style(NAVY_PANEL, BORDER))
+	theme.set_stylebox("focus", "CheckBox", _style(Color(0, 0, 0, 0), ORANGE))
 
 	theme.set_stylebox("normal", "LineEdit", _style(NAVY_DARK))
 	theme.set_stylebox("focus", "LineEdit", _style(NAVY_DARK, ORANGE))
@@ -87,6 +93,32 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "RichTextLabel", TEXT)
 	theme.set_stylebox("normal", "RichTextLabel", _style(NAVY_DARK, BORDER))
 	theme.set_stylebox("focus", "RichTextLabel", _style(NAVY_DARK, ORANGE))
+
+	# Graph canvas (PCG dock) and timeline-adjacent controls.
+	theme.set_stylebox("panel", "GraphEdit", _style(NAVY_DARK, BORDER, 0))
+	theme.set_color("grid_major", "GraphEdit", BORDER)
+	theme.set_color("grid_minor", "GraphEdit", NAVY_PANEL)
+	theme.set_color("activity", "GraphEdit", ORANGE)
+	theme.set_stylebox("panel", "GraphNode", _style(NAVY_PANEL, BORDER, 6))
+	theme.set_stylebox("panel_selected", "GraphNode",
+		_style(NAVY_RAISED, ORANGE, 6))
+	theme.set_stylebox("titlebar", "GraphNode",
+		_style(NAVY_RAISED, NAVY_RAISED, 6))
+	theme.set_stylebox("titlebar_selected", "GraphNode",
+		_style(ORANGE_DIM, ORANGE, 6))
+	theme.set_color("title_color", "GraphNode", TEXT)
+	theme.set_stylebox("panel", "ItemList", _style(NAVY_DARK, BORDER))
+	theme.set_color("font_color", "ItemList", TEXT)
+	theme.set_stylebox("normal", "OptionButton", _style(NAVY_RAISED))
+	theme.set_stylebox("hover", "OptionButton",
+		_style(NAVY_RAISED.lightened(0.12), ORANGE_DIM))
+	theme.set_color("font_color", "OptionButton", TEXT)
+	theme.set_stylebox("normal", "SpinBox", _style(NAVY_DARK))
+	theme.set_color("font_color", "SpinBox", TEXT)
+	theme.set_stylebox("slider", "HSlider", _style(NAVY_PANEL, BORDER, 2))
+	theme.set_stylebox("grabber_area", "HSlider", _style(ORANGE_DIM, ORANGE, 2))
+	theme.set_stylebox("grabber_area_highlight", "HSlider",
+		_style(ORANGE, ORANGE, 2))
 
 	return theme
 
