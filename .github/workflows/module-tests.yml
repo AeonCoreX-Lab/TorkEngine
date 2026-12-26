@@ -1,0 +1,44 @@
+name: module-tests
+# Headless test runner for the Rust module layer: no GPU, no editor.
+# Runs on manual dispatch and when module sources change, so the
+# simulation/GPU-contract logic stays verified between the heavy
+# manual editor builds (build-linux.yml). Default physics is Jolt;
+# FleX and XeSS are never default and are not built here.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "modules/**"
+      - ".github/workflows/module-tests.yml"
+permissions:
+  contents: read
+concurrency:
+  group: module-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cargo-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - tork_gpu
+          - tork_session
+          - tork_modules
+          - tork_bridge
+          - tork_hiz
+          - tork_postfx
+          - tork_vehicle
+          - tork_ecology
+          - tork_base
+          - tork_compnet
+          - tork_replay
+          - tork_destruction
+          - tork_kinesthetic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo test ${{ matrix.module }}
+        working-directory: modules/${{ matrix.module }}
+        run: cargo test
