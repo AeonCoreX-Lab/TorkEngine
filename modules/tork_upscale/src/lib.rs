@@ -26,13 +26,23 @@
 //! descriptor selecting it without an explicit opt-in
 //! acknowledgement fails validation.
 //!
+//! - [`fsr_sdk`]: AMD FidelityFX SDK v1.1.4 (FSR 3.1.4, MIT)
+//!   dispatch — `repr(C)` mirrors of the pinned SDK structs
+//!   (layout-verified against the upstream headers), context and
+//!   dispatch builders from a validated descriptor, FFI
+//!   declarations behind the off-by-default `fsr-sdk` feature.
+//! - [`xess`]: Intel XeSS opt-in-only descriptor and dynamic-load
+//!   symbol boundary. Binary-only under the Intel Simplified
+//!   Software License; never a default, never required, no Intel
+//!   struct layouts re-declared.
+//!
 //! Honest status: this crate does not contain AMD's FSR 3.1 shader
-//! code and does not dispatch anything on a GPU. The FidelityFX
-//! SDK Vulkan-backend integration (native RenderingDevice handle
-//! via GDExtension) is queued; `examples/fsr_compositor/` wires
-//! the real Godot pass around an own RCAS-style sharpening +
-//! reactive-mask compute shader in the meantime. See the crate
-//! README for the full limit list.
+//! code and does not dispatch anything on a GPU. The remaining
+//! step is native-handle extraction from Godot's RenderingDevice
+//! (GDExtension or upstream patch) plus linking the SDK build;
+//! `examples/fsr_compositor/` wires the real Godot pass around an
+//! own RCAS-style sharpening + reactive-mask compute shader in the
+//! meantime. See the crate README for the full limit list.
 //!
 //! ```rust
 //! use tork_upscale::{CompositorPassDescriptor, JitterSequence, QualityMode};
@@ -47,9 +57,11 @@
 
 pub mod descriptor;
 pub mod drs;
+pub mod fsr_sdk;
 pub mod jitter;
 pub mod params;
 pub mod quality;
+pub mod xess;
 
 pub use descriptor::{Backend, CallbackStage, CompositorPassDescriptor, DescriptorError};
 pub use drs::{DrsConfig, DrsConfigError, DrsDecision, DynamicResolution};
