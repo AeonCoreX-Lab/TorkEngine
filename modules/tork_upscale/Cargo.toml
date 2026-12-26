@@ -5,5 +5,12 @@ edition = "2021"
 license = "MIT"
 description = "FSR 3.1 compositor-pass logic for TorkEngine: quality modes, dynamic resolution, temporal jitter, parameter validation and a Godot CompositorEffect pass descriptor (own Rust implementation, zero dependencies)"
 
+[features]
+# Direct extern declarations for the AMD FidelityFX SDK v1.1.4
+# (FSR 3.1.4, MIT). Off by default: nothing links the SDK unless
+# the integrating build provides the SDK static libraries and the
+# native Vulkan handles. See src/fsr_sdk.rs.
+fsr-sdk = []
+
 [profile.release]
 opt-level = 3
