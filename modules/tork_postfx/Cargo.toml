@@ -1,0 +1,9 @@
+[package]
+name = "tork_postfx"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Post-processing for TorkEngine: screen-space contact shadows (CPU reference), CAS contrast-adaptive sharpening (CPU reference) and SSGI parameter validation/descriptors for the Godot RenderingDevice pass (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
