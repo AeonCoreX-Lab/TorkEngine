@@ -100,10 +100,19 @@ jobs:
           TORK_SOLOUD_LIB_DIR: ${{ github.workspace }}/synth-artifact
         run: |
           set -o pipefail
-          cargo test --features libpd-ffi,soloud-ffi --test native_synth -- --nocapture --test-threads=1 \
+          # Separate processes: libpd is a process-global
+          # singleton whose exit teardown conflicts with
+          # SoLoud's in one binary (double-free at exit in CI,
+          # both tests themselves pass).
+          cargo test --features libpd-ffi --test native_synth -- --nocapture --test-threads=1 \
             2>&1 | tee /tmp/synth-test.log || {
             grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|NATIVE_OK|test .* \.\.\.' /tmp/synth-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q LIBPD_NATIVE_OK /tmp/synth-test.log
-          grep -q SOLOUD_NATIVE_OK /tmp/synth-test.log
+          cargo test --features soloud-ffi --test native_synth -- --nocapture --test-threads=1 \
+            2>&1 | tee /tmp/soloud-test.log || {
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|NATIVE_OK' /tmp/soloud-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q SOLOUD_NATIVE_OK /tmp/soloud-test.log
