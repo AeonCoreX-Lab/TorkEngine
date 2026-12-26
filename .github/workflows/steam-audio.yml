@@ -40,11 +40,11 @@ jobs:
           sudo apt-get install -y build-essential cmake python3
 
       - name: Fetch Steam Audio dependencies
-        working-directory: steam-audio-src/core
+        working-directory: steam-audio-src/core/build
         run: python3 get_dependencies.py --platform linux
 
       - name: Build libphonon from source (IPP off, minimal profile)
-        working-directory: steam-audio-src/core
+        working-directory: steam-audio-src/core/build
         run: python3 build.py --minimal
 
       - name: Locate libphonon and verify no IPP linkage
