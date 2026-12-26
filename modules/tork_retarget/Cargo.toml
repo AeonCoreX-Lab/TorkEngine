@@ -1,0 +1,9 @@
+[package]
+name = "tork_retarget"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Skeleton pose retargeting and IK (FABRIK, two-bone) for TorkEngine"
+
+[profile.release]
+opt-level = 3
