@@ -1,0 +1,100 @@
+name: steam-audio
+# Manual only: builds Steam Audio from pinned source and link-tests
+# tork_audio_spatial against it. Steam Audio is Apache-2.0 and
+# opt-in only (cargo feature `steam-audio`, never a default).
+# Valve's prebuilt phonon binary is never used: it statically
+# contains Intel IPP (binary-only licence). This workflow builds
+# from source with the `--minimal` profile, which disables IPP
+# (and Embree/Radeon Rays/TrueAudio Next), then verifies the
+# resulting libphonon has no IPP linkage.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: steam-audio
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    # Pinned runner image, never ubuntu-latest: the native build
+    # must stay reproducible against a known toolchain/glibc.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Steam Audio v4.8.1 pin (tag + commit, verified
+      # 2026-12-26 in docs/step-b-verification.md).
+      STEAM_AUDIO_COMMIT: 0da18255cca520771f363ee01f100572b39a308e
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Steam Audio v4.8.1 source (pinned commit)
+        uses: actions/checkout@v4
+        with:
+          repository: ValveSoftware/steam-audio
+          ref: ${{ env.STEAM_AUDIO_COMMIT }}
+          path: steam-audio-src
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake python3
+
+      - name: Fetch Steam Audio dependencies
+        working-directory: steam-audio-src/core
+        run: python3 get_dependencies.py --platform linux
+
+      - name: Build libphonon from source (IPP off, minimal profile)
+        working-directory: steam-audio-src/core
+        run: python3 build.py --minimal
+
+      - name: Locate libphonon and verify no IPP linkage
+        id: phonon
+        run: |
+          set -euo pipefail
+          LIB="$(find steam-audio-src -name 'libphonon.so' -type f | head -n 1)"
+          if [ -z "$LIB" ]; then
+            echo "::error::libphonon.so not found after Steam Audio build"
+            find steam-audio-src -name '*phonon*' | head -n 50
+            exit 1
+          fi
+          echo "built: $LIB"
+          # The C API symbols tork_audio_spatial binds must exist.
+          for sym in iplContextCreate iplHRTFCreate \
+                     iplBinauralEffectCreate iplDirectEffectCreate; do
+            nm -D --defined-only "$LIB" | grep -q " $sym\$" \
+              || { echo "::error::$sym missing from libphonon"; exit 1; }
+          done
+          # IPP must not be linked: no IPP shared libs, no
+          # undefined IPP symbols.
+          if ldd "$LIB" | grep -qi 'ipp'; then
+            echo "::error::libphonon links Intel IPP; minimal/IPP-off build failed"
+            ldd "$LIB"
+            exit 1
+          fi
+          if nm -D --undefined-only "$LIB" | grep -qiE ' (ipps|ippi|ippcore)'; then
+            echo "::error::libphonon references Intel IPP symbols"
+            exit 1
+          fi
+          mkdir -p phonon-artifact
+          cp "$LIB" phonon-artifact/
+          # Apache-2.0 attribution travels with the binary.
+          cp steam-audio-src/LICENSE.md phonon-artifact/ 2>/dev/null || true
+          cp steam-audio-src/core/THIRDPARTY.md phonon-artifact/ 2>/dev/null || true
+          ls -la phonon-artifact
+          echo "lib_dir=$GITHUB_WORKSPACE/phonon-artifact" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libphonon-linux-x64-steam-audio-v4.8.1-ipp-off
+          path: phonon-artifact/
+          if-no-files-found: error
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Link-test tork_audio_spatial (steam-audio feature, opt-in)
+        working-directory: modules/tork_audio_spatial
+        env:
+          TORK_STEAM_AUDIO_LIB_DIR: ${{ steps.phonon.outputs.lib_dir }}
+          LD_LIBRARY_PATH: ${{ steps.phonon.outputs.lib_dir }}
+        run: cargo test --features steam-audio
