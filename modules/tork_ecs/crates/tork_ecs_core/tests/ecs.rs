@@ -1,0 +1,139 @@
+use tork_ecs_core::{Entity, Plugin, World};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Position(f32, f32);
+#[derive(Clone, Copy, Debug)]
+struct Velocity(f32, f32);
+#[derive(Clone, Copy, Debug)]
+struct Hunger(f32);
+#[derive(Clone, Debug, PartialEq)]
+struct Born(u32);
+
+#[test]
+fn spawn_query_and_archetype_moves() {
+    let mut world = World::new();
+    let a = world.spawn(Position(0.0, 0.0));
+    world.insert(a, Velocity(1.0, 2.0));
+    let b = world.spawn(Position(5.0, 5.0));
+    assert_eq!(world.entity_count(), 2);
+    assert_eq!(world.query_entities::<Position, Velocity>(), vec![a]);
+    assert_eq!(world.get::<Position>(b), Some(&Position(5.0, 5.0)));
+    // Removing a component moves the entity back; values survive.
+    assert!(world.remove::<Velocity>(a));
+    assert!(world.query_entities::<Position, Velocity>().is_empty());
+    assert_eq!(world.get::<Position>(a), Some(&Position(0.0, 0.0)));
+}
+
+#[test]
+fn despawn_stale_handle_never_resolves() {
+    let mut world = World::new();
+    let a = world.spawn(Position(0.0, 0.0));
+    assert!(world.despawn(a));
+    let b = world.spawn(Position(1.0, 1.0));
+    assert_ne!(a, b);
+    assert!(!world.is_alive(a));
+    assert!(world.is_alive(b));
+    assert_eq!(world.get::<Position>(a), None);
+}
+
+#[test]
+fn chunk_boundaries_and_swap_remove_locations() {
+    let mut world = World::new();
+    let mut entities = Vec::new();
+    for i in 0..2500 {
+        let e = world.spawn(Position(i as f32, 0.0));
+        world.insert(e, Velocity(1.0, 0.0));
+        entities.push(e);
+    }
+    assert_eq!(world.entity_count(), 2500);
+    // Despawn scattered rows; survivors must keep correct values.
+    for i in (0..2500).step_by(3) {
+        assert!(world.despawn(entities[i]));
+    }
+    let mut seen = 0;
+    world.for_each::<Position, Velocity>(|entity, pos, _vel| {
+        assert_eq!(pos.0, entity.id as f32);
+        seen += 1;
+    });
+    assert_eq!(seen, world.entity_count());
+}
+
+#[test]
+fn schedule_priority_events_resources_commands() {
+    let mut world = World::new();
+    world.insert_resource(Hunger(7.0));
+    assert_eq!(world.resource::<Hunger>().unwrap().0, 7.0);
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let o1 = order.clone();
+    world.add_system("late", "update", 10, move |_w, _d| {
+        o1.lock().unwrap().push("late");
+    });
+    let o2 = order.clone();
+    world.add_system("early", "update", -10, move |w, _d| {
+        o2.lock().unwrap().push("early");
+        w.send_event(Born(42));
+        w.queue_spawn(Position(9.0, 9.0));
+    });
+    assert_eq!(world.schedule.system_names("update"), vec!["early", "late"]);
+    world.run_schedule("update", 0.1);
+    assert_eq!(*order.lock().unwrap(), vec!["early", "late"]);
+    assert_eq!(world.read_events::<Born>(), vec![Born(42)]);
+    assert_eq!(world.entity_count(), 1); // deferred spawn applied
+    world.run_schedule("update", 0.1);
+    // Event from the second run only; the first rotated out.
+    assert_eq!(world.read_events::<Born>(), vec![Born(42)]);
+}
+
+#[test]
+fn change_detection() {
+    let mut world = World::new();
+    let a = world.spawn(Position(0.0, 0.0));
+    world.run_schedule("update", 0.1);
+    let tick = world.tick();
+    world.get_mut::<Position>(a).unwrap().0 = 3.0;
+    let mut changed = Vec::new();
+    world.for_each_changed::<Position>(tick - 1, |e, _p| changed.push(e));
+    assert_eq!(changed, vec![a]);
+    let id = world.component_id::<Position>();
+    assert_eq!(world.changed_since(id, tick - 1), vec![a]);
+}
+
+#[test]
+fn parallel_iteration() {
+    let mut world = World::new();
+    for i in 0..5000 {
+        let e = world.spawn(Position(i as f32, 0.0));
+        world.insert(e, Velocity(1.0, 2.0));
+    }
+    world.par_for_each_mut::<Position, Velocity>(|_e, pos, vel| {
+        pos.0 += vel.0;
+        pos.1 += vel.1;
+    });
+    let mut total = 0.0f32;
+    world.for_each::<Position, Velocity>(|_e, pos, _v| total += pos.1);
+    assert_eq!(total, 10000.0);
+}
+
+struct HungerPlugin;
+impl Plugin for HungerPlugin {
+    fn name(&self) -> &'static str {
+        "hunger"
+    }
+    fn build(&self, world: &mut World) {
+        world.add_system("hunger", "update", 0, |w, delta| {
+            w.for_each_mut::<Hunger, Position>(|_e, hunger, _p| hunger.0 += delta);
+        });
+    }
+}
+
+#[test]
+fn plugin_builds_once() {
+    let mut world = World::new();
+    assert!(world.add_plugin(&HungerPlugin));
+    assert!(!world.add_plugin(&HungerPlugin));
+    let e = world.spawn(Position(0.0, 0.0));
+    world.insert(e, Hunger(0.0));
+    world.run_schedule("update", 0.5);
+    assert_eq!(world.get::<Hunger>(e).unwrap().0, 0.5);
+    let _ = Entity::from_handle(e.to_handle());
+}
