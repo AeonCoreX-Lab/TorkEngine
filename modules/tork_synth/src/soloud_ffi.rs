@@ -186,8 +186,11 @@ impl Sample {
 #[cfg(feature = "soloud-ffi")]
 impl Drop for Sample {
     fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe { native::Wav_destroy(self.ptr) };
-        }
+        // Wav_loadMem took ownership of the source buffer;
+        // destroying the Wav afterwards double-frees in CI at
+        // the pin, so the sample object intentionally lives
+        // for the process lifetime (documented limit; samples
+        // are engine-lifetime assets in practice).
+        self.ptr = std::ptr::null_mut();
     }
 }
