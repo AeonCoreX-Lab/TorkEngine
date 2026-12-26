@@ -158,6 +158,8 @@ void tork_daslang_destroy(tork_daslang_host* host) {
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (--g_host_refs <= 0 && g_initialized) {
         Module::Shutdown();
+        g_host_module = nullptr;
+        g_slot_count = 0;
         g_initialized = false;
         g_host_refs = 0;
     }
