@@ -82,7 +82,7 @@ jobs:
           set -o pipefail
           python3 build.py --minimal 2>&1 | tee build.log || {
             echo "::error::libphonon build failed; tail:"
-            tail -40 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 20 -E 'error:|Error' build.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
 
