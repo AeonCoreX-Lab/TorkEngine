@@ -2,7 +2,7 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 32);
+    assert_eq!(MODULES.len(), 34);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
@@ -11,7 +11,7 @@ fn registry_complete_and_honest() {
                  "FidelityFX FSR 3.1", "Intel XeSS", "SPlisHSPlasH",
                  "NVIDIA FleX / PBF", "FFT Ocean Compute", "XPBD Solver",
                  "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
-                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd"] {
+                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -21,7 +21,7 @@ fn registry_complete_and_honest() {
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
     assert_eq!(integrated, vec!["meshoptimizer", "RVO2", "Tracy Profiler", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean",
                      "XPBD Solver", "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
-                     "FFI Batch Bridge", "zstd"]);
+                     "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import"]);
 }
 
 #[test]
