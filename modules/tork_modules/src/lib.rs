@@ -761,6 +761,24 @@ pub const MODULES: &[Module] = &[
         tier: ToggleTier::Runtime,
         default_enabled: true,
     },
+    Module {
+        name: "GPU Frame Graph / Pass Wiring",
+        purpose: "Render pass graph, barriers, lifetimes, dispatch sizing, PSO prewarm plan over Godot RenderingDevice",
+        licence: "Own implementation",
+        status: Status::Integrated,
+        integration: "modules/tork_gpu (20 tests + doctest) + gpu/ CompositorEffect harness (Hi-Z, foliage bend, particle compute shaders SPIR-V compile-verified; GPU dispatch needs real device)",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
+    },
+    Module {
+        name: "Session / Save / Replication",
+        purpose: "Versioned CRC save format, dirty-flag delta replication, interest filtering, rollback ring hookup",
+        licence: "Own implementation",
+        status: Status::Integrated,
+        integration: "modules/tork_session (16 tests); transport is tork_net",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Module> {
