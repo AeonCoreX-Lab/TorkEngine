@@ -56,7 +56,7 @@ fn soloud_mixes_loaded_wav() {
         let s = (t * 440.0 * std::f32::consts::TAU).sin() * 0.5;
         wav.extend_from_slice(&((s * i16::MAX as f32) as i16).to_le_bytes());
     }
-    eprintln!("CP engine"); let mut engine = SoloudEngine::new(rate, 2).unwrap(); eprintln!("CP engine ok");
+    let mut engine = SoloudEngine::new(rate, 2).unwrap(); eprintln!("CP engine ok");
     let sample = Sample::load_mem(wav).unwrap(); eprintln!("CP sample ok");
     let voice = engine.play(&sample); eprintln!("CP play {voice}");
     assert_ne!(voice, 0);
