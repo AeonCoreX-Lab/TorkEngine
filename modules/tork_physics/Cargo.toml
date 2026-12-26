@@ -3,10 +3,46 @@ name = "tork_physics"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Modular physics backends for TorkEngine: Rapier (Rust), Jolt (Godot built-in), Bullet (C++)"
+description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Bullet/Avian/ReactPhysics3D/Newton/PhysX (opt-in, queued)"
+
+# One feature per backend; a game compiles only the engines it uses.
+# Runtime selection is Backend + create_world() in src/backend.rs:
+# selecting a backend whose feature is off is a typed
+# BackendError::FeatureDisabled, never a silent fallback.
+#
+# Default set: `jolt` (marker for Godot's built-in engine, the
+# default runtime backend) + `rapier` (the backend implemented in
+# this crate). Drop defaults for a dependency-free trait-only build:
+#   cargo build --no-default-features --features jolt
+[features]
+default = ["jolt", "rapier"]
+# Marker: Jolt runs as Godot's built-in physics, selected via the
+# project setting physics/3d/physics_engine="Jolt Physics".
+# No code or dependency in this crate.
+jolt = []
+# Implemented here (RapierWorld).
+rapier = ["dep:rapier3d"]
+# Queued backends: features exist so games can declare intent and
+# get a typed NotImplemented error instead of a silent fallback.
+# Enabling one today pulls no dependency and links no engine.
+bullet = []
+avian = []
+reactphysics3d = []
+newton = []
+physx = []
 
 [dependencies]
-rapier3d = "0.22"
+rapier3d = { version = "0.22", optional = true }
+
+# The bench and the Rapier integration tests need the implemented
+# backend; without the feature they are skipped, not broken.
+[[example]]
+name = "bench"
+required-features = ["rapier"]
+
+[[test]]
+name = "physics"
+required-features = ["rapier"]
 
 [profile.release]
 opt-level = 3
