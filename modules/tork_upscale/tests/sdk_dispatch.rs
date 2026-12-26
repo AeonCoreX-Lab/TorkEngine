@@ -1,11 +1,11 @@
 //! FSR 3.1 SDK dispatch + XeSS descriptor tests.
 //!
-//! Layout numbers are the ones measured by compiling a probe
-//! against the pinned FidelityFX SDK v1.1.4 headers
-//! (x86_64 Linux): FfxResource 304, FfxInterface 232,
-//! ContextDescription 264, DispatchDescription 3120 with output
-//! at 2744 / flags at 3116, context 512 KiB. No SDK is linked and
-//! no GPU is touched.
+//! Layout numbers mirror the pinned FidelityFX SDK v1.1.4
+//! headers under the SDK's designed wide-char ABI
+//! (wchar_t = 2 bytes; Linux builds use -fshort-wchar):
+//! FfxResource 176, FfxInterface 232, ContextDescription 264,
+//! DispatchDescription 1840 with output at 1592 / flags at
+//! 1836, context 512 KiB. No GPU is touched.
 
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of};
@@ -49,10 +49,9 @@ fn sdk_pin_is_fsr_3_1_4() {
     assert!(SDK_SYMBOLS.contains(&"ffxGetInterfaceVK"));
 }
 
-#[cfg(not(windows))]
 #[test]
 fn ffi_layouts_match_pinned_sdk_headers() {
-    assert_eq!(size_of::<FfxResource>(), 304);
+    assert_eq!(size_of::<FfxResource>(), 176);
     assert_eq!(size_of::<FfxInterface>(), 232);
     assert_eq!(size_of::<FfxContextDescription>(), 264);
     assert_eq!(offset_of!(FfxContextDescription, flags), 0);
@@ -61,33 +60,33 @@ fn ffi_layouts_match_pinned_sdk_headers() {
     assert_eq!(offset_of!(FfxContextDescription, fp_message), 24);
     assert_eq!(offset_of!(FfxContextDescription, backend_interface), 32);
 
-    assert_eq!(size_of::<FfxDispatchDescription>(), 3120);
+    assert_eq!(size_of::<FfxDispatchDescription>(), 1840);
     assert_eq!(offset_of!(FfxDispatchDescription, command_list), 0);
     assert_eq!(offset_of!(FfxDispatchDescription, color), 8);
-    assert_eq!(offset_of!(FfxDispatchDescription, depth), 312);
-    assert_eq!(offset_of!(FfxDispatchDescription, motion_vectors), 616);
-    assert_eq!(offset_of!(FfxDispatchDescription, exposure), 920);
-    assert_eq!(offset_of!(FfxDispatchDescription, reactive), 1224);
+    assert_eq!(offset_of!(FfxDispatchDescription, depth), 184);
+    assert_eq!(offset_of!(FfxDispatchDescription, motion_vectors), 360);
+    assert_eq!(offset_of!(FfxDispatchDescription, exposure), 536);
+    assert_eq!(offset_of!(FfxDispatchDescription, reactive), 712);
     assert_eq!(
         offset_of!(FfxDispatchDescription, transparency_and_composition),
-        1528
+        888
     );
-    assert_eq!(offset_of!(FfxDispatchDescription, output), 2744);
-    assert_eq!(offset_of!(FfxDispatchDescription, jitter_offset), 3048);
-    assert_eq!(offset_of!(FfxDispatchDescription, render_size), 3064);
-    assert_eq!(offset_of!(FfxDispatchDescription, upscale_size), 3072);
-    assert_eq!(offset_of!(FfxDispatchDescription, enable_sharpening), 3080);
-    assert_eq!(offset_of!(FfxDispatchDescription, sharpness), 3084);
-    assert_eq!(offset_of!(FfxDispatchDescription, frame_time_delta_ms), 3088);
-    assert_eq!(offset_of!(FfxDispatchDescription, pre_exposure), 3092);
-    assert_eq!(offset_of!(FfxDispatchDescription, reset), 3096);
-    assert_eq!(offset_of!(FfxDispatchDescription, camera_near), 3100);
-    assert_eq!(offset_of!(FfxDispatchDescription, camera_far), 3104);
+    assert_eq!(offset_of!(FfxDispatchDescription, output), 1592);
+    assert_eq!(offset_of!(FfxDispatchDescription, jitter_offset), 1768);
+    assert_eq!(offset_of!(FfxDispatchDescription, render_size), 1784);
+    assert_eq!(offset_of!(FfxDispatchDescription, upscale_size), 1792);
+    assert_eq!(offset_of!(FfxDispatchDescription, enable_sharpening), 1800);
+    assert_eq!(offset_of!(FfxDispatchDescription, sharpness), 1804);
+    assert_eq!(offset_of!(FfxDispatchDescription, frame_time_delta_ms), 1808);
+    assert_eq!(offset_of!(FfxDispatchDescription, pre_exposure), 1812);
+    assert_eq!(offset_of!(FfxDispatchDescription, reset), 1816);
+    assert_eq!(offset_of!(FfxDispatchDescription, camera_near), 1820);
+    assert_eq!(offset_of!(FfxDispatchDescription, camera_far), 1824);
     assert_eq!(
         offset_of!(FfxDispatchDescription, camera_fov_angle_vertical),
-        3108
+        1828
     );
-    assert_eq!(offset_of!(FfxDispatchDescription, flags), 3116);
+    assert_eq!(offset_of!(FfxDispatchDescription, flags), 1836);
 
     assert_eq!(size_of::<FfxContext>(), 512 * 1024);
     let ctx = FfxContext::boxed_zeroed();
