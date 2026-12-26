@@ -386,8 +386,12 @@ fn stream_plan_respects_budget_and_order() {
 }
 
 #[test]
-fn codec_ffi_is_honestly_queued() {
-    assert_eq!(codec_status(), CodecStatus::Queued);
+fn codec_ffi_status_matches_feature() {
     let req = EncodeRequest { width: 4, height: 4, uastc: false, srgb: true, generate_mips: true };
-    assert_eq!(encode_rgba8(&[0; 64], &req), Err(BasisError::CodecQueued));
+    if cfg!(feature = "basis-ffi") {
+        assert_eq!(codec_status(), CodecStatus::Available);
+    } else {
+        assert_eq!(codec_status(), CodecStatus::Queued);
+        assert_eq!(encode_rgba8(&[0; 64], &req), Err(BasisError::CodecQueued));
+    }
 }
