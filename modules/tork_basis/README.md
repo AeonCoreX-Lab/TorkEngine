@@ -25,45 +25,68 @@ file per concern under `src/`, no monolith.
 | Atlas packing | `atlas` | Shelf + skyline packers, multi-page, padding gutter, mip-bleed gutter sizing, UV rects, occupancy |
 | Mip streaming | `streaming` | `TorkMipStreaming` hint metadata in KVD (resident tail, priority, texel density, evictable), budget-aware fetch planning smallest-first with file byte ranges, screen-size LOD selection |
 
-## Honest limits — the native codec is queued
+## Native codec (`basis-ffi` feature)
 
-**This crate does not encode or transcode Basis data.** No Basis
-Universal codec code is copied, vendored or reimplemented here.
-The actual ETC1S/UASTC encoder (cook time) and transcoder (load
-time) live in the native Basis Universal library, and binding it
-is **queued** behind the `basis-ffi` Cargo feature:
+With the `basis-ffi` feature, `encode_rgba8` and
+`transcode_level` call the real Basis Universal codec through
+our bridge (`native/tork_basis_bridge.cpp`) over the upstream
+pure C API (`bu_*` encoder / `bt_*` transcoder in
+`encoder/basisu_wasm_api.h` / `basisu_wasm_transcoder_api.h`).
+No Basis codec code is copied, vendored or reimplemented here.
+Without the feature, entry points return
+`BasisError::CodecQueued` and `codec_status()` is `Queued` —
+explicit, never a fake encoder.
 
-- `src/basis_ffi.rs` declares the planned API surface
-  (`encode_rgba8`, `transcode_level`, `codec_status`); every entry
-  point returns `BasisError::CodecQueued` today.
-- When it lands it will mirror `tork_import`'s Assimp backend: a
-  pinned upstream release built out-of-tree, `BASIS_LIB_DIR`
-  pointing at the static library, a `build.rs` link step, thin
-  `extern "C"` wrappers.
-- Until then, cooked `.ktx2` files come from external Basis tools,
-  and this crate handles everything around the codec: container,
-  validation, target selection, sizing, atlas and streaming plans.
+- **Pin: tag `v2_50`** of
+  <https://github.com/BinomialLLC/basis_universal>, licence
+  verified 2026-12-26 from the upstream `LICENSE` (Apache-2.0,
+  Binomial LLC). The CI workflow re-verifies it at the pin.
+- `build.rs` compiles the bridge and links
+  `libbasisu_wasm_api.a` + `libbasisu_encoder.a` from
+  `$TORK_BASIS_LIB_DIR`, headers from `$TORK_BASIS_INCLUDE_DIR`
+  (pinned source root). Missing env vars fail loudly.
+- Encode: ETC1S or UASTC LDR 4x4 into KTX2, sRGB flag and mip
+  generation per request. Transcode targets: ASTC 4x4, BC7,
+  BC3, BC1, ETC2 RGBA, RGBA32. `Etc2Rgb` has no transcoder
+  target upstream and fails explicitly.
 
-Other limits: Zstd/zlib supercompression is recognised and sized
-but not inflated here (that is `tork_compress` territory / the
-transcoder's job); SGD codebooks are structurally validated, not
-decoded; the GPU format table covers the transcode ladder formats,
-not all of VkFormat; atlas packing is single-threaded and rects
-are not rotated.
+```sh
+git clone --branch v2_50 --depth 1 https://github.com/BinomialLLC/basis_universal
+cmake -S basis_universal -B basis-build -DCMAKE_BUILD_TYPE=Release \
+  -DBASISU_EXAMPLES=OFF -DBASISU_OPENCL=OFF
+cmake --build basis-build --target basisu_encoder
+# pure C API objects, as upstream's example_capi builds them:
+g++ -std=c++17 -O2 -fPIC -fno-strict-aliasing -Ibasis_universal \
+  -c basis_universal/encoder/basisu_wasm_api.cpp \
+     basis_universal/encoder/basisu_wasm_transcoder_api.cpp
+ar rcs libbasisu_wasm_api.a basisu_wasm_api.o basisu_wasm_transcoder_api.o
+export TORK_BASIS_LIB_DIR=$PWD   # plus libbasisu_encoder.a from basis-build
+export TORK_BASIS_INCLUDE_DIR=$PWD/basis_universal
+cargo test --features basis-ffi
+```
 
-Measured note: on a height-sorted 1000-item batch the shelf packer
-beats skyline on occupancy and speed (see bench). Skyline is kept
-for arrival-order packing where sorting is not possible.
+CI proof: `.github/workflows/native-basis.yml` (manual
+dispatch, pinned `ubuntu-24.04`) builds the codec from the
+pinned tag and runs `tests/native_codec.rs`: ETC1S and UASTC
+encode of a 64x64 image, parse-back through this crate's KTX2
+layer, and transcode to RGBA32/BC7/ASTC with exact sizes.
+
+Other limits: Zstd/zlib supercompression is recognised and
+sized but not inflated here (that is `tork_compress` territory /
+the transcoder's job); SGD codebooks are structurally validated,
+not decoded; the GPU format table covers the transcode ladder
+formats, not all of VkFormat; atlas packing is single-threaded
+and rects are not rotated.
 
 ## Licence
 
 TorkEngine's own code here is MIT (see repo `LICENSE.md`).
 
-Basis Universal is **Apache-2.0** (Binomial LLC) — verified in the
+Basis Universal is **Apache-2.0** (Binomial LLC) — verified
+2026-12-26 from the upstream `LICENSE` at tag `v2_50` and in the
 TorkEngine licence registry (`docs/licence-audit.md`). No Basis
-source is included in this crate today; when the queued FFI binding
-ships a binary that links the native library, the Apache-2.0
-licence text and NOTICE must ship with it.
+source is included in this crate; a binary that links the native
+library must ship the Apache-2.0 licence text and NOTICE with it.
 
 Format references: Khronos KTX 2.0 specification
 (https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html) —
@@ -75,6 +98,6 @@ identifier, header/index layout, supercompression schemes
 
 ```sh
 cargo test --release
-cargo test --release --features basis-ffi   # queued API surface
+cargo test --release --features basis-ffi   # + native codec smoke (needs env above)
 cargo run --release --example bench
 ```
