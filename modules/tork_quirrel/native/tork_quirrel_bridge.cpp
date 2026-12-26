@@ -335,6 +335,8 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     // Module exports (the script's returned table) become root
     // slots so call_int/start_generator can reach them by name.
     HSQUIRRELVM vm = self->vm;
+    self->diag(std::string("module exports type=") +
+               std::to_string(static_cast<int>(exports.GetType())));
     if (!exports.IsNull()) {
         const SQInteger top = sq_gettop(vm);
         sq_pushroottable(vm);
