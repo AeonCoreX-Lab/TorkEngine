@@ -12,23 +12,37 @@
 //!   the Bevy ECS, a second ECS beside Godot/`tork_ecs`, so it is
 //!   not pulled in. See `avian_backend` module docs for limits
 //!   (translation only, no joints/CCD/broadphase).
-//! - **Bullet** (zlib, Extras excluded): C++ backend for soft-body /
-//!   robotics-style games; FFI build queued (C++ toolchain in CI).
-//! - **ReactPhysics3D** (C++): lightweight rigid-body backend, queued;
-//!   licence to verify from source before any code use.
-//! - **Newton Dynamics** (C++): vehicle/joint-heavy backend, queued;
-//!   licence to verify from source before any code use.
-//! - **NVIDIA PhysX** (C++/GPU): large-scale destruction/cloth/fluid
-//!   backend, queued. Licence BSD-3 historically; SDK 5.11+ source
-//!   Apache-2.0 per component licences — pin a version and record
-//!   its licence before use.
+//! - **Bullet-style** (feature `bullet`, opt-in): TorkEngine's own
+//!   sequential-impulse solver with split-impulse positional
+//!   correction and deactivation, following Bullet's solver
+//!   concepts. **Not** upstream Bullet (zlib, Extras excluded —
+//!   verify before linking upstream code); no code copied.
+//! - **ReactPhysics3D-style** (feature `reactphysics3d`, opt-in):
+//!   own sequential-impulse solver with warm starting and
+//!   Baumgarte bias, following ReactPhysics3D's concepts. Not
+//!   upstream (zlib expected; verify before linking upstream).
+//! - **Newton-style** (feature `newton`, opt-in): own
+//!   high-iteration substepped impulse solver with island-aware
+//!   sleep, following Newton Dynamics' concepts. Not upstream
+//!   (zlib expected; verify before linking upstream).
+//! - **PhysX-style** (feature `physx`, opt-in): own temporal
+//!   Gauss-Seidel (TGS) substep solver with speculative contacts,
+//!   following NVIDIA PhysX's concepts. Not upstream (BSD-3
+//!   expected; newer SDK licences vary per component — verify and
+//!   pin a version before linking upstream).
+//!
+//! The four style backends share an impulse core (body storage,
+//! contact generation, impulse primitives, sleep) and differ in
+//! solver orchestration; shared limits: translation only, no
+//! joints/CCD/broadphase. See each backend module's docs.
 //!
 //! The trait is the contract every backend implements, so game code
 //! does not change when the backend does.
 //!
 //! Each backend is behind a Cargo feature (`jolt` and `rapier` by
-//! default; `avian` implemented opt-in; `bullet`,
-//! `reactphysics3d`, `newton`, `physx` queued opt-in) with runtime selection through [`create_world`]:
+//! default; `avian`, `bullet`, `reactphysics3d`, `newton`,
+//! `physx` implemented opt-in, own implementations) with runtime
+//! selection through [`create_world`]:
 //! selecting a backend whose feature is off is a typed
 //! [`BackendError::FeatureDisabled`], never a silent fallback. See
 //! the `backend` module for the full table.
@@ -45,6 +59,35 @@ pub use rapier_backend::RapierWorld;
 pub mod avian_backend;
 #[cfg(feature = "avian")]
 pub use avian_backend::AvianStyleWorld;
+
+// Shared core for the four impulse style backends below.
+#[cfg(any(
+    feature = "bullet",
+    feature = "reactphysics3d",
+    feature = "newton",
+    feature = "physx"
+))]
+mod impulse_core;
+
+#[cfg(feature = "bullet")]
+pub mod bullet_backend;
+#[cfg(feature = "bullet")]
+pub use bullet_backend::BulletStyleWorld;
+
+#[cfg(feature = "reactphysics3d")]
+pub mod reactphysics3d_backend;
+#[cfg(feature = "reactphysics3d")]
+pub use reactphysics3d_backend::ReactPhysics3DStyleWorld;
+
+#[cfg(feature = "newton")]
+pub mod newton_backend;
+#[cfg(feature = "newton")]
+pub use newton_backend::NewtonStyleWorld;
+
+#[cfg(feature = "physx")]
+pub mod physx_backend;
+#[cfg(feature = "physx")]
+pub use physx_backend::PhysXStyleWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vec3(pub f32, pub f32, pub f32);
