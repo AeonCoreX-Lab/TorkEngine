@@ -117,3 +117,22 @@ impl World {
         }
     }
 }
+
+
+impl World {
+    /// Archetypes matching both components, cached until a new
+    /// archetype appears (Bevy-style query state caching).
+    pub(crate) fn matched_archetypes(&self, a: crate::storage::ComponentId, b: crate::storage::ComponentId) -> Vec<usize> {
+        let count = self.archetypes.len();
+        if let Some((cached_count, matches)) = self.query_cache.borrow().get(&(a, b)) {
+            if *cached_count == count {
+                return matches.clone();
+            }
+        }
+        let matches: Vec<usize> = self.archetypes.iter().enumerate()
+            .filter(|(_, arch)| arch.signature.contains(&a) && arch.signature.contains(&b))
+            .map(|(i, _)| i).collect();
+        self.query_cache.borrow_mut().insert((a, b), (count, matches.clone()));
+        matches
+    }
+}
