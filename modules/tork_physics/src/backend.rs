@@ -12,6 +12,14 @@
 //! | `reactphysics3d` | ReactPhysics3D-style | implemented here (`ReactPhysics3DStyleWorld`); own warm-started impulse solver, **not** upstream ReactPhysics3D |
 //! | `newton` | Newton-style | implemented here (`NewtonStyleWorld`); own high-iteration substep solver, **not** upstream Newton Dynamics |
 //! | `physx` | PhysX-style | implemented here (`PhysXStyleWorld`); own TGS substep solver with speculative contacts, **not** upstream NVIDIA PhysX |
+//! | `avian-upstream` | Avian (real) | upstream `avian3d =0.8.0` crate (MIT OR Apache-2.0), Bevy ECS |
+//! | `bullet-upstream` | Bullet (real) | upstream tag `3.25` (zlib) via C++ FFI bridge |
+//! | `reactphysics3d-upstream` | ReactPhysics3D (real) | upstream tag `v0.10.2` (zlib) via C++ FFI bridge |
+//! | `newton-upstream` | Newton Dynamics (real) | upstream tag `v4.02` (zlib) via C++ FFI bridge |
+//! | `physx-upstream` | NVIDIA PhysX (real) | upstream tag `ovphysx-0.8.1`, SDK 5.13.0 (`physx/` Apache-2.0, source build only) via C++ FFI bridge; optional only, never default |
+//!
+//! When both the style and upstream feature for one engine are
+//! enabled, [`create_world`] constructs the upstream world.
 //!
 //! `rapier` is in the default set because it is the one backend this
 //! crate implements today; dropping it (`--no-default-features
@@ -154,6 +162,29 @@ impl Backend {
         }
     }
 
+    /// Whether the real upstream engine for this backend is
+    /// compiled in (`*-upstream` feature). Jolt/Rapier have no
+    /// separate upstream feature: Jolt is Godot's built-in and
+    /// Rapier already is the upstream crate.
+    pub fn upstream_feature_enabled(&self) -> bool {
+        match self {
+            Backend::Jolt | Backend::Rapier => false,
+            Backend::Avian => cfg!(feature = "avian-upstream"),
+            Backend::Bullet => cfg!(feature = "bullet-upstream"),
+            Backend::ReactPhysics3D => {
+                cfg!(feature = "reactphysics3d-upstream")
+            }
+            Backend::Newton => cfg!(feature = "newton-upstream"),
+            Backend::PhysX => cfg!(feature = "physx-upstream"),
+        }
+    }
+
+    /// Style or upstream feature on (either makes the backend
+    /// constructible in-crate, except external Jolt).
+    pub fn any_feature_enabled(&self) -> bool {
+        self.feature_enabled() || self.upstream_feature_enabled()
+    }
+
     /// Whether [`create_world`] can actually construct this backend
     /// in the current build.
     pub fn is_available(&self) -> bool {
@@ -162,13 +193,14 @@ impl Backend {
 
     /// `Ok` if usable here, otherwise the precise reason it is not.
     pub fn ensure_available(&self) -> Result<(), BackendError> {
-        if !self.feature_enabled() {
+        if !self.any_feature_enabled() {
             return Err(BackendError::FeatureDisabled(*self));
         }
         match self {
             // Implemented in this crate (Rapier via its crate;
             // Avian/Bullet/ReactPhysics3D/Newton/PhysX as own
-            // style implementations — see each backend module).
+            // style implementations and/or real upstream
+            // engines behind `*-upstream` features).
             Backend::Rapier
             | Backend::Avian
             | Backend::Bullet
@@ -203,20 +235,18 @@ impl Backend {
             Backend::Jolt => "MIT",
             Backend::Rapier => "Apache-2.0",
             Backend::Avian => "MIT OR Apache-2.0",
-            // Upstream licences, for reference: the style
-            // backends in this crate are own code (MIT) and link
-            // no upstream code. Verify before linking upstream.
+            // Verified 2026-12-26 from each official repo's
+            // LICENSE at the pinned tag (build/pins.rs). The
+            // style backends are own code (MIT) and link no
+            // upstream code; the *-upstream features link the
+            // real engines under these licences.
             Backend::Bullet => {
-                "zlib upstream (Extras/ThirdPartyLibs excluded; verify before linking upstream)"
+                "zlib (tag 3.25; Extras/ThirdPartyLibs excluded)"
             }
-            Backend::ReactPhysics3D => {
-                "zlib upstream expected (verify before linking upstream)"
-            }
-            Backend::Newton => {
-                "zlib upstream expected (verify before linking upstream)"
-            }
+            Backend::ReactPhysics3D => "zlib (tag v0.10.2)",
+            Backend::Newton => "zlib (tag v4.02)",
             Backend::PhysX => {
-                "BSD-3 upstream expected (newer SDK per-component licences; verify + pin version before linking upstream)"
+                "Apache-2.0 for physx/ source (tag ovphysx-0.8.1, SDK 5.13.0); prebuilt binaries under NVIDIA Omniverse terms -- source build only, optional, never default"
             }
         }
     }
@@ -249,29 +279,58 @@ pub fn create_world(
         feature = "bullet",
         feature = "reactphysics3d",
         feature = "newton",
-        feature = "physx"
+        feature = "physx",
+        feature = "avian-upstream",
+        feature = "bullet-upstream",
+        feature = "reactphysics3d-upstream",
+        feature = "newton-upstream",
+        feature = "physx-upstream"
     )))]
     let _ = gravity;
     match backend {
         #[cfg(feature = "rapier")]
         Backend::Rapier => Ok(Box::new(crate::RapierWorld::new(gravity))),
-        #[cfg(feature = "avian")]
+        // Upstream wins over style when both features are on.
+        #[cfg(feature = "avian-upstream")]
+        Backend::Avian => {
+            Ok(Box::new(crate::AvianUpstreamWorld::new(gravity)))
+        }
+        #[cfg(all(feature = "avian", not(feature = "avian-upstream")))]
         Backend::Avian => {
             Ok(Box::new(crate::AvianStyleWorld::new(gravity)))
         }
-        #[cfg(feature = "bullet")]
+        #[cfg(feature = "bullet-upstream")]
+        Backend::Bullet => {
+            Ok(Box::new(crate::BulletUpstreamWorld::new(gravity)))
+        }
+        #[cfg(all(feature = "bullet", not(feature = "bullet-upstream")))]
         Backend::Bullet => {
             Ok(Box::new(crate::BulletStyleWorld::new(gravity)))
         }
-        #[cfg(feature = "reactphysics3d")]
+        #[cfg(feature = "reactphysics3d-upstream")]
+        Backend::ReactPhysics3D => Ok(Box::new(
+            crate::ReactPhysics3DUpstreamWorld::new(gravity),
+        )),
+        #[cfg(all(
+            feature = "reactphysics3d",
+            not(feature = "reactphysics3d-upstream")
+        ))]
         Backend::ReactPhysics3D => Ok(Box::new(
             crate::ReactPhysics3DStyleWorld::new(gravity),
         )),
-        #[cfg(feature = "newton")]
+        #[cfg(feature = "newton-upstream")]
+        Backend::Newton => {
+            Ok(Box::new(crate::NewtonUpstreamWorld::new(gravity)))
+        }
+        #[cfg(all(feature = "newton", not(feature = "newton-upstream")))]
         Backend::Newton => {
             Ok(Box::new(crate::NewtonStyleWorld::new(gravity)))
         }
-        #[cfg(feature = "physx")]
+        #[cfg(feature = "physx-upstream")]
+        Backend::PhysX => {
+            Ok(Box::new(crate::PhysXUpstreamWorld::new(gravity)))
+        }
+        #[cfg(all(feature = "physx", not(feature = "physx-upstream")))]
         Backend::PhysX => {
             Ok(Box::new(crate::PhysXStyleWorld::new(gravity)))
         }
@@ -312,26 +371,26 @@ mod tests {
             Err(BackendError::FeatureDisabled(Backend::Jolt))
         );
 
-        // Avian-style backend: implemented here, gated only by
-        // its feature.
-        #[cfg(feature = "avian")]
-        assert_eq!(Backend::Avian.ensure_available(), Ok(()));
-        #[cfg(not(feature = "avian"))]
-        assert_eq!(
-            Backend::Avian.ensure_available(),
-            Err(BackendError::FeatureDisabled(Backend::Avian))
-        );
+        // Avian: style and/or upstream feature makes it available.
+        if Backend::Avian.any_feature_enabled() {
+            assert_eq!(Backend::Avian.ensure_available(), Ok(()));
+        } else {
+            assert_eq!(
+                Backend::Avian.ensure_available(),
+                Err(BackendError::FeatureDisabled(Backend::Avian))
+            );
+        }
 
-        // Style backends: implemented here, gated only by their
-        // feature. Feature on -> available (never NotImplemented);
-        // off -> FeatureDisabled.
+        // Style/upstream backends: either feature on ->
+        // available (never NotImplemented); both off ->
+        // FeatureDisabled.
         for backend in [
             Backend::Bullet,
             Backend::ReactPhysics3D,
             Backend::Newton,
             Backend::PhysX,
         ] {
-            if backend.feature_enabled() {
+            if backend.any_feature_enabled() {
                 assert_eq!(backend.ensure_available(), Ok(()));
                 assert!(backend.is_available());
             } else {
@@ -349,14 +408,15 @@ mod tests {
         let gravity = Vec3(0.0, -9.81, 0.0);
         // Jolt never constructs in-crate.
         assert!(create_world(Backend::Jolt, gravity).is_err());
-        // Style backends construct exactly when their feature is on.
+        // Style/upstream backends construct exactly when either
+        // of their features is on.
         for backend in [
             Backend::Bullet,
             Backend::ReactPhysics3D,
             Backend::Newton,
             Backend::PhysX,
         ] {
-            if backend.feature_enabled() {
+            if backend.any_feature_enabled() {
                 let world = create_world(backend, gravity).unwrap();
                 assert_eq!(world.backend(), backend);
                 assert!(Backend::available().any(|b| b == backend));
@@ -380,17 +440,16 @@ mod tests {
             Some(BackendError::FeatureDisabled(Backend::Rapier))
         );
 
-        #[cfg(feature = "avian")]
-        {
+        if Backend::Avian.any_feature_enabled() {
             let world = create_world(Backend::Avian, gravity).unwrap();
             assert_eq!(world.backend(), Backend::Avian);
             assert!(Backend::available().any(|b| b == Backend::Avian));
+        } else {
+            assert_eq!(
+                create_world(Backend::Avian, gravity).err(),
+                Some(BackendError::FeatureDisabled(Backend::Avian))
+            );
         }
-        #[cfg(not(feature = "avian"))]
-        assert_eq!(
-            create_world(Backend::Avian, gravity).err(),
-            Some(BackendError::FeatureDisabled(Backend::Avian))
-        );
 
         #[cfg(not(any(
             feature = "rapier",
@@ -398,7 +457,12 @@ mod tests {
             feature = "bullet",
             feature = "reactphysics3d",
             feature = "newton",
-            feature = "physx"
+            feature = "physx",
+            feature = "avian-upstream",
+            feature = "bullet-upstream",
+            feature = "reactphysics3d-upstream",
+            feature = "newton-upstream",
+            feature = "physx-upstream"
         )))]
         assert_eq!(Backend::available().count(), 0);
     }
