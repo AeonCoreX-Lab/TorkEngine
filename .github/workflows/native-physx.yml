@@ -1,0 +1,107 @@
+name: native-physx
+# Manual / path-scoped: builds NVIDIA PhysX from pinned source
+# and link-tests tork_physics (physx-upstream) against it.
+# The physx/ source at this tag is Apache-2.0; NVIDIA prebuilt
+# binaries/SDK distributions are under Omniverse terms and are
+# NEVER used or shipped here — source build only, CPU-only
+# preset, optional backend only. Default physics stays Jolt.
+# Packman fetches build-time dependencies only (clang metadata
+# tool, rapidjson headers; see physx/dependencies.xml at the
+# pin) — no NVIDIA binary enters the artifact.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-physx.yml"
+      - "modules/tork_physics/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-physx
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # PhysX pin: ovphysx-0.8.1 (SDK 5.13.0), physx/LICENSE.md
+      # Apache-2.0 verified 2026-12-26 at this tag.
+      PHYSX_TAG: ovphysx-0.8.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch PhysX source (pinned tag, physx/ subtree)
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIA-Omniverse/PhysX
+          ref: ${{ env.PHYSX_TAG }}
+          path: physx-src
+          sparse-checkout: |
+            physx
+
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Apache License" physx-src/physx/LICENSE.md
+          grep -q "Version 2.0" physx-src/physx/LICENSE.md
+          grep -q "NVIDIA CORPORATION" physx-src/physx/LICENSE.md
+          test -f physx-src/physx/THIRD_PARTY_NOTICES.md
+
+      - name: Generate projects (linux-gcc-cpu-only, static libs)
+        working-directory: physx-src/physx
+        run: |
+          set -o pipefail
+          # Our build configuration, applied to the CI checkout
+          # only: no snippets, no PVD runtime — just the SDK
+          # static libraries the bridge links.
+          sed -i 's|name="PX_BUILDSNIPPETS" value="True"|name="PX_BUILDSNIPPETS" value="False"|' \
+            buildtools/presets/public/linux-gcc-cpu-only.xml
+          sed -i 's|name="PX_BUILDPVDRUNTIME" value="True"|name="PX_BUILDPVDRUNTIME" value="False"|' \
+            buildtools/presets/public/linux-gcc-cpu-only.xml
+          grep -E 'PX_BUILD|PX_GENERATE' buildtools/presets/public/linux-gcc-cpu-only.xml
+          ./generate_projects.sh linux-gcc-cpu-only 2>&1 | tee /tmp/physx-generate.log || {
+            echo "::error::PhysX generate_projects failed; tail:"
+            tail -30 /tmp/physx-generate.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          ls compiler/
+
+      - name: Build PhysX SDK static libraries from source (release)
+        run: |
+          set -o pipefail
+          cmake --build physx-src/physx/compiler/linux-gcc-cpu-only-release \
+            --parallel 4 2>&1 | tee /tmp/physx-build.log || {
+            echo "::error::PhysX build failed; errors:"
+            grep -m 20 -E 'error:' /tmp/physx-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          find physx-src/physx/bin -name '*.a' | sort
+          mkdir -p physx-artifact
+          find physx-src/physx/bin -path '*release*' -name 'libPhysX*.a' \
+            -exec cp {} physx-artifact/ \;
+          cp physx-src/physx/LICENSE.md physx-src/physx/THIRD_PARTY_NOTICES.md physx-artifact/
+          ls -la physx-artifact
+          ls physx-artifact/libPhysX*.a | grep -q .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libphysx-linux-x64-ovphysx-0.8.1-source-built-apache2
+          path: physx-artifact/
+          if-no-files-found: error
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Link-test tork_physics (physx-upstream, optional only)
+        working-directory: modules/tork_physics
+        env:
+          # Source checkout layout: physx/include + physx/bin/*/<config>
+          TORK_PHYSX_DIR: ${{ github.workspace }}/physx-src
+        run: |
+          set -o pipefail
+          cargo test --no-default-features --features physx-upstream \
+            --test upstream -- --nocapture 2>&1 | tee /tmp/physx-test.log || {
+            grep -m 30 -E 'error|panicked|FAILED|undefined' /tmp/physx-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q "test result: ok" /tmp/physx-test.log
+          echo "PHYSX_NATIVE_OK upstream contract tests passed"
