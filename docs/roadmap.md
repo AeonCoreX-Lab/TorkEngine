@@ -169,3 +169,19 @@ flags; 5 tests). Full rule: `docs/module-toggles.md`.
 - Steam Audio 4.8.1, Apache-2.0; IPP is prebuilt-only —
   build pinned source with IPP off, opt-in, never default.
   Queued.
+
+## Continue run (2026-12-26, evening)
+- Steam Audio: `modules/tork_audio_spatial` pure-Rust spatial
+  fallback (11 tests) + `steam-audio` FFI feature (type-checked;
+  native IPP-off source build still queued, never default).
+- ozz-animation: `modules/tork_anim` pure-Rust sampling/blend/IK
+  (9 tests) + ozz FFI shim; native 0.17.0 runtime built and run
+  in smoke (batch sample + IK).
+- Terrain3D smoke verified: `examples/terrain3d_smoke`
+  TERRAIN3D_SMOKE_OK on official Godot 4.8 headless (branded
+  Tork binary re-run queued).
+- Editor customisation: `editor/tork_editor_plugin` module panel
+  (two-tier ticks), ECS inspector (snapshot JSON), Tork theme/logo.
+- enkiTS-style scheduler `modules/tork_tasks` (13 tests) and
+  Detour TileCache-style `modules/tork_nav` (10 tests), own code.
+- Registry: 36 modules.
