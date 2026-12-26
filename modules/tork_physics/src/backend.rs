@@ -8,7 +8,7 @@
 //! | `jolt` (default) | Jolt | Godot built-in; marker feature, no code in this crate |
 //! | `rapier` (default) | Rapier | implemented here (`RapierWorld`) |
 //! | `bullet` | Bullet | queued (C++ FFI via tork_bridge) |
-//! | `avian` | Avian | queued (needs adapter over tork_ecs) |
+//! | `avian` | Avian-style XPBD | implemented here (`AvianStyleWorld`); own ECS-style solver following Avian's API concepts, **not** the upstream `avian3d` crate / Bevy (see `avian_backend` module docs) |
 //! | `reactphysics3d` | ReactPhysics3D | queued (C++ FFI; licence to verify) |
 //! | `newton` | Newton Dynamics | queued (C++ FFI; licence to verify) |
 //! | `physx` | NVIDIA PhysX | queued (C++/GPU FFI; pin version + licence) |
@@ -166,12 +166,11 @@ impl Backend {
         }
         match self {
             // Implemented in this crate.
-            Backend::Rapier => Ok(()),
+            Backend::Rapier | Backend::Avian => Ok(()),
             // Godot's built-in engine; the `jolt` feature is a
             // marker recording that the game targets it.
             Backend::Jolt => Err(BackendError::External(*self)),
-            Backend::Avian
-            | Backend::Bullet
+            Backend::Bullet
             | Backend::ReactPhysics3D
             | Backend::Newton
             | Backend::PhysX => Err(BackendError::NotImplemented(*self)),
@@ -229,11 +228,15 @@ pub fn create_world(
     gravity: Vec3,
 ) -> Result<Box<dyn PhysicsWorld>, BackendError> {
     backend.ensure_available()?;
-    #[cfg(not(feature = "rapier"))]
+    #[cfg(not(any(feature = "rapier", feature = "avian")))]
     let _ = gravity;
     match backend {
         #[cfg(feature = "rapier")]
         Backend::Rapier => Ok(Box::new(crate::RapierWorld::new(gravity))),
+        #[cfg(feature = "avian")]
+        Backend::Avian => {
+            Ok(Box::new(crate::AvianStyleWorld::new(gravity)))
+        }
         // ensure_available() above already rejected every other
         // backend; this arm exists for exhaustiveness when the
         // rapier feature is off.
@@ -271,10 +274,19 @@ mod tests {
             Err(BackendError::FeatureDisabled(Backend::Jolt))
         );
 
+        // Avian-style backend: implemented here, gated only by
+        // its feature.
+        #[cfg(feature = "avian")]
+        assert_eq!(Backend::Avian.ensure_available(), Ok(()));
+        #[cfg(not(feature = "avian"))]
+        assert_eq!(
+            Backend::Avian.ensure_available(),
+            Err(BackendError::FeatureDisabled(Backend::Avian))
+        );
+
         // Queued backends: feature off -> FeatureDisabled, on ->
         // NotImplemented. Never silently available.
         for backend in [
-            Backend::Avian,
             Backend::Bullet,
             Backend::ReactPhysics3D,
             Backend::Newton,
@@ -305,12 +317,24 @@ mod tests {
             assert!(Backend::available().any(|b| b == Backend::Rapier));
         }
         #[cfg(not(feature = "rapier"))]
+        assert_eq!(
+            create_world(Backend::Rapier, gravity).err(),
+            Some(BackendError::FeatureDisabled(Backend::Rapier))
+        );
+
+        #[cfg(feature = "avian")]
         {
-            assert_eq!(
-                create_world(Backend::Rapier, gravity).err(),
-                Some(BackendError::FeatureDisabled(Backend::Rapier))
-            );
-            assert_eq!(Backend::available().count(), 0);
+            let world = create_world(Backend::Avian, gravity).unwrap();
+            assert_eq!(world.backend(), Backend::Avian);
+            assert!(Backend::available().any(|b| b == Backend::Avian));
         }
+        #[cfg(not(feature = "avian"))]
+        assert_eq!(
+            create_world(Backend::Avian, gravity).err(),
+            Some(BackendError::FeatureDisabled(Backend::Avian))
+        );
+
+        #[cfg(not(any(feature = "rapier", feature = "avian")))]
+        assert_eq!(Backend::available().count(), 0);
     }
 }
