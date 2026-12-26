@@ -1,0 +1,10 @@
+# tork_import test fixture material
+newmtl CubeRed
+Kd 0.8 0.1 0.1
+d 0.9
+Ns 96.0
+map_Kd cube_red.png
+
+newmtl CubeBlue
+Kd 0.1 0.2 0.9
+Ns 8.0
