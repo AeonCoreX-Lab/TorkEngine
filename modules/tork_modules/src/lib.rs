@@ -89,6 +89,41 @@ pub const MODULES: &[Module] = &[
         integration: "C API FFI crate; replication layer over tork_ecs",
     },
     Module {
+        name: "WaveFunctionCollapse",
+        purpose: "Constraint-based procedural tiling/levels",
+        licence: "MIT (verified; sample tilesets NOT included)",
+        status: Status::Integrated,
+        integration: "Own Rust solver in modules/tork_procgen",
+    },
+    Module {
+        name: "FastNoiseLite",
+        purpose: "Procedural noise (terrain, clouds, textures)",
+        licence: "MIT (verified)",
+        status: Status::Integrated,
+        integration: "Own fractal noise in modules/tork_procgen",
+    },
+    Module {
+        name: "Learned Motion Matching",
+        purpose: "Neural motion matching animation (Ubisoft La Forge)",
+        licence: "Code MIT (orangeduck reference, verified); LAFAN1 dataset CC BY-NC-ND — NOT for commercial use",
+        status: Status::Queued,
+        integration: "Motion database search first; learned nets need own mocap data",
+    },
+    Module {
+        name: "Basis Universal",
+        purpose: "GPU texture supercompression (KTX2/.basis)",
+        licence: "Apache-2.0 (verified, Binomial LLC; ship NOTICE)",
+        status: Status::Queued,
+        integration: "Encoder in asset pipeline, transcoder at load; basis-universal Rust bindings exist",
+    },
+    Module {
+        name: "LZ4",
+        purpose: "Fast compression for saves/assets/network",
+        licence: "BSD-2-Clause for lib (verified)",
+        status: Status::Integrated,
+        integration: "Rust lz4_flex crate; compress()/decompress() below",
+    },
+    Module {
         name: "Terrain3D",
         purpose: "Clipmap terrain editor + runtime for Godot",
         licence: "MIT (verified)",
@@ -124,4 +159,13 @@ pub fn simplify_mesh(
         meshopt::SimplifyOptions::None,
         None,
     )
+}
+
+
+/// LZ4 block compression (lz4_flex, pure Rust).
+pub fn compress(data: &[u8]) -> Vec<u8> {
+    lz4_flex::compress_prepend_size(data)
+}
+pub fn decompress(data: &[u8]) -> Option<Vec<u8>> {
+    lz4_flex::decompress_size_prepended(data).ok()
 }
