@@ -38,6 +38,7 @@ pub struct World {
     commands: Vec<Box<dyn FnOnce(&mut World) + Send>>,
     plugins: Vec<&'static str>,
     pub schedule: Schedule,
+    pub hierarchy: crate::hierarchy::Hierarchy,
     tick: u64,
 }
 
@@ -67,6 +68,7 @@ impl World {
             commands: Vec::new(),
             plugins: Vec::new(),
             schedule: Schedule::new(),
+            hierarchy: crate::hierarchy::Hierarchy::new(),
             tick: 0,
         }
     }
