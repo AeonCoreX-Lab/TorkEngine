@@ -62,11 +62,13 @@ real implementation, tests/benchmarks, English docs, registry
 entry in `tork_modules`. Nothing here is claimed integrated
 until its registry status says so.
 
-### Step A — foundations first
-1. **FFI batch bridge**: batched C/C++ FFI calls (one crossing per
+### Step A — foundations first (done 2026-12-26)
+1. **FFI batch bridge** — done: `modules/tork_bridge` (command buffer,
+   generational handles, C ABI + header, 8 tests). Original plan:: batched C/C++ FFI calls (one crossing per
    system batch, not per entity) so Bullet/PhysX/Steam Audio/
    libpd/SoLoud backends do not pay per-call overhead.
-2. **Physics feature flags**: every physics backend behind a
+2. **Physics feature flags** — done: Cargo features + runtime
+   `Backend` selection in `tork_physics`, default Jolt. Original plan:: every physics backend behind a
    Cargo feature + runtime selection; default stays **Jolt**,
    others opt-in per game type (Rapier done; Bullet, Avian,
    ReactPhysics3D, Newton, PhysX queued).
@@ -82,8 +84,8 @@ until its registry status says so.
 5. **FlatBuffers / Cap'n Proto** (zero-copy serialisation for
    saves/replication) — licences to verify (expected
    Apache-2.0 / MIT); pick one after a size/speed bench.
-6. **zstd** (compression, complements LZ4) — licence to verify
-   (expected BSD-3/GPL dual; use BSD terms).
+6. **zstd** — done: `modules/tork_compress` unified zstd+LZ4 API +
+   save-pack container (10 tests).
 
 ### Step C — editor and tools
 7. **Dear ImGui + ImGuizmo** (debug/editor UI, gizmos) —
