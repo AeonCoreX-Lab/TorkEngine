@@ -1,0 +1,9 @@
+[package]
+name = "tork_combat"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Martial combat timing layer for TorkEngine: hit-stop, micro time-dilation, parry/deflect windows, chi telekinesis grab/hold/throw constraint, acupressure point status effects. Pure timing/logic layer above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
