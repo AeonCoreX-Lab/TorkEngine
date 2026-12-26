@@ -1,0 +1,90 @@
+name: native-quirrel
+# Manual / path-scoped: builds the Quirrel VM from pinned source
+# and link-tests tork_quirrel against it. Quirrel is MIT
+# (COPYRIGHT upstream: Alberto Demichelis + Gaijin Games KFT),
+# optional compile-time tier only, never default scripting.
+# No prebuilt binary is used; everything builds from source.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-quirrel.yml"
+      - "modules/tork_quirrel/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-quirrel
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Quirrel pin: v4.57.4 cumulative update commit, licence
+      # verified 2026-12-26 from the upstream COPYRIGHT file.
+      QUIRREL_COMMIT: 8d091e3858e4cdfc33a5d52a6a12c417f683954f
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Quirrel source (pinned commit)
+        uses: actions/checkout@v4
+        with:
+          repository: GaijinEntertainment/quirrel
+          ref: ${{ env.QUIRREL_COMMIT }}
+          path: quirrel-src
+
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Copyright (c) 2003-2017 Alberto Demichelis" quirrel-src/COPYRIGHT
+          grep -q "Copyright (c) 2016-2024 Gaijin Games KFT" quirrel-src/COPYRIGHT
+          grep -q "Permission is hereby granted" quirrel-src/COPYRIGHT
+
+      - name: Build Quirrel VM static libraries from source
+        run: |
+          set -o pipefail
+          cmake -S quirrel-src -B quirrel-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build quirrel-build --parallel 4 \
+            --target squirrel sqstdlib quirrel-compiler 2>&1 | tee quirrel-build.log || {
+            echo "::error::Quirrel build failed; errors:"
+            grep -m 20 -E 'error:' quirrel-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          find quirrel-build -name '*.a' | sort
+          mkdir -p quirrel-artifact
+          find quirrel-build -name 'libsquirrel.a' -o -name 'libsqstdlib.a' \
+            -o -name 'libquirrel-compiler.a' | while read -r lib; do cp "$lib" quirrel-artifact/; done
+          cp quirrel-src/COPYRIGHT quirrel-artifact/
+          ls -la quirrel-artifact
+          test -f quirrel-artifact/libsquirrel.a
+          test -f quirrel-artifact/libsqstdlib.a
+          test -f quirrel-artifact/libquirrel-compiler.a
+          for sym in sq_open sq_compile sq_call sq_collectgarbage; do
+            nm quirrel-artifact/libsquirrel.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing from libsquirrel.a"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libquirrel-linux-x64-8d091e3-mit
+          path: quirrel-artifact/
+          if-no-files-found: error
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Host-layer tests (feature off)
+        working-directory: modules/tork_quirrel
+        run: cargo test
+
+      - name: Link-test tork_quirrel (quirrel-ffi, opt-in)
+        working-directory: modules/tork_quirrel
+        env:
+          TORK_QUIRREL_LIB_DIR: ${{ github.workspace }}/quirrel-artifact
+          TORK_QUIRREL_INCLUDE_DIR: ${{ github.workspace }}/quirrel-src
+        run: |
+          set -o pipefail
+          cargo test --features quirrel-ffi -- --nocapture 2>&1 | tee /tmp/quirrel-test.log || {
+            grep -m 30 -E 'error|panicked|FAILED' /tmp/quirrel-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q QUIRREL_NATIVE_OK /tmp/quirrel-test.log
