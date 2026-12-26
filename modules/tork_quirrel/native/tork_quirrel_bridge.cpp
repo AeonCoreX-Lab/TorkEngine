@@ -205,9 +205,11 @@ tork_quirrel_vm* tork_quirrel_create(uint32_t stack_slots,
         return nullptr;
     }
     sq_setforeignptr(self->vm, self);
-    sq_setcompilererrorhandler(self->vm, compiler_error);
     sq_setprintfunc(self->vm, print_func, print_func);
     sqstd_seterrorhandlers(self->vm);
+    // After sqstd_seterrorhandlers: it installs its own handlers,
+    // and compile diagnostics must land in last_error.
+    sq_setcompilererrorhandler(self->vm, compiler_error);
     // Sandbox surface: math + string libraries only. No io, system,
     // blob or datetime registration — scripts get no ambient file
     // or OS access; host capabilities arrive via the registry.
@@ -295,7 +297,7 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     const SQInteger top = sq_gettop(vm);
     if (SQ_FAILED(sq_compile(vm, source.c_str(),
                              static_cast<SQInteger>(source.size()),
-                             entry_path, SQTrue))) {
+                             entry_path, SQFalse))) {
         if (self->last_error.empty()) {
             self->last_error = std::string("sq_compile failed for ") +
                                entry_path + " (" +
