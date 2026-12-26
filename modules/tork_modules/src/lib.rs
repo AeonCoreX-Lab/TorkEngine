@@ -808,12 +808,12 @@ pub const MODULES: &[Module] = &[
     },
     Module {
         name: "daslang Scripting",
-        purpose: "Optional daslang (daScript) scripting host: manifest, bindings, hot reload, sandbox limits, AOT/JIT modes",
+        purpose: "Default-enabled daslang (daScript) scripting host (GDScript stays on alongside): manifest, bindings, hot reload, sandbox limits, AOT/JIT modes",
         licence: "BSD-3-Clause (verified 2026-12-26 from GaijinEntertainment/daScript LICENSE); attribution required, no endorsement",
         status: Status::Integrated,
-        integration: "modules/tork_daslang (16 tests host layer); daslang-ffi feature typed NotImplemented, native SDK build/link queued, never default scripting",
+        integration: "modules/tork_daslang (16 tests host layer); daslang-ffi feature typed NotImplemented, native SDK build/link queued; default enabled by user decision 2026-12-26, GDScript remains on",
         tier: ToggleTier::CompileTime,
-        default_enabled: false,
+        default_enabled: true,
     },
     Module {
         name: "Quirrel Scripting",
