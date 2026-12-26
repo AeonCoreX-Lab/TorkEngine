@@ -15,8 +15,10 @@ pub enum Error {
     /// The `daslang-ffi` feature is off (the default). This is an
     /// optional compile-time tier; nothing is linked or loaded.
     FeatureDisabled,
-    /// The feature is on but the real daslang C++ SDK is not built /
-    /// linked yet. Explicit and typed — never a silent fallback.
+    /// The native SDK reported a compile/runtime failure.
+    Native(String),
+    /// Kept for API compatibility; the SDK bridge is
+    /// implemented, so nothing returns this today.
     NotImplemented(&'static str),
 }
 
@@ -38,10 +40,8 @@ impl fmt::Display for Error {
                 f,
                 "daslang support is disabled: enable the optional `daslang-ffi` cargo feature (compile-time tier, off by default)"
             ),
-            Error::NotImplemented(what) => write!(
-                f,
-                "not implemented: {what} (real daslang SDK build/link is queued; no silent fallback)"
-            ),
+            Error::Native(m) => write!(f, "native daslang SDK error: {m}"),
+            Error::NotImplemented(what) => write!(f, "not implemented: {what}"),
         }
     }
 }
