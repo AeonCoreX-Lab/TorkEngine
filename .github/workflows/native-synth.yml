@@ -100,7 +100,7 @@ jobs:
           TORK_SOLOUD_LIB_DIR: ${{ github.workspace }}/synth-artifact
         run: |
           set -o pipefail
-          cargo test --features libpd-ffi,soloud-ffi --test native_synth -- --nocapture \
+          cargo test --features libpd-ffi,soloud-ffi --test native_synth -- --nocapture --test-threads=1 \
             2>&1 | tee /tmp/synth-test.log || {
             grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined' /tmp/synth-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
