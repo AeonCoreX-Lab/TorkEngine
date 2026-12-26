@@ -8,11 +8,13 @@ extends EditorPlugin
 ##   compile-time backends are shown locked / needs rebuild.
 ## - "Tork ECS" (right): read-only ECS inspector over a snapshot
 ##   JSON file (no live bridge yet; honest empty state).
-## - "Tork PCG" (left): node-list editor over a tork_pcg graph
-##   JSON document (add/remove/connect/validate/export).
-## - "Tork Sequencer" (right): tracks/keyframes editor over a
-##   tork_sequencer timeline JSON document with playhead scrub
-##   value preview and export.
+## - "Tork PCG" (left): node-graph canvas over a tork_pcg graph
+##   JSON document (add/connect/delete/validate, scalar param
+##   inspector, in-editor run preview with point plot, export).
+## - "Tork Sequencer" (right): visual timeline over a
+##   tork_sequencer timeline JSON document (track lanes,
+##   keyframe/cue drag, playhead scrub, transport preview with
+##   crossed-cue listing, export).
 ## - Theme: dark navy/orange (branding/logo.svg palette) applied
 ##   to both docks. Optionally applied to the whole editor base
 ##   control when project setting tork/editor/apply_theme_to_editor
