@@ -9,5 +9,15 @@ for p in patches/*.patch; do
 done
 cp branding/splash.png upstream/main/splash.png
 cp branding/app_icon.png upstream/main/app_icon.png
+# Editor-internal logos: replace the Godot wordmarks with the TorkEngine
+# mark, keeping each slot's original width/height (viewBox preserved,
+# letterboxed by preserveAspectRatio).
+sed 's|<svg |<svg width="187" height="69" preserveAspectRatio="xMidYMid meet" |' \
+  branding/logo.svg > upstream/editor/icons/Logo.svg
+sed 's|<svg |<svg width="100" height="24" preserveAspectRatio="xMidYMid meet" |' \
+  branding/logo.svg > upstream/editor/icons/TitleBarLogo.svg
 echo "branding overlay applied"
 grep -m1 '^name' upstream/version.py
+grep -m1 '^short_name' upstream/version.py
+grep -q 'TorkEngine' upstream/editor/icons/Logo.svg
+grep -q 'TorkEngine' upstream/editor/icons/TitleBarLogo.svg
