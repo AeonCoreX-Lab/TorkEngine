@@ -15,6 +15,17 @@ pub enum Status {
     Queued,
 }
 
+/// Two-tier module on/off (user decision 2026-12-26):
+/// heavy native/GPU backends are compile-time feature flags
+/// (off = not built, no binary weight); ordinary modules toggle
+/// at runtime from an editor tick, no rebuild. Export ships
+/// only enabled modules. See docs/module-toggles.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToggleTier {
+    CompileTime,
+    Runtime,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Module {
     pub name: &'static str,
@@ -22,7 +33,12 @@ pub struct Module {
     pub licence: &'static str,
     pub status: Status,
     pub integration: &'static str,
+    pub tier: ToggleTier,
+    pub default_enabled: bool,
 }
+
+pub mod toggle;
+pub use toggle::ModuleSet;
 
 pub const MODULES: &[Module] = &[
     Module {
@@ -31,6 +47,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified)",
         status: Status::Integrated,
         integration: "Rust `meshopt` crate in this module; simplify() below",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Steam Audio",
@@ -38,6 +56,8 @@ pub const MODULES: &[Module] = &[
         licence: "Apache-2.0 (verified); prebuilt lib contains Intel IPP proprietary — build from source or ship notices",
         status: Status::Queued,
         integration: "C API FFI crate + Godot AudioServer bus effect",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "ozz-animation",
@@ -45,6 +65,8 @@ pub const MODULES: &[Module] = &[
         licence: "to verify from source before use",
         status: Status::Queued,
         integration: "C++ FFI or Rust port evaluation; feeds tork_ecs transforms",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "NVIDIA Blast",
@@ -52,6 +74,8 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-3 historically in PhysX repo; pin version, verify",
         status: Status::Queued,
         integration: "C++ FFI with PhysX/Jolt bodies",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "NVIDIA Flow",
@@ -59,6 +83,8 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-3 historically in PhysX repo; pin version, verify",
         status: Status::Queued,
         integration: "GPU compute; PC-level first (mobile later)",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "LimboAI",
@@ -66,6 +92,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified)",
         status: Status::GodotAddon,
         integration: "GDExtension addon, supports Godot 4.8; pin release",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "RVO2",
@@ -73,6 +101,8 @@ pub const MODULES: &[Module] = &[
         licence: "Own ORCA implementation (RVO2 Apache-2.0, verify-from-source pending)",
         status: Status::Integrated,
         integration: "modules/tork_crowd; agents as tork_ecs entities",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Tracy Profiler",
@@ -80,6 +110,8 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-3-Clause (verified)",
         status: Status::Integrated,
         integration: "modules/tork_profile own profiler + optional tracy feature (tracy-client); never in shipping builds",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "GameNetworkingSockets",
@@ -87,6 +119,8 @@ pub const MODULES: &[Module] = &[
         licence: "to verify from source before use",
         status: Status::Queued,
         integration: "C API FFI crate; replication layer over tork_ecs",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "WaveFunctionCollapse",
@@ -94,6 +128,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified; sample tilesets NOT included)",
         status: Status::Integrated,
         integration: "Own Rust solver in modules/tork_procgen",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "FastNoiseLite",
@@ -101,6 +137,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified)",
         status: Status::Integrated,
         integration: "Own fractal noise in modules/tork_procgen",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Learned Motion Matching",
@@ -108,6 +146,8 @@ pub const MODULES: &[Module] = &[
         licence: "Code MIT (orangeduck reference, verified); LAFAN1 dataset CC BY-NC-ND — NOT for commercial use",
         status: Status::Queued,
         integration: "Motion database search first; learned nets need own mocap data",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Basis Universal",
@@ -115,6 +155,8 @@ pub const MODULES: &[Module] = &[
         licence: "Apache-2.0 (verified, Binomial LLC; ship NOTICE)",
         status: Status::Queued,
         integration: "Encoder in asset pipeline, transcoder at load; basis-universal Rust bindings exist",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "LZ4",
@@ -122,6 +164,8 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-2-Clause for lib (verified)",
         status: Status::Integrated,
         integration: "Rust lz4_flex crate; compress()/decompress() below",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "FFT Ocean",
@@ -129,6 +173,8 @@ pub const MODULES: &[Module] = &[
         licence: "Algorithm from Tessendorf paper; own implementation",
         status: Status::Integrated,
         integration: "modules/tork_ocean CPU reference; GPU compute queued",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "enkiTS",
@@ -136,6 +182,8 @@ pub const MODULES: &[Module] = &[
         licence: "zlib (verified, Doug Binks)",
         status: Status::Queued,
         integration: "C API FFI for C++ side; Rust side uses rayon today",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Brixelizer",
@@ -143,6 +191,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified, AMD FidelityFX SDK)",
         status: Status::Queued,
         integration: "Vulkan compute shaders in renderer; PC-level first",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Radiance Cascades",
@@ -150,6 +200,8 @@ pub const MODULES: &[Module] = &[
         licence: "Algorithm/paper; own implementation, verify any reference code licence before use",
         status: Status::Queued,
         integration: "Compute shader cascades over SDF (pairs with Brixelizer)",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "FidelityFX FSR 3.1",
@@ -157,6 +209,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified, FidelityFX SDK; Vulkan backend in 1.1.x)",
         status: Status::Queued,
         integration: "Godot Vulkan RenderingDevice custom compositor pass (CompositorEffect)",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Intel XeSS",
@@ -164,6 +218,8 @@ pub const MODULES: &[Module] = &[
         licence: "Intel Simplified Software License (verified); binary redistributable unmodified, not open source",
         status: Status::Queued,
         integration: "Godot Vulkan RenderingDevice custom compositor pass; ship Intel notices",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "SPlisHSPlasH",
@@ -171,6 +227,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified; extern deps separate)",
         status: Status::Queued,
         integration: "C++ FFI; particles into tork_ecs/rendering",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "NVIDIA FleX / PBF",
@@ -178,6 +236,8 @@ pub const MODULES: &[Module] = &[
         licence: "FleX proprietary EULA to verify; PBF algorithm own implementation path",
         status: Status::Queued,
         integration: "Own PBF compute solver preferred over FleX binary",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "FFT Ocean Compute",
@@ -185,6 +245,8 @@ pub const MODULES: &[Module] = &[
         licence: "Own implementation (Tessendorf algorithm)",
         status: Status::Queued,
         integration: "Godot RenderingDevice compute; CPU reference in tork_ocean",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "XPBD Solver",
@@ -192,6 +254,8 @@ pub const MODULES: &[Module] = &[
         licence: "Own implementation (Macklin et al. papers)",
         status: Status::Integrated,
         integration: "modules/tork_xpbd; CPU solver, GPU port queued",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Runtime Virtual Texturing / Deformation",
@@ -199,6 +263,8 @@ pub const MODULES: &[Module] = &[
         licence: "Own implementation",
         status: Status::Integrated,
         integration: "modules/tork_deform CPU reference + GLSL compute stamp; GPU verification queued",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Ink (Inkle)",
@@ -206,6 +272,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified, inkle/ink)",
         status: Status::Integrated,
         integration: "modules/tork_narrative Rust runtime for inklecate story JSON (subset; see README limits)",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "Yarn Spinner",
@@ -213,6 +281,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified, YarnSpinnerTool/YarnSpinner; Rust port Apache-2.0)",
         status: Status::GodotAddon,
         integration: "YarnSpinner-Godot addon (MIT) or YarnSpinner-Rust crate; pin version before use",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Pure Data (libpd)",
@@ -220,6 +290,8 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-3-Clause (verified, libpd/pure-data)",
         status: Status::Queued,
         integration: "C FFI via libpd-rs; patches feed Godot AudioStreamGenerator; single global instance limit",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "SoLoud",
@@ -227,6 +299,8 @@ pub const MODULES: &[Module] = &[
         licence: "zlib/libpng (verified, jarikomppa/soloud; bundled libs vary, all liberal)",
         status: Status::Queued,
         integration: "C API FFI (soloud-sys exists); synth voices mixed into Godot audio bus",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "Terrain3D",
@@ -234,6 +308,8 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified)",
         status: Status::GodotAddon,
         integration: "GDExtension addon; check 4.8 build before pinning",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
     },
     Module {
         name: "FFI Batch Bridge",
@@ -241,6 +317,8 @@ pub const MODULES: &[Module] = &[
         licence: "Own implementation",
         status: Status::Integrated,
         integration: "modules/tork_bridge; C ABI + header include/tork_bridge.h",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
     Module {
         name: "zstd",
@@ -248,6 +326,26 @@ pub const MODULES: &[Module] = &[
         licence: "BSD-3-Clause (zstd C library); crate MIT/Apache-2.0",
         status: Status::Integrated,
         integration: "modules/tork_compress unified zstd+LZ4 API + save-pack container",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
+    },
+    Module {
+        name: "FlatBuffers Serialisation",
+        purpose: "Zero-copy save/replication format (entity state), verified on load",
+        licence: "Apache-2.0 (verified); Cap'n Proto MIT evaluated, kept behind capnp-eval feature",
+        status: Status::Integrated,
+        integration: "modules/tork_serial; bench in README (capnp faster, FlatBuffers shipped for verifier/API stability)",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
+    },
+    Module {
+        name: "Assimp Import",
+        purpose: "Model import: native OBJ/glTF core, Assimp FFI for 40+ formats",
+        licence: "BSD-3-Clause (verified, v6.0.6 pin); native core own implementation",
+        status: Status::Integrated,
+        integration: "modules/tork_import; Assimp behind cargo feature `assimp` (compile-time), native core runtime",
+        tier: ToggleTier::Runtime,
+        default_enabled: true,
     },
 ];
 
