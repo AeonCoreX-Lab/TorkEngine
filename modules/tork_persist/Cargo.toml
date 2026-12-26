@@ -1,0 +1,9 @@
+[package]
+name = "tork_persist"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Persistent world and encounter director for TorkEngine: corpse/item decay, sector storage, reputation, ambient encounters, limb damage"
+
+[profile.release]
+opt-level = 3
