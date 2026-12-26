@@ -1,0 +1,9 @@
+[package]
+name = "tork_social"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Social memory layer for TorkEngine: faction reputation, crime/witness memory decay, bounty and wanted-poster state, profession ranks, NPC relationship graph queries. Pure data/logic layer; no rendering or networking."
+
+[profile.release]
+opt-level = 3
