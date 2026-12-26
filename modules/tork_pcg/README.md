@@ -32,7 +32,9 @@ panics.
   acceleration grid yet.
 - No attribute system beyond height/slope, no instancing/mesh output
   (points only — the editor/ECS layer turns points into instances),
-  no graph serialisation, no incremental/dirty re-evaluation (whole
+  no graph serialisation in the crate (the editor plugin authors an
+  interchange JSON with a node canvas + preview evaluator; a Rust
+  loader for it is still future work), no incremental/dirty re-evaluation (whole
   graph each time), no parallel evaluation.
 - Spline spacing is approximate arc length via dense polyline;
   `include_end` may add a shorter final hop.
