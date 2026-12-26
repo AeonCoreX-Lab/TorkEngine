@@ -1,0 +1,9 @@
+[package]
+name = "tork_flight"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Flight-sim profile for TorkEngine: blade-element aerodynamics, floating origin, atmosphere scattering parameters, optional-dependency build profile"
+
+[profile.release]
+opt-level = 3
