@@ -1,0 +1,9 @@
+[package]
+name = "tork_ragdoll"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Active ragdoll PD joint controller layer for TorkEngine: per-joint PD torque toward animation pose, balance recovery, hit impulse response, animation/physics blending. Sits above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
