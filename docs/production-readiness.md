@@ -35,9 +35,8 @@ RenderingDevice); FleX and XeSS are never default.
 
 - GPU dispatch of the compute passes and FSR SDK dispatch on a real
   GPU (phone or Kaggle batch); this build environment has no GPU.
-- Steam Audio native IPP-off build: first CI dispatch failed at the
-  dependency step because the workflow used `core/` instead of
-  `core/build/`; path fixed, re-dispatch pending result.
+- Steam Audio native IPP-off build + link test: CI success at
+  ebd8ff4 (minimal deps only, AVX off for GCC 13).
 - Branded-binary re-run of addon smokes (Terrain3D/LimboAI/Yarn)
   and visual editor check; phone install/playtest of exports.
 - PhysX SDK build/link (optional only), Basis codec FFI, editor
