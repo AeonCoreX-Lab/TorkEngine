@@ -129,8 +129,10 @@ impl SoloudEngine {
     pub fn mix(&mut self, out: &mut [f32]) {
         #[cfg(feature = "soloud-ffi")]
         {
+            // Soloud_mix counts frames, not interleaved samples.
+            let frames = out.len() / self.channels.max(1) as usize;
             unsafe {
-                native::Soloud_mix(self.ptr, out.as_mut_ptr(), out.len() as u32)
+                native::Soloud_mix(self.ptr, out.as_mut_ptr(), frames as u32)
             }
         }
         #[cfg(not(feature = "soloud-ffi"))]
