@@ -13,6 +13,7 @@
 mod hierarchy;
 mod query;
 mod schedule;
+mod snapshot;
 mod storage;
 mod world;
 
