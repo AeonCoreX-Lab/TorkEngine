@@ -47,6 +47,7 @@ mod native {
         pub fn Soloud_deinit(s: *mut Soloud);
         pub fn Soloud_play(s: *mut Soloud, sound: *mut c_void) -> c_uint;
         pub fn Soloud_mix(s: *mut Soloud, buffer: *mut c_float, samples: c_uint);
+        pub fn Soloud_stopAll(s: *mut Soloud);
         pub fn Wav_create() -> *mut Wav;
         pub fn Wav_destroy(w: *mut Wav);
         pub fn Wav_loadMemEx(
@@ -151,6 +152,7 @@ impl Drop for SoloudEngine {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
             unsafe {
+                native::Soloud_stopAll(self.ptr);
                 native::Soloud_deinit(self.ptr);
                 native::Soloud_destroy(self.ptr);
             }
