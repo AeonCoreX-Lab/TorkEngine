@@ -19,8 +19,10 @@ fn registry_complete_and_honest() {
     // Only meshoptimizer claims Integrated today.
     let integrated: Vec<_> = MODULES.iter()
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
-    assert_eq!(integrated, vec!["meshoptimizer", "Steam Audio", "ozz-animation", "RVO2", "Tracy Profiler", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean", "enkiTS",
+    assert_eq!(integrated, vec!["meshoptimizer", "Steam Audio", "ozz-animation", "NVIDIA Blast", "RVO2", "Tracy Profiler", "GameNetworkingSockets", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean", "enkiTS",
+                     "SPlisHSPlasH", "NVIDIA FleX / PBF",
                      "XPBD Solver", "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
+                     "Pure Data (libpd)", "SoLoud",
                      "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin"]);
 }
 
