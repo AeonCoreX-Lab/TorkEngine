@@ -15,6 +15,6 @@ mod schedule;
 mod storage;
 mod world;
 
-pub use schedule::Schedule;
+pub use schedule::{Access, RunCondition, Schedule};
 pub use storage::{Archetype, Chunk, Column, ComponentId, Entity, TypedColumn, CHUNK_CAPACITY};
 pub use world::{Component, Plugin, World};
