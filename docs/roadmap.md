@@ -245,3 +245,34 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   symbol/IPP-linkage checks, link test). First dispatch pending;
   never default, no prebuilt IPP binary.
 - Registry: 36 modules, 27 integrated.
+
+## Continue run (2026-12-26, production layer)
+- Manifold licence verified Apache-2.0 (elalish/manifold). Own
+  modeling core `modules/tork_modeling` (8 tests): primitives,
+  extrusion, lathe, SDF booleans, marching-tetrahedra extraction.
+  Manifold FFI queued, compile-time tier.
+- PCG graph `modules/tork_pcg` (10 tests): DAG nodes noise/mask/
+  scatter/spline/filter/jitter/merge, deterministic. Editor UI queued.
+- Sequencer `modules/tork_sequencer` (10 tests) + camera rig
+  `modules/tork_camera` (8 tests): multi-track timeline, spring-arm,
+  trauma shake, collision shortening.
+- IK retargeting `modules/tork_retarget` (9 tests): bone mapping,
+  proportion scaling, FABRIK + two-bone IK over tork_anim.
+- PSO cache `modules/tork_pso` (16 tests): stable keys, budgeted
+  pre-warm, disk manifest. RenderingDevice wiring queued.
+- Async texture streaming `modules/tork_texstream` (14 tests):
+  mip residency, VRAM budget LRU, prioritised requests over tork_basis.
+- Material parameters `modules/tork_material` (13 tests): typed
+  globals, dirty generations, std140 packing, weather presets.
+- GI `modules/tork_gi` (10 tests): Brixelizer-style sparse SDF
+  bricks + 2D radiance cascades, own implementation, GPU queued.
+- Flow `modules/tork_flow` (9 tests): grid fluid CPU reference;
+  Flow proprietary — never default, licence review before upstream.
+- Motion matching `modules/tork_motion` (8 tests): database,
+  KD-tree search, PCA projection, inertialisation; no LAFAN1 data.
+- Physics backends: Bullet/ReactPhysics3D/Newton/PhysX-style own
+  implementations behind feature flags in tork_physics (28 new
+  tests, all-features 39); default stays Jolt, upstream linking
+  needs licence verification first.
+- Registry: 44 modules, 39 integrated. Remaining queued/addon:
+  LimboAI, Yarn Spinner, Terrain3D (addons), XeSS, FFT Ocean Compute.
