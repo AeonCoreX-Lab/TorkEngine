@@ -21,7 +21,11 @@ Yarn Spinner, Learned Motion Matching, Tracy Profiler.
 - Changing one needs a rebuild. The editor tick for these
   is a project build setting, not a live switch
   (`set_runtime` returns `NeedsRebuild` for them).
-- All compile-time modules default **off**. NVIDIA FleX
+- Compile-time modules default **off**, with one exception:
+  **daslang Scripting defaults on** (user decision
+  2026-12-26). GDScript, built into the Godot foundation,
+  stays on alongside it; neither replaces the other.
+  NVIDIA FleX
   and Intel XeSS are never defaults (standing rule);
   default physics stays Jolt (`tork_physics`).
 
