@@ -5,7 +5,11 @@ fn defaults_runtime_on_compile_time_off() {
     let set = ModuleSet::defaults();
     for m in MODULES {
         match m.tier {
-            ToggleTier::CompileTime => assert!(!set.is_enabled(m.name), "{}", m.name),
+            // Compile-time backends are off by default, except
+            // user-decided defaults (daslang, 2026-12-26).
+            ToggleTier::CompileTime => {
+                assert_eq!(set.is_enabled(m.name), m.default_enabled, "{}", m.name)
+            }
             ToggleTier::Runtime => {
                 assert_eq!(set.is_enabled(m.name), m.default_enabled, "{}", m.name)
             }
@@ -33,7 +37,10 @@ fn compile_time_tick_needs_rebuild() {
     assert!(err.to_string().contains("rebuild"));
     set.set_compile_time("Steam Audio", true).unwrap();
     assert!(set.is_enabled("Steam Audio"));
-    assert_eq!(set.compile_flags(), vec!["steam-audio".to_string()]);
+    let flags = set.compile_flags();
+    assert!(flags.contains(&"steam-audio".to_string()), "{flags:?}");
+    // daslang is default-enabled (user decision 2026-12-26).
+    assert!(flags.contains(&"daslang-scripting".to_string()), "{flags:?}");
 }
 
 #[test]
