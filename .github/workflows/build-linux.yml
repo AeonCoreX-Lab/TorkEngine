@@ -15,7 +15,29 @@ jobs:
         run: scripts/fetch-upstream.sh
       - name: Apply TorkEngine patches
         run: scripts/apply-patches.sh
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-${{ hashFiles('upstream.json', 'patches/*.patch') }}
       - name: Build editor (headless-capable)
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
         run: scripts/build-linux.sh
-      - name: Headless smoke
-        run: scripts/smoke-headless.sh
+      - name: Verify TorkEngine branding in binary
+        run: |
+          BIN=$(ls upstream/bin/tork* upstream/bin/godot* | head -1)
+          echo "binary: $BIN"
+          "$BIN" --headless --version
+          "$BIN" --headless --help | head -5
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust ECS + headless smoke with built editor
+        run: |
+          scripts/build-ecs.sh
+          scripts/install-ecs.sh examples/smoke
+          scripts/smoke-headless.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torkengine-linux-editor
+          path: upstream/bin/
