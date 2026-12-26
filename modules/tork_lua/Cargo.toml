@@ -1,0 +1,22 @@
+[package]
+name = "tork_lua"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Optional Lua scripting module for TorkEngine: zero-dependency host layer (manifest, host-function whitelist, sandbox limits) plus a real sandboxed Lua 5.4 runtime via mlua behind the non-default `lua` feature"
+
+[features]
+default = []
+# Opt-in only, never default. Enables the real Lua 5.4 interpreter,
+# built from vendored sources by mlua/lua-src and statically linked.
+# With this feature off the crate has zero dependencies and script
+# execution returns Error::FeatureDisabled (no silent stub success).
+lua = ["dep:mlua"]
+
+[dependencies]
+# MIT licensed (verified 2026-12-26, see README "Licence" section).
+# Lua itself is MIT (Lua.org, PUC-Rio).
+mlua = { version = "0.10", optional = true, default-features = false, features = ["lua54", "vendored"] }
+
+[profile.release]
+opt-level = 3
