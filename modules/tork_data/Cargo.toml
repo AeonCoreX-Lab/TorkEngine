@@ -1,0 +1,9 @@
+[package]
+name = "tork_data"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Data-driven content blocks and templates for TorkEngine (Dagor-inspired, own implementation)"
+
+[profile.release]
+opt-level = 3
