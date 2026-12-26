@@ -30,7 +30,7 @@ jobs:
       STEAM_AUDIO_COMMIT: 0da18255cca520771f363ee01f100572b39a308e
       # Pinned old FlatBuffers fails on GCC 13: -Werror=stringop-overflow
       # false positive in reflection.cpp (verified locally 2026-12-26).
-      CXXFLAGS: -Wno-error
+      CXXFLAGS: -Wno-error=stringop-overflow -Wno-error=maybe-uninitialized
     steps:
       - uses: actions/checkout@v4
 
