@@ -71,14 +71,20 @@ jobs:
           }
           find daslang-src/lib daslang-build -name '*.a' 2>/dev/null | sort | head -30
           mkdir -p daslang-artifact
-          for lib in libDaScript.a libDaScript_runtime.a libUriParser.a; do
-            found="$(find daslang-src/lib daslang-build -name "$lib" -type f 2>/dev/null | head -n 1)"
+          # Upstream target names already start with "lib", so
+          # the archive files may be liblibDaScript.a etc.
+          # Normalise to the names build.rs links.
+          for pair in "libDaScript.a:*DaScript.a" \
+                      "libDaScript_runtime.a:*DaScript_runtime.a" \
+                      "libUriParser.a:*UriParser.a"; do
+            want="${pair%%:*}"; pattern="${pair##*:}"
+            found="$(find daslang-src/lib daslang-build -name "$pattern" -type f 2>/dev/null | grep -v Dyn | head -n 1)"
             if [ -z "$found" ]; then
-              echo "::error::$lib not found after daslang build"
-              find daslang-src daslang-build -name '*.a' | head -30
+              echo "::error::$want ($pattern) not found after daslang build"
+              find daslang-src daslang-build -name '*.a' | head -30 | while IFS= read -r line; do echo "::error::$line"; done
               exit 1
             fi
-            cp "$found" daslang-artifact/
+            cp "$found" "daslang-artifact/$want"
           done
           cp daslang-src/LICENSE daslang-artifact/
           ls -la daslang-artifact
