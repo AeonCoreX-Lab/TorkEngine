@@ -1,27 +1,43 @@
 # TorkEngine
 
-AeonCoreX-এর নিজস্ব game engine — Godot 4.8-এর ওপর ভিত্তি করে, নিজস্ব
-branding ও patch layer সহ। লক্ষ্য: native phone/PC game (প্রথম প্রকল্প:
-stylized zoo simulation), যেখানে দরকার সেখানে ECS-ধরনের simulation core।
+AeonCoreX's own game engine, built on Godot 4.8 with its own branding
+and patch layer. Goal: native phone/PC games (first project: a stylized
+zoo simulation), with an ECS simulation core where large simulations
+need it. Engine first, game later.
 
-> Status: **bootstrap + ECS core v1 (2026-12-26)** — upstream pin, branding
-> patch, build scripts, headless smoke, আর Bevy-inspired ECS simulation
-> core (`modules/tork_ecs/`) তৈরি ও smoke-verified। পরিকল্পনা
-> `docs/roadmap.md`-তে।
+> Status: **engine core under construction (2026-12-26)** — upstream pin,
+> branding patch, build scripts, headless smoke, Rust ECS core
+> (`modules/tork_ecs/`). Plan: `docs/roadmap.md`.
 
 ## Architecture (Brave model)
 
-এই repo Godot-এর পুরো source vendor করে না। বরং:
+This repo does not vendor Godot's full source. Verified 2026-12-26:
+Brave does the same — `brave-core` is a patch layer and Chromium is
+fetched at a pinned revision, not stored in Brave's repo. TorkEngine
+follows that model:
 
 - `upstream.json` — pinned upstream (Godot `4.8-stable`, commit `6b1d992`)
-- `patches/` — ছোট, reviewable patch layer (branding, পরে ECS/customisation)
+- `patches/` — small, reviewable patch layer (branding, later customisation)
 - `branding/` — logo, splash, app icon (asset overlay)
-- `scripts/` — fetch upstream → apply patches → build → smoke test
-- `docs/` — architecture, upstream-sync প্রক্রিয়া, roadmap
-- `modules/tork_ecs/` — ECS simulation core (Bevy-inspired, Godot bridge সহ)
-- `examples/smoke/` — headless যাচাইয়ের ছোট project (ECS scenario সহ)
+- `modules/` — TorkEngine's own engine modules, written in Rust
+- `scripts/` — fetch upstream, apply patches, build, smoke test, export
+- `docs/` — architecture, upstream sync, licence audit, roadmap
+- `examples/smoke/` — headless verification project (ECS scenario)
+- `examples/bench/` — ECS performance bench
 
-Upstream update এলে pin বদলে patch আবার বসানো হয় — conflict ছোট থাকে।
+On an upstream update the pin moves and patches re-apply; conflicts
+stay small. See `docs/upstream-sync.md`.
+
+## Rules
+
+- **Everything added to TorkEngine is written in Rust.** New engine
+  core/features are Rust (GDExtension modules, or upstream patches
+  where the interface requires C++), never GDScript. GDScript remains
+  only in throwaway test/bench harness scenes.
+- **Fully modular, like Bevy/Godot.** Every new core/feature is its own
+  module with a narrow interface; no giant single files, no monolith.
+- **English only** in engine code, docs and comments.
+- Upstream copyright/licence notices are never removed.
 
 ## Build (Linux)
 
@@ -30,12 +46,14 @@ scripts/fetch-upstream.sh     # pinned Godot source -> upstream/
 scripts/apply-patches.sh      # patches/ + branding overlay
 scripts/build-linux.sh        # scons editor build (headless-capable)
 scripts/smoke-headless.sh     # --headless --version + smoke project
+scripts/build-ecs.sh          # Rust ECS GDExtension
 ```
 
-## Licence ও attribution
+## Licence and attribution
 
-TorkEngine-এর নিজস্ব অংশ (patch, branding, scripts, docs) MIT licence-এ,
-© 2026 AeonCoreX। ভিত্তি Godot Engine-ও MIT licence-এ —
-© 2014-present Godot Engine contributors, © 2007-2014 Juan Linietsky,
-Ariel Manzur। বিস্তারিত `LICENSE.md` ও `NOTICE.md`-তে। Godot-এর নাম/logo
-এই প্রকল্পের branding নয়; TorkEngine Godot প্রকল্পের সঙ্গে affiliated নয়।
+TorkEngine's own parts (patches, branding, scripts, docs, modules) are
+MIT licensed, © 2026 AeonCoreX. The Godot Engine foundation is also
+MIT licensed — © 2014-present Godot Engine contributors, © 2007-2014
+Juan Linietsky, Ariel Manzur. Details in `LICENSE.md`, `NOTICE.md` and
+`docs/licence-audit.md`. Godot's name/logo are not TorkEngine branding;
+TorkEngine is not affiliated with the Godot project.
