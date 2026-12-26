@@ -112,7 +112,7 @@ jobs:
           grep -q LIBPD_NATIVE_OK /tmp/synth-test.log
           cargo test --features soloud-ffi --test native_synth -- --nocapture --test-threads=1 \
             2>&1 | tee /tmp/soloud-test.log || {
-            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|NATIVE_OK' /tmp/soloud-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|NATIVE_OK|CP' /tmp/soloud-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q SOLOUD_NATIVE_OK /tmp/soloud-test.log
