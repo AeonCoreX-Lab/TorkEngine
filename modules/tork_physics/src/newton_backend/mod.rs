@@ -6,7 +6,7 @@
 //! implementation following Newton Dynamics' solver concepts: a high-iteration sequential
 //! impulse solver run over substeps, with island-aware sleeping
 //! (a body sleeps only when the bodies it touches are also slow).
-//! Upstream Newton Dynamics is zlib-licensed (expected; verify from source before linking any upstream code) — none is linked or copied here.
+//! Upstream Newton Dynamics is zlib-licensed (tag v4.02, verified 2026-12-26); the real engine is the separate `newton-upstream` feature — none is linked or copied here.
 //!
 //! Shared limits (see `impulse_core`): translation only — no
 //! rotation/angular dynamics (boxes axis-aligned, capsules
