@@ -135,7 +135,7 @@ was compiled here and the contract tests in
 | Bullet upstream | **build-verified**: tag 3.25 compiled (core only), 5/5 contract tests pass |
 | ReactPhysics3D upstream | **build-verified**: tag v0.10.2 compiled, 5/5 contract tests pass |
 | Newton upstream | **build-verified**: tag v4.02 compiled (portable solver), 5/5 contract tests pass |
-| PhysX upstream | **not build-verified**: bridge compiled against the pinned tag's headers and the Rust FFI type-checks (`cargo check --features physx-upstream` with a header tree, clean; missing-SDK error path also verified), but the SDK itself was not built/linked/run here — that needs the source SDK build above. Do not claim PhysX works until `TORK_PHYSX_DIR` build + tests pass on a real machine. |
+| PhysX upstream | **build-verified**: SDK built from pinned source (`ovphysx-0.8.1`, linux-gcc-cpu-only static libs) in `.github/workflows/native-physx.yml` (ubuntu-24.04); bridge linked and upstream contract tests pass there. Optional only, NVIDIA binaries never shipped, default stays Jolt. |
 | Default (Jolt + Rapier, no upstream feature) | `cargo test` passes; build script is a no-op, nothing fetched or compiled |
 
 ## Sources
