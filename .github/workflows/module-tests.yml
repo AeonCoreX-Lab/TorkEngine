@@ -36,6 +36,11 @@ jobs:
           - tork_replay
           - tork_destruction
           - tork_kinesthetic
+          - tork_alloc
+          - tork_modding
+          - tork_debugui
+          - tork_daslang
+          - tork_crash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
