@@ -2,14 +2,16 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 24);
+    assert_eq!(MODULES.len(), 30);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
                  "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4",
                  "FFT Ocean", "enkiTS", "Brixelizer", "Radiance Cascades",
                  "FidelityFX FSR 3.1", "Intel XeSS", "SPlisHSPlasH",
-                 "NVIDIA FleX / PBF", "FFT Ocean Compute"] {
+                 "NVIDIA FleX / PBF", "FFT Ocean Compute", "XPBD Solver",
+                 "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
+                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -17,7 +19,8 @@ fn registry_complete_and_honest() {
     // Only meshoptimizer claims Integrated today.
     let integrated: Vec<_> = MODULES.iter()
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
-    assert_eq!(integrated, vec!["meshoptimizer", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean"]);
+    assert_eq!(integrated, vec!["meshoptimizer", "WaveFunctionCollapse", "FastNoiseLite", "LZ4", "FFT Ocean",
+                     "XPBD Solver", "Runtime Virtual Texturing / Deformation"]);
 }
 
 #[test]
