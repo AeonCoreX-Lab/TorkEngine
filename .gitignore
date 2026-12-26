@@ -3,3 +3,6 @@ bin/
 .godot/
 *.import
 __pycache__/
+target/
+modules/tork_ecs/bin/
+examples/*/addons/
