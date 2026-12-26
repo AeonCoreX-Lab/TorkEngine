@@ -1,0 +1,9 @@
+[package]
+name = "tork_foliage"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Foliage interaction for TorkEngine: bending displacement field, cellular-automata fire propagation, vegetation regrowth"
+
+[profile.release]
+opt-level = 3
