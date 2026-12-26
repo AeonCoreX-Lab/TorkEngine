@@ -1,0 +1,9 @@
+[package]
+name = "tork_gpu"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "GPU wiring layer for TorkEngine: render pass graph with automatic barrier insertion, resource lifetimes and aliasing, dispatch sizing, PSO prewarm plan, and the standard Tork frame graph preset mirroring the engine modules (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
