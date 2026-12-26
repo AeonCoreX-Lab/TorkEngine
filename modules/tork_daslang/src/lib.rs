@@ -1,15 +1,17 @@
-//! tork_daslang — optional daslang (daScript) scripting host layer.
+//! tork_daslang — daslang (daScript) scripting host layer.
 //!
-//! This is an **optional, compile-time tier** module: it is not
-//! TorkEngine's default scripting path and nothing here is linked
-//! unless a project opts in. The host layer (manifest, binding
-//! registry, hot-reload watcher, compile queue, sandbox limits,
-//! diagnostic mapping, AOT/JIT mode selection) is TorkEngine's own
-//! Rust implementation with zero dependencies. The native daslang
-//! SDK itself is not vendored or linked yet: the C ABI is declared
-//! in `native/tork_daslang.h`, and SDK entry points fail explicitly
-//! (`Error::FeatureDisabled` without the `daslang-ffi` feature,
-//! typed `Error::NotImplemented` with it) — never a silent fallback.
+//! daslang is **default-enabled** in the module registry (user
+//! decision 2026-12-26) with GDScript staying on alongside. The
+//! host layer (manifest, binding registry, hot-reload watcher,
+//! compile queue, sandbox limits, diagnostic mapping, AOT/JIT
+//! mode selection) is TorkEngine's own Rust implementation with
+//! zero dependencies. The native daslang SDK is not vendored;
+//! with the `daslang-ffi` feature it is built from the pinned
+//! upstream source and linked through
+//! `native/tork_daslang_bridge.cpp` (C ABI in
+//! `native/tork_daslang.h`). Without the feature, SDK entry
+//! points fail explicitly with `Error::FeatureDisabled` — never
+//! a silent fallback.
 //!
 //! Upstream: daslang (formerly daScript) by Gaijin Entertainment,
 //! BSD-3-Clause. See README.md for the licence citation.
@@ -36,3 +38,5 @@ pub use queue::{CompileQueue, Priority};
 pub use sandbox::{Budget, SandboxLimits};
 pub use types::{ScriptType, Signature};
 pub use watcher::HotReloadWatcher;
+#[cfg(feature = "daslang-ffi")]
+pub use ffi::NativeHost;
