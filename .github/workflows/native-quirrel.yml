@@ -84,7 +84,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --features quirrel-ffi -- --nocapture 2>&1 | tee /tmp/quirrel-test.log || {
-            grep -m 30 -E 'error|panicked|FAILED' /tmp/quirrel-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED' /tmp/quirrel-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q QUIRREL_NATIVE_OK /tmp/quirrel-test.log
