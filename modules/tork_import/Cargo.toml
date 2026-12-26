@@ -1,0 +1,17 @@
+[package]
+name = "tork_import"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Asset import pipeline core for TorkEngine: native Rust OBJ/glTF importer plus optional Assimp (BSD-3) FFI backend for the long tail of model formats"
+
+# The default build is pure Rust with zero dependencies: OBJ (+MTL) and
+# glTF 2.0 / GLB are imported natively. The `assimp` feature links the
+# Assimp C library (pinned v6.0.6, BSD-3-Clause; see README) for formats
+# the native core does not cover (FBX, Collada, STL, PLY, ...).
+# Point ASSIMP_LIB_DIR at the directory containing libassimp.
+[features]
+assimp = []
+
+[profile.release]
+opt-level = 3
