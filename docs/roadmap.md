@@ -12,10 +12,10 @@ Engine first, game later (user decision 2026-12-26).
 - [ ] Full editor build verified in CI (manual workflow dispatch)
 
 ## Phase 1 — engine core
-- [x] ECS core in Rust GDExtension (`modules/tork_ecs/`): columns,
-      generational handles, systems/priority, resources, events,
-      change detection, deferred commands, native movement step
-- [x] ECS bench harness (`examples/bench/`) with honest numbers
+- [x] ECS core, real implementation: archetype/chunk storage, typed
+      query + parallel iteration, schedule, resources, events, change
+      detection, deferred commands, plugins (`tork_ecs_core`, 7 tests)
+      + Godot binding crate; bench 100k entities 0.30 ms/step serial
 - [ ] Export pipeline verified: Linux + Windows + Android APK in CI
 - [ ] Editor branding verified in the built binary (name/splash/icon)
 - [ ] Performance foundation: bench in CI, regression numbers tracked
