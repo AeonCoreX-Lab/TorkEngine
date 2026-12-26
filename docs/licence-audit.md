@@ -78,17 +78,39 @@ acceptance needed for TorkEngine.
 
 ## Physics backends (2026-12-26)
 - Default physics: **Jolt** (MIT, Godot built-in). Others chosen per
-  game type when needed.
+  game type when needed; every backend below is opt-in, never a
+  default. Full pins/sources/build status:
+  `modules/tork_physics/docs/upstream-backends.md`. Licences were
+  read in each official repo at the exact pinned tag.
 - Rapier: Apache-2.0 (verified, dimforge/rapier). Implemented in
   `modules/tork_physics` as a dependency, attribution here + README.
-- Avian: MIT OR Apache-2.0 (verified, avianphysics/avian). Queued.
+- Avian: MIT OR Apache-2.0 (verified, avianphysics/avian tag v0.8.0,
+  LICENSE-MIT/LICENSE-APACHE). Integrated as `avian-upstream`
+  (avian3d =0.8.0 exact pin, Bevy 0.20); own-code Avian-style
+  backend remains for games that do not want a second ECS.
+  Build-verified 2026-12-26.
 - Bullet: zlib, Extras and examples/ThirdPartyLibs excluded
-  (verified from bullet3 README/LICENSE). Queued, C++ FFI.
-- ReactPhysics3D, Newton Dynamics: listed as backends; licence must
-  be verified from their source before any code use. Queued.
-- NVIDIA PhysX: BSD-3 historically (verified, NVIDIA-Omniverse/PhysX);
-  SDK 5.11+ public source Apache-2.0 per component licences. Pin a
-  version and record its licence before use. Queued backend.
+  (verified, bulletphysics/bullet3 tag 3.25 LICENSE.txt).
+  Integrated as `bullet-upstream` (C++ FFI bridge, core
+  BulletCollision/BulletDynamics/LinearMath only; excluded trees
+  never compiled). Build-verified 2026-12-26.
+- ReactPhysics3D: zlib (verified, DanielChappuis/reactphysics3d
+  tag v0.10.2 LICENSE). Integrated as `reactphysics3d-upstream`
+  (C++ FFI). Build-verified 2026-12-26.
+- Newton Dynamics: zlib (verified, MADEAPPS/newton-dynamics tag
+  v4.02 LICENSE). Integrated as `newton-upstream` (C++ FFI over
+  ndWorld; applications/thirdParty/profiler/AVX2-CUDA-OpenCL
+  extensions excluded). Build-verified 2026-12-26.
+- NVIDIA PhysX: **conditional**. At tag ovphysx-0.8.1 (SDK 5.13.0)
+  the `physx/` source is Apache-2.0 (physx/LICENSE.md, exceptions
+  in physx/THIRD_PARTY_NOTICES.md; licence changed from BSD-3 at
+  SDK 5.11, so pin and licence are a pair). Prebuilt binaries/SDK
+  distributions are under NVIDIA Omniverse terms, not Apache-2.0:
+  source build only, never ship NVIDIA binaries, optional only,
+  never a default. Integrated as `physx-upstream` (C++ FFI,
+  requires a user-built-from-source SDK via TORK_PHYSX_DIR);
+  bridge compiled against pinned headers + Rust FFI type-checked, SDK not
+  build-verified in this environment.
 
 ## Add-on modules (2026-12-26, see modules/tork_modules)
 - meshoptimizer MIT (verified) — integrated via Rust meshopt crate.
