@@ -13,7 +13,10 @@
 //!
 //! Standing rules enforced here: NVIDIA FleX and Intel XeSS are
 //! never enabled by default; default physics stays Jolt (that
-//! selection lives in `tork_physics`, not here).
+//! selection lives in `tork_physics`, not here). Scripting
+//! default (user decision 2026-12-26): daslang is enabled by
+//! default and GDScript (built into the Godot foundation)
+//! stays on alongside it — neither replaces the other.
 
 use crate::{Module, ToggleTier, MODULES};
 use std::collections::BTreeMap;
@@ -47,8 +50,9 @@ impl std::fmt::Display for ToggleError {
 impl std::error::Error for ToggleError {}
 
 impl ModuleSet {
-    /// Editor defaults: integrated runtime modules on, every
-    /// compile-time backend off until explicitly ticked+built.
+    /// Editor defaults: integrated runtime modules on; compile-time
+    /// backends off until explicitly ticked+built, except daslang
+    /// Scripting, which defaults on (GDScript stays on alongside).
     pub fn defaults() -> Self {
         Self {
             enabled: MODULES.iter().map(|m| (m.name, m.default_enabled)).collect(),
