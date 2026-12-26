@@ -381,3 +381,24 @@ upstream backend is opt-in, none default.
   queued); FSR 3.1 SDK v1.1.4 dispatch descriptors + FFI (MIT);
   XeSS v3.0.2 descriptor-only, Intel Simplified licence, never
   default, no Linux/Android Vulkan library.
+
+## Production wiring run (2026-12-26)
+GPU/editor/net wiring, asset pipeline and a playable slice so a
+production game can start. Registry 80 -> 82 modules, 76 -> 78
+integrated. Default physics stays Jolt, one renderer (Godot
+RenderingDevice), FleX/XeSS never default.
+
+- GPU: `modules/tork_gpu` frame graph (20 tests + doctest) and
+  `gpu/` CompositorEffect harness; Hi-Z/foliage/particle compute
+  shaders SPIR-V compile-verified, dispatch needs a real GPU.
+- Editor: PCG graph dock + sequencer timeline dock; plugin harness
+  47/47 headless.
+- Session: `modules/tork_session` save/replication/interest
+  (16 tests) over `tork_net`.
+- Playable slice `examples/playable_slice` headless self-test
+  `PLAYABLE_SLICE_OK collected=5/5`; asset pipeline
+  `scripts/asset-pipeline.py` + `docs/asset-pipeline.md`.
+- Steam Audio CI first dispatch failed (wrong script directory
+  `core/` vs `core/build/`); workflow fixed, re-dispatch pending.
+- See `docs/production-readiness.md` for the honest usable-now vs
+  needs-device split.
