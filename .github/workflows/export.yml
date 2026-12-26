@@ -10,7 +10,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build Rust ECS library
-        run: scripts/build-ecs.sh
+        run: sh scripts/build-ecs.sh
       - name: Download Godot 4.8 editor + templates
         run: |
           curl -L -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
@@ -20,13 +20,13 @@ jobs:
           unzip -o -q /tmp/templates.tpz -d /tmp/tpz
           cp -r /tmp/tpz/templates/* ~/.local/share/godot/export_templates/4.8.stable/
       - name: Install ECS into smoke project
-        run: scripts/install-ecs.sh examples/smoke
+        run: sh scripts/install-ecs.sh examples/smoke
       - name: Export Linux + Windows
         env:
           GODOT_BIN: /tmp/godot/Godot_v4.8-stable_linux.x86_64
         run: |
-          scripts/export.sh Linux
-          scripts/export.sh "Windows Desktop"
+          sh scripts/export.sh Linux
+          sh scripts/export.sh "Windows Desktop"
       - uses: actions/upload-artifact@v4
         with:
           name: tork-smoke-desktop
@@ -76,8 +76,8 @@ jobs:
         env:
           GODOT_BIN: /tmp/godot/Godot_v4.8-stable_linux.x86_64
         run: |
-          scripts/install-ecs.sh examples/smoke
-          scripts/export.sh Android
+          sh scripts/install-ecs.sh examples/smoke
+          sh scripts/export.sh Android
       - uses: actions/upload-artifact@v4
         with:
           name: tork-smoke-android
