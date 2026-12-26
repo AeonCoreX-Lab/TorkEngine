@@ -232,6 +232,9 @@ tork_quirrel_vm* tork_quirrel_create(uint32_t stack_slots,
     sq_setcompilererrorhandler(self->vm, compiler_error);
     self->file_access = new DefSqModulesFileAccess();
     self->modules = new SqModules(self->vm, self->file_access);
+    // Compile errors must reach compiler_error/last_error, not
+    // throw past the bridge as a generic module failure.
+    self->modules->compilationOptions.raiseError = false;
     // Sandbox surface: math + string native modules only. No io,
     // system, blob or datetime registration — scripts get no
     // ambient file or OS access; host capabilities arrive via
@@ -310,11 +313,12 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     }
     self->on_diagnostic = on_diagnostic;
     self->diagnostic_user_data = user_data;
+    self->last_error.clear();
     Sqrat::Object exports;
     std::string err;
     if (!self->modules->reloadModule(entry_path, true, "__main__",
                                      exports, err)) {
-        self->last_error = err.empty() ? self->last_error : err;
+        if (self->last_error.empty()) self->last_error = err;
         if (self->last_error.empty()) {
             self->last_error = std::string("module load failed: ") + entry_path;
         }
