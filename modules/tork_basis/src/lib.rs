@@ -17,8 +17,9 @@
 //! - [`atlas`] — shelf/skyline texture-group atlas packing.
 //! - [`streaming`] — mip-streaming hint metadata + fetch planning.
 //! - [`basis_ffi`] — the native Basis encoder/transcoder binding:
-//!   feature-gated (`basis-ffi`) and honestly **queued**, not built.
-//!   No Basis codec is copied or reimplemented here.
+//!   feature-gated (`basis-ffi`), built from the pinned upstream
+//!   source and linked through our bridge. No Basis codec is
+//!   copied or reimplemented here.
 //!
 //! The default build is pure Rust with zero dependencies.
 
