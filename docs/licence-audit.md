@@ -1,0 +1,52 @@
+# Licence audit (verified 2026-12-26)
+
+What TorkEngine may take from neighbouring engines, and on what terms.
+Sources checked online 2026-12-26; re-verify before relying on this
+later. This is an engineering summary, not legal advice.
+
+## Godot Engine — MIT
+
+Our foundation. Code may be used, modified and redistributed
+commercially with the copyright/licence notice retained. We keep the
+notices, use our own branding, and state non-affiliation (`NOTICE.md`).
+
+## Bevy — MIT OR Apache-2.0 (dual, at our option)
+
+Bevy's code is dual-licensed MIT/Apache-2.0; some files carry extra
+notices from external origins (mostly BSD-like). We may reuse Bevy code
+with attribution. So far we have taken design only (ECS, data-oriented
+columns, systems/schedules, plugins, resources, events, change
+detection, deferred commands) and implemented it ourselves in Rust
+(`modules/tork_ecs/`). If Bevy code is ever copied, its MIT notice
+goes into that module and this file gets an entry.
+
+## Dagor Engine — BSD-3-Clause
+
+Gaijin open-sourced Dagor in 2023 under BSD-3-Clause. Code may be
+reused/modified/redistributed, including commercially, provided the
+copyright notice and conditions are retained, and neither Gaijin's nor
+contributors' names are used to endorse derived products. Caveats:
+some first-party and third-party components inside Dagor carry their
+own licences that can differ significantly, and console-platform code
+is not in the open release. So: Dagor ideas (world streaming, LOD,
+data-driven content, asset pipeline) are free to learn from; Dagor code
+may be ported file-by-file only after checking that file's own licence
+header, with the BSD notice preserved. No Dagor code has been taken
+yet.
+
+## EdenSpark — proprietary Terms of Use (not a code licence)
+
+EdenSpark is Gaijin's platform/service built on Dagor + Daslang. Its
+Terms of Use govern access to the service; they do not grant rights to
+reuse EdenSpark's own code, tools or AI technology in our engine.
+EdenSpark source had not been released under a FOSS licence at audit
+time. We take nothing from EdenSpark — no code, no assets, no terms
+acceptance needed for TorkEngine.
+
+## Rules that follow
+
+- Ideas/architecture from anywhere: fine, implement in our own style.
+- MIT/Apache/BSD code: only with notice preserved and an entry here.
+- Proprietary/EULA material (EdenSpark, console SDKs): never copied.
+- Trademarks (Godot, Dagor, EdenSpark, Bevy names/logos): factual
+  attribution only, never TorkEngine branding or endorsement claims.
