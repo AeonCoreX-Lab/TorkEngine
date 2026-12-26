@@ -59,9 +59,22 @@ jobs:
             python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log
           done
 
+      - name: Verify fetched dependencies layout
+        run: |
+          for d in flatbuffers pffft zlib mysofa; do
+            echo "=== deps/$d"; find "steam-audio-src/core/deps/$d" -maxdepth 3 | head -20
+          done
+          test -f steam-audio-src/core/deps/mysofa/include/mysofa.h
+
       - name: Build libphonon from source (IPP off, minimal profile)
         working-directory: steam-audio-src/core/build
-        run: python3 build.py --minimal
+        run: |
+          set -o pipefail
+          python3 build.py --minimal 2>&1 | tee build.log || {
+            echo "::error::libphonon build failed; tail:"
+            tail -40 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
       - name: Locate libphonon and verify no IPP linkage
         id: phonon
