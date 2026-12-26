@@ -18,3 +18,14 @@ Rapier bench (`examples/bench.rs`, 2026-12-26): 1,001 bodies,
 120 steps, 2.07 ms/step. Honest status: only Rapier is implemented
 in this crate today; Jolt works through Godot; the rest are queued
 backends behind the same trait — not claimed as working.
+
+## Feature flags
+
+Every backend sits behind a Cargo feature; only the selected
+backend is compiled. Runtime default backend is **Jolt** (Godot
+built-in, external). Features: `jolt` (default marker), `rapier`
+(implemented, in default set so existing tests/benches run),
+`bullet`, `avian`, `reactphysics3d`, `newton`, `physx` (queued —
+enabling one today returns a typed `NotImplemented` error, never a
+silent fallback). `create_world(backend, gravity)` selects at
+runtime; a disabled feature returns `FeatureDisabled`.
