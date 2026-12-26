@@ -1,70 +1,61 @@
-# tork_ecs — ECS simulation core (Rust)
+# tork_ecs — ECS simulation core (Rust, archetype storage)
 
-Bevy-inspired entity-component-system for TorkEngine, written in Rust
-as a GDExtension (godot-rust), for large simulations where Godot's
-scene tree alone is too heavy. Renderer/editor stay Godot's; this
-module is simulation only. Per engine rules, all new TorkEngine core
-code is Rust and modular — this is one module with a narrow interface.
+Bevy-inspired entity-component-system for TorkEngine, real
+implementation in Rust — no stub/demo. Modular crates:
 
-## Design (taken from Bevy as ideas, implemented in our own Rust)
+- `crates/tork_ecs_core` — engine-independent core: archetype/chunk
+  storage (1024-row chunks, dense typed columns), typed queries,
+  parallel iteration (rayon over chunks), system schedule (stages +
+  priority), resources, double-buffered events, change detection
+  (per-column changed/added ticks), deferred commands, plugins.
+  Unit tests in `tests/ecs.rs`, bench in `examples/bench.rs`.
+- `crates/tork_ecs_godot` — GDExtension binding: `TorkWorld` /
+  `TorkEcsNode` for GDScript, dynamic Variant components on the same
+  archetype storage, GDScript systems, native movement step.
 
-- **ECS + data-oriented storage** — each component type is a sparse
-  column (`entity id -> Variant`); systems iterate only touched data.
-- **Systems + schedule stages + priority** — callables
-  `func(world, delta)`, ordered by (priority, registration).
-- **Resources** — named singletons (clock, weather, economy).
-- **Events** — send during a tick, readable until end of next run.
-- **Change detection** — `changed_since(name, tick)`.
-- **Deferred commands** — `queue_spawn`/`queue_despawn`, applied after
-  the stage, safe from inside systems.
-- **Native fast paths** — e.g. `step_movement(delta)` runs entirely
-  in Rust over the position/velocity columns.
-- **Bridge** — `TorkEcsNode` owns the world, runs the update schedule
-  each frame; simulation never touches the scene tree directly.
-
-Not taken: Bevy's wgpu renderer/Rust engine codebase. Bevy is
-MIT/Apache dual-licensed; no Bevy code is copied here (see
-`docs/licence-audit.md`).
+Renderer/editor stay Godot's; this module is simulation only.
+Bevy is MIT/Apache dual-licensed; design ideas only, no code copied
+(see `docs/licence-audit.md`). Dagor (BSD-3) ideas such as data-driven
+content informed the layout; no Dagor code taken.
 
 ## Safety properties
 
 - 64-bit generational handles; stale handle after despawn + id reuse
-  never resolves.
-- Query results sorted by entity id: deterministic iteration.
-- State behind a RefCell, no borrow held across system calls, so
-  systems may call back into the world.
+  never resolves. Archetype moves preserve values and fix swapped-row
+  locations (tested across chunk boundaries, 2500 entities).
+- Deterministic query order (sorted by entity id).
+- Binding state behind a RefCell; no borrow held across system calls.
+- Variant columns are main-thread only; parallel iteration is a
+  typed-core feature and never touches Variant data.
 
-## Build and use
+## Build, test, bench
 
 ```sh
-scripts/build-ecs.sh                       # cargo release -> bin/
-scripts/install-ecs.sh /path/to/project     # -> addons/tork_ecs/
+cargo test -p tork_ecs_core --release     # 7 tests
+cargo run --release -p tork_ecs_core --example bench
+scripts/build-ecs.sh                      # GDExtension -> bin/
+scripts/install-ecs.sh /path/to/project   # -> addons/tork_ecs/
 ```
 
-```gdscript
-var world := TorkWorld.new()
-var animal := world.spawn({&"position": Vector2.ZERO, &"hunger": 0.0})
-world.add_system(&"hunger", func(w, delta):
-    for handle in w.query([&"hunger"]):
-        w.set_component(handle, &"hunger",
-            float(w.get_component(handle, &"hunger")) + delta),
-    &"update", 0)
-world.run_schedule(&"update", delta)
-```
+## Measured performance (this machine, 2026-12-26)
 
-## Measured performance (this machine, 2026-12-26, examples/bench)
+Typed core (`examples/bench.rs`, position+velocity step):
 
-- 10,000 entities: spawn 37 ms, native movement step 1.25 ms
-- 50,000 entities: spawn 203 ms, native movement step 6.23 ms
+- 10,000 entities: serial 0.030 ms/step, parallel 0.046 ms/step
+- 50,000 entities: serial 0.157 ms/step, parallel 0.081 ms/step
+- 100,000 entities: serial 0.301 ms/step, parallel 0.142 ms/step
 
-For contrast the earlier GDScript prototype needed ~111 ms/step at
-10k entities for the same work in script systems — the reason the
-core is Rust. Numbers are regression tracking, not marketing claims.
+Godot binding (`examples/bench`, Variant components, native step):
+10k entities 1.23 ms/step, 50k 6.21 ms/step. The earlier GDScript
+prototype needed ~111 ms/step at 10k — why the core is Rust.
+Numbers are regression tracking, not marketing claims.
 
 ## Honest limits
 
-- Component values are Variants; no archetype packing or typed columns
-  yet. Add only when bench numbers demand it.
+- Typed query API covers 1–2 component patterns today
+  (`for_each`, `for_each_mut`, `par_for_each_mut`, changed filter);
+  wider tuple queries come when a real system needs them.
+- No archetype graph edges yet; insert/remove resolves the target
+  archetype by signature lookup.
 - Linux x86_64 library built and smoke-verified locally; Windows and
-  Android libraries build in CI (export workflow) — not yet verified
-  on a real phone.
+  Android libraries build in CI — not yet verified on a real phone.
