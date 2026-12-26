@@ -1,0 +1,12 @@
+[package]
+name = "tork_compnet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Competitive FPS server layer for TorkEngine: 128-tick simulation clock with sub-tick input timestamps, lag-compensation rewind hit validation, server-side anti-wallhack visibility culling (PVS grid + line-of-sight), deterministic spray pattern and counter-strafe accuracy model"
+
+# Zero external dependencies: std only.
+[dependencies]
+
+[profile.release]
+opt-level = 3
