@@ -94,6 +94,11 @@ jobs:
           mkdir -p examples/smoke/android/build
           unzip -o -q ~/.local/share/godot/export_templates/4.8.stable/android_source.zip -d examples/smoke/android/build
           ls examples/smoke/android/build | head
+      - name: Free runner disk (Gradle jetifier ran out of space)
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h / | tail -1
       - name: Install ECS + export APK
         env:
           GODOT_BIN: /tmp/godot/Godot_v4.8-stable_linux.x86_64
