@@ -1,0 +1,9 @@
+[package]
+name = "tork_music"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Interactive music engine for TorkEngine: layered stems, intensity mixing, beat-synced transitions, DSP graph reference processing, stingers"
+
+[profile.release]
+opt-level = 3
