@@ -62,7 +62,11 @@ jobs:
               echo "retry $dep (attempt $attempt failed)"
               sleep 10
             done
-            test "$ok" = 1
+            if [ "$ok" != 1 ]; then
+              echo "::error::dependency $dep failed; tail:"
+              tail -30 deps.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
           done
 
       - name: Verify fetched dependencies layout
