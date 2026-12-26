@@ -1,0 +1,9 @@
+[package]
+name = "tork_crowdvat"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "VAT/impostor crowd rendering support for TorkEngine: LOD switcher with budget allocation, VAT frame sampling, octahedral impostor directions"
+
+[profile.release]
+opt-level = 3
