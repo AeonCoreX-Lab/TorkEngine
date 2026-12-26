@@ -1,0 +1,9 @@
+[package]
+name = "tork_wanted"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Witness/wanted AI for TorkEngine: witness perception and report delay, description memory, wanted escalation/decay, perimeter search rings, HPA*-style abstract path cost"
+
+[profile.release]
+opt-level = 3
