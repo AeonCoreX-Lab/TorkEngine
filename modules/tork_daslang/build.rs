@@ -46,7 +46,9 @@ fn main() {
     let archive = out.join("libtork_bridge.a");
     let cxx = env::var("CXX").unwrap_or_else(|_| "c++".to_string());
     let mut cmd = Command::new(&cxx);
-    cmd.args(["-std=c++17", "-O2", "-fPIC", "-Wall", "-Wextra", "-c"]);
+    // -fno-rtti: upstream libDaScript is built without RTTI, so
+    // the bridge must not reference typeinfo for das:: types.
+    cmd.args(["-std=c++17", "-O2", "-fPIC", "-fno-rtti", "-Wall", "-Wextra", "-c"]);
 
     cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("include").display()));
     cmd.arg(format!("-I{include_dir}"));
