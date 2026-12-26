@@ -1,0 +1,29 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly.
+;
+; TorkEngine FSR compositor example. Forward+ (Vulkan
+; RenderingDevice) is required: CompositorEffect compute passes do
+; not exist on the Compatibility renderer. The viewport scaling
+; stage is Godot's built-in FSR2 (mode 2) at Quality render scale
+; (0.6667) until the FSR 3.1 SDK dispatch lands; see README.md.
+; XeSS is never a default and is not configured here.
+
+config_version=5
+
+[application]
+
+config/name="TorkEngine FSR Compositor"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+scaling_3d/mode=2
+scaling_3d/scale=0.6667
+scaling_3d/fsr_sharpness=0.2
