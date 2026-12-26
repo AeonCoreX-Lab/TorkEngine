@@ -8,6 +8,9 @@
 //! registry. This crate is the always-available runtime-tier synth
 //! for UI sounds, procedural ambience and prototyping.
 
+pub mod pd_ffi;
+pub mod soloud_ffi;
+
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
