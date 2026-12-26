@@ -407,6 +407,12 @@ int32_t tork_quirrel_resume_generator_int(tork_quirrel_vm* self,
         it->second.finished = true;
         return 1;
     }
+    if (sq_gettype(vm, -1) == OT_NULL) {
+        // Generator ran to completion (implicit null return).
+        sq_settop(vm, top);
+        it->second.finished = true;
+        return 1;
+    }
     SQInteger value = 0;
     *out = SQ_SUCCEEDED(sq_getinteger(vm, -1, &value))
                ? static_cast<int64_t>(value)
