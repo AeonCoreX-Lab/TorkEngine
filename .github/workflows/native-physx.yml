@@ -100,7 +100,7 @@ jobs:
           set -o pipefail
           cargo test --no-default-features --features physx-upstream \
             --test upstream -- --nocapture 2>&1 | tee /tmp/physx-test.log || {
-            grep -m 30 -E 'error|panicked|FAILED|undefined' /tmp/physx-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|y=' /tmp/physx-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q "test result: ok" /tmp/physx-test.log
