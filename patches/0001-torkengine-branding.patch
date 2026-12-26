@@ -31,7 +31,7 @@ index da7927e..537a144 100644
 diff --git a/platform/linuxbsd/SCsub b/platform/linuxbsd/SCsub
 --- a/platform/linuxbsd/SCsub
 +++ b/platform/linuxbsd/SCsub
-@@ -43,6 +43,6 @@
+@@ -43,8 +43,8 @@
  if env["library_type"] == "static_library":
 -    prog = env.add_library("#bin/godot", common_linuxbsd)
 +    prog = env.add_library("#bin/tork", common_linuxbsd)
@@ -41,6 +41,8 @@ diff --git a/platform/linuxbsd/SCsub b/platform/linuxbsd/SCsub
  else:
 -    prog = env.add_program("#bin/godot", common_linuxbsd)
 +    prog = env.add_program("#bin/tork", common_linuxbsd)
+ 
+ if env["debug_symbols"] and env["separate_debug_symbols"]:
 diff --git a/platform/windows/SCsub b/platform/windows/SCsub
 --- a/platform/windows/SCsub
 +++ b/platform/windows/SCsub
@@ -65,7 +67,7 @@ diff --git a/platform/windows/SCsub b/platform/windows/SCsub
 diff --git a/platform/macos/SCsub b/platform/macos/SCsub
 --- a/platform/macos/SCsub
 +++ b/platform/macos/SCsub
-@@ -50,6 +50,6 @@
+@@ -50,8 +50,8 @@
  if env["library_type"] == "static_library":
 -    prog = env.add_library("#bin/godot", files)
 +    prog = env.add_library("#bin/tork", files)
@@ -75,3 +77,5 @@ diff --git a/platform/macos/SCsub b/platform/macos/SCsub
  else:
 -    prog = env.add_program("#bin/godot", files)
 +    prog = env.add_program("#bin/tork", files)
+ 
+ if env["debug_symbols"] and env["separate_debug_symbols"]:
