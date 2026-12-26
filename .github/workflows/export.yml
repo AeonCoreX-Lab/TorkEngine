@@ -55,7 +55,7 @@ jobs:
           ndk-version: r27c
       - name: Cross-build Rust ECS for Android arm64
         run: |
-          cargo install cargo-ndk --locked
+          rustup target add aarch64-linux-android && cargo install cargo-ndk --locked
           cd modules/tork_ecs
           cargo ndk -t arm64-v8a -o bin-android build --release
           mkdir -p bin
