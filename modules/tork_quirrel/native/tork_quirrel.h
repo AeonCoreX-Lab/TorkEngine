@@ -81,6 +81,27 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm *vm,
  * are enforced against the limits given at load time. */
 int32_t tork_quirrel_call(tork_quirrel_vm *vm, const char *function_name);
 
+/* Call a loaded script function and read its integer result
+ * (float results truncate). Returns 0 on success. */
+int32_t tork_quirrel_call_int(tork_quirrel_vm *vm,
+                              const char *function_name, int64_t *out);
+
+/* Start a script generator function by name; *out_id is the
+ * handle for tork_quirrel_resume_generator*. Returns 0 on
+ * success, -5 when the live-generator sandbox limit is hit. */
+int32_t tork_quirrel_start_generator(tork_quirrel_vm *vm,
+                                     const char *function_name,
+                                     uint64_t *out_id);
+
+/* Resume and read the yielded integer. Returns 0 while it
+ * yields, 1 when it finishes, <0 on error. */
+int32_t tork_quirrel_resume_generator_int(tork_quirrel_vm *vm,
+                                          uint64_t generator_id,
+                                          int64_t *out);
+
+/* Last bridge/VM error text (owned by the VM, do not free). */
+const char *tork_quirrel_last_error(tork_quirrel_vm *vm);
+
 /* Resume a suspended script generator/coroutine by handle id.
  * Returns 0 while it yields, 1 when it finishes, <0 on error. */
 int32_t tork_quirrel_resume_generator(tork_quirrel_vm *vm, uint64_t generator_id);
