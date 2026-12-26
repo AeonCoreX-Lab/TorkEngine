@@ -48,6 +48,8 @@ fn main() {
     let mut cmd = Command::new(&cxx);
     cmd.args(["-std=c++17", "-O2", "-fPIC", "-Wall", "-Wextra", "-c"]);
     cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("include").display()));
+    cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("sqmodules").display()));
+    cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("sqrat/include").display()));
     cmd.arg(format!("-I{include_dir}"));
     cmd.arg(format!("-I{}", manifest.join("native").display()));
     cmd.arg(&bridge).arg("-o").arg(&obj);
@@ -65,6 +67,7 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-search=native={lib_dir}");
     println!("cargo:rustc-link-lib=static=tork_bridge");
+    println!("cargo:rustc-link-lib=static=sqmodules");
     println!("cargo:rustc-link-lib=static=sqstdlib");
     println!("cargo:rustc-link-lib=static=quirrel-compiler");
     println!("cargo:rustc-link-lib=static=squirrel");
