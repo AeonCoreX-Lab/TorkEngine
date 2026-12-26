@@ -96,7 +96,11 @@ jobs:
           sh scripts/install-ecs.sh examples/smoke
           ls examples/smoke/android/build
           echo "sdk.dir=$ANDROID_HOME" > examples/smoke/android/build/local.properties
-          sh -x scripts/export.sh Android
+          if ! sh scripts/export.sh Android > /tmp/export.log 2>&1; then
+            tail -30 /tmp/export.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          tail -5 /tmp/export.log
       - uses: actions/upload-artifact@v4
         with:
           name: tork-smoke-android
