@@ -1,0 +1,8 @@
+[package]
+name = "tork_synth"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine procedural synth: oscillators, ADSR, biquad filter, delay (own Rust implementation, SoLoud/libpd-inspired)"
+
+[dependencies]
