@@ -139,3 +139,8 @@ acceptance needed for TorkEngine.
 - SoLoud: zlib/libpng (verified 2026-12-26,
   jarikomppa/soloud LICENSE; bundled third-party libs vary,
   all liberal, no binary attribution required). Queued C FFI.
+- Horde3D: EPL-1.0 (verified 2026-12-26, horde3d/Horde3D);
+  scene editor GPLv3 — excluded. Study list only.
+- OpenAL Soft: LGPL-2.0-or-later (verified 2026-12-26,
+  kcat/openal-soft; HRTF dataset Apache-2.0). Optional
+  backend, dynamic link only.
