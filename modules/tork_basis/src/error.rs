@@ -30,10 +30,11 @@ pub enum BasisError {
     InvalidInput(&'static str),
     /// A texture does not fit the requested atlas page.
     AtlasOverflow { width: u32, height: u32 },
-    /// The native Basis encoder/transcoder FFI is queued, not built.
-    /// Returned by the `basis-ffi` API surface until the binding lands;
-    /// this crate never pretends to encode or transcode Basis data.
+    /// The `basis-ffi` feature is off, so no native codec is
+    /// linked; this crate never pretends to encode or transcode.
     CodecQueued,
+    /// The linked native codec reported a failure.
+    CodecFailed(&'static str),
 }
 
 impl fmt::Display for BasisError {
@@ -64,8 +65,9 @@ impl fmt::Display for BasisError {
             }
             BasisError::CodecQueued => write!(
                 f,
-                "native Basis encoder/transcoder FFI is queued, not implemented yet"
+                "native Basis codec not linked: enable the basis-ffi feature"
             ),
+            BasisError::CodecFailed(m) => write!(f, "native Basis codec failed: {m}"),
         }
     }
 }
