@@ -2,13 +2,14 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 21);
+    assert_eq!(MODULES.len(), 24);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
                  "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4",
                  "FFT Ocean", "enkiTS", "Brixelizer", "Radiance Cascades",
-                 "FidelityFX FSR 3.1", "Intel XeSS"] {
+                 "FidelityFX FSR 3.1", "Intel XeSS", "SPlisHSPlasH",
+                 "NVIDIA FleX / PBF", "FFT Ocean Compute"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
