@@ -4,9 +4,10 @@ AeonCoreX-এর নিজস্ব game engine — Godot 4.8-এর ওপর �
 branding ও patch layer সহ। লক্ষ্য: native phone/PC game (প্রথম প্রকল্প:
 stylized zoo simulation), যেখানে দরকার সেখানে ECS-ধরনের simulation core।
 
-> Status: **bootstrap (2026-12-26)** — upstream pin, branding patch,
-> build scripts ও headless smoke তৈরি। নিজস্ব engine feature এখনো শুরু হয়নি;
-> পরিকল্পনা `docs/roadmap.md`-তে।
+> Status: **bootstrap + ECS core v1 (2026-12-26)** — upstream pin, branding
+> patch, build scripts, headless smoke, আর Bevy-inspired ECS simulation
+> core (`modules/tork_ecs/`) তৈরি ও smoke-verified। পরিকল্পনা
+> `docs/roadmap.md`-তে।
 
 ## Architecture (Brave model)
 
@@ -17,7 +18,8 @@ stylized zoo simulation), যেখানে দরকার সেখানে 
 - `branding/` — logo, splash, app icon (asset overlay)
 - `scripts/` — fetch upstream → apply patches → build → smoke test
 - `docs/` — architecture, upstream-sync প্রক্রিয়া, roadmap
-- `examples/smoke/` — headless যাচাইয়ের ছোট project
+- `modules/tork_ecs/` — ECS simulation core (Bevy-inspired, Godot bridge সহ)
+- `examples/smoke/` — headless যাচাইয়ের ছোট project (ECS scenario সহ)
 
 Upstream update এলে pin বদলে patch আবার বসানো হয় — conflict ছোট থাকে।
 

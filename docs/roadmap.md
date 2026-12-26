@@ -14,7 +14,8 @@
 - [ ] Android APK + Windows/Linux export, user playtest feedback loop
 
 ## Phase 2 — simulation depth
-- [ ] ECS simulation core (Bevy-inspired) for animals/visitors
+- [x] ECS simulation core v1 (Bevy-inspired, `modules/tork_ecs/`, smoke-verified)
+- [ ] ECS hot columns -> C++ GDExtension if phone profiling demands it
 - [ ] Jolt physics integration check for props/vehicles
 - [ ] Save/load, day cycle, weather
 

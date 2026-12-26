@@ -16,9 +16,11 @@
 ## Planned layers (not yet built)
 
 1. **Branding** — done in bootstrap (name, logo, splash, icon).
-2. **ECS simulation core** — Bevy-inspired entity/component storage for
-   large simulations (animals, visitors), exposed to GDScript; heavy parts
-   in C++ (GDExtension or module), game logic in GDScript.
+2. **ECS simulation core** — done v1 (2026-12-26): `modules/tork_ecs/`,
+   Bevy-inspired sparse-column storage, systems/schedule stages, plugins,
+   parallel iteration, `TorkEcsNode` scene-tree bridge. GDScript now;
+   hot columns may move to C++ GDExtension behind the same API when phone
+   profiling demands it. See `modules/tork_ecs/README.md`.
 3. **Zoo building tools** — terrain/path/fence/habitat tools inside the game
    (the game's building system is its editor).
 4. **Export presets** — Android + Windows/Linux native first; web only for
