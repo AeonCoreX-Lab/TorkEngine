@@ -1,0 +1,41 @@
+// TorkEngine entity-state schema (FlatBuffers) — the shipped format.
+//
+// NOTE: neither `flatc` nor `capnp` is installed in the build
+// environment, so src/flat.rs contains hand-written accessors that
+// follow exactly the layout flatc would generate for this schema
+// (field voffsets 4, 6, 8, ... in declaration order). If flatc becomes
+// available, regenerate and diff against src/flat.rs; the wire format
+// must not change. Append new fields at the end of a table only —
+// never reorder or reuse a slot.
+
+namespace Tork;
+
+struct Vec3 {
+  x: float;
+  y: float;
+  z: float;
+}
+
+struct Quat {
+  x: float;
+  y: float;
+  z: float;
+  w: float;
+}
+
+table Entity {
+  id: ulong;
+  position: Vec3;
+  rotation: Quat;
+  health: float = 100.0;
+  name: string;
+}
+
+table SaveGame {
+  version: uint = 1;
+  tick: ulong;
+  entities: [Entity];
+}
+
+root_type SaveGame;
+file_identifier "TKSV";
