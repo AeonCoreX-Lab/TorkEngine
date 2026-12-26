@@ -7,8 +7,10 @@ implementation in Rust — no stub/demo. Modular crates:
   storage (1024-row chunks, dense typed columns), typed queries,
   parallel iteration (rayon over chunks), system schedule (stages +
   priority), resources, double-buffered events, change detection
-  (per-column changed/added ticks), deferred commands, plugins.
-  Unit tests in `tests/ecs.rs`, bench in `examples/bench.rs`.
+  (per-column changed/added ticks), sparse-set storage for
+  frequently toggled components (add/remove never moves the entity),
+  query archetype caching, deferred commands, plugins.
+  Unit tests in `tests/ecs.rs` (9 tests), bench in `examples/bench.rs`.
 - `crates/tork_ecs_godot` — GDExtension binding: `TorkWorld` /
   `TorkEcsNode` for GDScript, dynamic Variant components on the same
   archetype storage, GDScript systems, native movement step.
