@@ -276,3 +276,35 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   needs licence verification first.
 - Registry: 44 modules, 39 integrated. Remaining queued/addon:
   LimboAI, Yarn Spinner, Terrain3D (addons), XeSS, FFT Ocean Compute.
+
+## Continue run (2026-12-26, next-gen layer)
+18 new own-implementation Rust modules (205 tests + 6 doctests),
+registry 44 -> 62 modules, 39 -> 57 integrated. Default physics
+stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS never
+default. GPU/editor wiring is queued wherever a module is a CPU
+reference — no GPU run is claimed.
+
+- Rendering/platform: `tork_hiz` Hi-Z occlusion + visibility buffer
+  + indirect compaction (22), `tork_postfx` contact shadows/CAS/
+  SSGI contract (18), `tork_input` buffering/remap/haptics (18),
+  `tork_scalability` hardware auto-tier (15), `tork_access`
+  localization/accessibility (18; shaping stays HarfBuzz-class),
+  `tork_scenetool` scene diff/asset locks (12).
+- Gameplay simulation: `tork_vehicle` simcade Pacejka/brush tire +
+  drivetrain + assists over Jolt (11; Open-Car-Dynamics/Chrono are
+  references only, no code taken), `tork_rollback` snapshot/
+  prediction/replay (7), `tork_structure` structural integrity (8),
+  `tork_perception` perception + EQS (9), `tork_ragdoll` active
+  ragdoll PD layer (9), `tork_quadruped` 4-leg IK/gait/momentum (10).
+- World/content: `tork_ecosystem` utility/GOAP/24h routines/abstract
+  background sim (7), `tork_foliage` bending buffer + fire CA +
+  regrowth (7), `tork_persist` persistent world/encounter director/
+  limb damage (8), `tork_vfs` ChaCha20+HMAC pack + delta patch (8;
+  unaudited crypto, key management queued), `tork_music` interactive
+  music/DSP reference (8), `tork_particle` particles/ribbons/2D
+  skeletal (10; compute port queued).
+- Core vs genre rule recorded: core foundation modules default on;
+  genre Gems toggle per project (two-tier toggle); duplicates of
+  Godot built-ins (HarfBuzz/ICU text, audio bus) are not rewritten,
+  and only one GI path is standardised long-term. Optional physics
+  backends stay per user decision, default Jolt.
