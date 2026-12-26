@@ -147,7 +147,6 @@ impl Drop for SoloudEngine {
         if !self.ptr.is_null() {
             unsafe {
                 native::Soloud_stopAll(self.ptr);
-                native::Soloud_deinit(self.ptr);
                 native::Soloud_destroy(self.ptr);
             }
         }
