@@ -152,6 +152,20 @@ pub const MODULES: &[Module] = &[
         integration: "Compute shader cascades over SDF (pairs with Brixelizer)",
     },
     Module {
+        name: "FidelityFX FSR 3.1",
+        purpose: "Temporal upscaling + frame generation (AMD)",
+        licence: "MIT (verified, FidelityFX SDK; Vulkan backend in 1.1.x)",
+        status: Status::Queued,
+        integration: "Godot Vulkan RenderingDevice custom compositor pass (CompositorEffect)",
+    },
+    Module {
+        name: "Intel XeSS",
+        purpose: "AI upscaling (Intel)",
+        licence: "Intel Simplified Software License (verified); binary redistributable unmodified, not open source",
+        status: Status::Queued,
+        integration: "Godot Vulkan RenderingDevice custom compositor pass; ship Intel notices",
+    },
+    Module {
         name: "Terrain3D",
         purpose: "Clipmap terrain editor + runtime for Godot",
         licence: "MIT (verified)",
