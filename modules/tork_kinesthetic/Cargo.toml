@@ -1,0 +1,9 @@
+[package]
+name = "tork_kinesthetic"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine kinesthetic soldier interactions: drag-revive state machine with IK hand attachment targets, weapon mounting solver over a cover-raycast abstraction, crouch-sprint/combat-roll locomotion states, and vehicle hitch-ride local-space sync with network snapshot deltas. Deterministic, zero dependencies; logic layer above animation/physics."
+
+[profile.release]
+opt-level = 3
