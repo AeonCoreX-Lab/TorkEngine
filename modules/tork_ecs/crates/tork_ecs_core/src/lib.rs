@@ -10,11 +10,13 @@
 //! no stubs. Licence: MIT (see docs/licence-audit.md; no Bevy code
 //! copied, design ideas only).
 
+mod hierarchy;
 mod query;
 mod schedule;
 mod storage;
 mod world;
 
+pub use hierarchy::Hierarchy;
 pub use schedule::{Access, RunCondition, Schedule};
 pub use storage::{Archetype, Chunk, Column, ComponentId, Entity, TypedColumn, CHUNK_CAPACITY};
 pub use world::{Component, Plugin, World};
