@@ -26,10 +26,23 @@ jobs:
         run: sh scripts/build-linux.sh
       - name: Verify TorkEngine branding in binary
         run: |
-          BIN=$(ls upstream/bin/tork* upstream/bin/godot* | head -1)
+          BIN=$(ls upstream/bin/tork* | head -1)
           echo "binary: $BIN"
+          case "$(basename "$BIN")" in tork*) ;; *) echo "FAIL: binary not tork-named"; exit 1;; esac
           "$BIN" --headless --version
-          "$BIN" --headless --help | head -5
+          "$BIN" --headless --help > /tmp/help.txt 2>&1 || true
+          head -5 /tmp/help.txt
+          grep -q 'TorkEngine' /tmp/help.txt
+          grep -q 'AeonCoreX (TorkEngine)' /tmp/help.txt
+          if grep -q 'Godot Engine v' /tmp/help.txt; then echo "FAIL: Godot header in --help"; exit 1; fi
+          grep -qx 'name = "TorkEngine"' upstream/version.py
+          grep -qx 'short_name = "tork"' upstream/version.py
+          cmp branding/splash.png upstream/main/splash.png
+          cmp branding/app_icon.png upstream/main/app_icon.png
+          grep -q 'TorkEngine' upstream/editor/icons/Logo.svg
+          grep -q 'TorkEngine' upstream/editor/icons/TitleBarLogo.svg
+          grep -a -q 'TorkEngine' "$BIN"
+          echo "BRANDING OK: name=TorkEngine short=tork splash/app_icon/logo/titlebar overlaid"
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build Rust ECS + headless smoke with built editor
