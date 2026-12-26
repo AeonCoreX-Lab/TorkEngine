@@ -2,12 +2,17 @@
 extends EditorPlugin
 ## TorkEngine editor customisation plugin.
 ##
-## Adds two docks and the Tork theme:
+## Adds four docks and the Tork theme:
 ## - "Tork Modules" (left): two-tier module panel backed by
 ##   res://tork_modules.cfg. Runtime modules are live checkboxes;
 ##   compile-time backends are shown locked / needs rebuild.
 ## - "Tork ECS" (right): read-only ECS inspector over a snapshot
 ##   JSON file (no live bridge yet; honest empty state).
+## - "Tork PCG" (left): node-list editor over a tork_pcg graph
+##   JSON document (add/remove/connect/validate/export).
+## - "Tork Sequencer" (right): tracks/keyframes editor over a
+##   tork_sequencer timeline JSON document with playhead scrub
+##   value preview and export.
 ## - Theme: dark navy/orange (branding/logo.svg palette) applied
 ##   to both docks. Optionally applied to the whole editor base
 ##   control when project setting tork/editor/apply_theme_to_editor
@@ -21,13 +26,19 @@ extends EditorPlugin
 
 const ModulePanel := preload("res://addons/tork_editor/src/module_panel.gd")
 const EcsInspector := preload("res://addons/tork_editor/src/ecs_inspector.gd")
+const PcgDock := preload("res://addons/tork_editor/src/pcg_dock.gd")
+const SequencerDock := preload("res://addons/tork_editor/src/sequencer_dock.gd")
 const TorkTheme := preload("res://addons/tork_editor/src/tork_theme.gd")
 
 const SETTING_APPLY_TO_EDITOR := "tork/editor/apply_theme_to_editor"
 const SETTING_SNAPSHOT_PATH := "tork/ecs_snapshot_path"
+const SETTING_PCG_PATH := "tork/pcg_graph_path"
+const SETTING_SEQUENCER_PATH := "tork/sequencer_path"
 
 var _module_panel: Control
 var _ecs_inspector: Control
+var _pcg_dock: Control
+var _sequencer_dock: Control
 var _previous_editor_theme: Theme
 var _applied_to_editor := false
 
@@ -44,13 +55,21 @@ func _enter_tree() -> void:
 	_ecs_inspector.theme = theme
 	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _ecs_inspector)
 
+	_pcg_dock = PcgDock.new()
+	_pcg_dock.theme = theme
+	add_control_to_dock(DOCK_SLOT_LEFT_BL, _pcg_dock)
+
+	_sequencer_dock = SequencerDock.new()
+	_sequencer_dock.theme = theme
+	add_control_to_dock(DOCK_SLOT_RIGHT_BL, _sequencer_dock)
+
 	if bool(ProjectSettings.get_setting(SETTING_APPLY_TO_EDITOR, false)):
 		var base := EditorInterface.get_base_control()
 		_previous_editor_theme = base.theme
 		base.theme = theme
 		_applied_to_editor = true
 
-	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS docks.")
+	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS + Tork PCG + Tork Sequencer docks.")
 
 
 func _exit_tree() -> void:
@@ -66,6 +85,14 @@ func _exit_tree() -> void:
 		remove_control_from_docks(_ecs_inspector)
 		_ecs_inspector.queue_free()
 		_ecs_inspector = null
+	if _pcg_dock != null:
+		remove_control_from_docks(_pcg_dock)
+		_pcg_dock.queue_free()
+		_pcg_dock = null
+	if _sequencer_dock != null:
+		remove_control_from_docks(_sequencer_dock)
+		_sequencer_dock.queue_free()
+		_sequencer_dock = null
 
 
 func _get_plugin_name() -> String:
@@ -86,6 +113,17 @@ func _register_settings() -> void:
 			"res://tork_ecs_snapshot.json")
 	ProjectSettings.set_initial_value(SETTING_SNAPSHOT_PATH,
 		"res://tork_ecs_snapshot.json")
+	for path_setting in [[SETTING_PCG_PATH, "res://tork_pcg_graph.json"],
+			[SETTING_SEQUENCER_PATH, "res://tork_sequencer.json"]]:
+		if not ProjectSettings.has_setting(path_setting[0]):
+			ProjectSettings.set_setting(path_setting[0], path_setting[1])
+		ProjectSettings.set_initial_value(path_setting[0], path_setting[1])
+		ProjectSettings.add_property_info({
+			"name": path_setting[0],
+			"type": TYPE_STRING,
+			"hint": PROPERTY_HINT_FILE,
+			"hint_string": "*.json",
+		})
 	ProjectSettings.add_property_info({
 		"name": SETTING_SNAPSHOT_PATH,
 		"type": TYPE_STRING,
