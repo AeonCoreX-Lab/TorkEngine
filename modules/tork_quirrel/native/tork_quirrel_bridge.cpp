@@ -344,7 +344,7 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
             // stack: root, exports, iter, key, value
             sq_push(vm, -2);
             sq_push(vm, -2);
-            sq_set(vm, -6);
+            sq_set(vm, -7);
             sq_pop(vm, 2);
         }
         sq_settop(vm, top);
