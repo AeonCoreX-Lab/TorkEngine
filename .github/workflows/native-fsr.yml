@@ -58,6 +58,17 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p fsr-artifact fsr-objs
+          # Our portability shim (TorkEngine code, force-included):
+          # the pinned component uses MSVC's _countof and wcscmp
+          # without <cwchar>. This changes no upstream source.
+          cat > fsr-objs/tork_fsr_compat.h <<'EOF'
+          #pragma once
+          #include <cstddef>
+          #include <cwchar>
+          #ifndef _countof
+          #define _countof(a) (sizeof(a) / sizeof((a)[0]))
+          #endif
+          EOF
           # Component target source set: PRIVATE_SOURCES
           # (components/fsr3upscaler/*.cpp) + SHARED_SOURCES
           # (src/shared/*.cpp), include paths sdk/include +
@@ -68,7 +79,7 @@ jobs:
           i=0
           for src in $sources; do
             i=$((i+1))
-            g++ -std=c++17 -O2 -fPIC -w \
+            g++ -std=c++17 -O2 -fPIC -w -include fsr-objs/tork_fsr_compat.h \
               -Ifsr-src/sdk/include \
               -Ifsr-src/sdk/src/shared \
               -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-build.log || {
