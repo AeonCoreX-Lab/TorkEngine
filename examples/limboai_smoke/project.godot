@@ -1,0 +1,21 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly.
+;
+; LimboAI smoke project. The addon itself is NOT vendored in this
+; repo: run ./fetch_limboai.sh first (pinned LimboAI v1.9.0, see
+; README.md), which installs it into addons/limboai/ (git-ignored).
+; Without it the smoke prints LIMBOAI_SMOKE_SKIPPED with the reason
+; instead of failing.
+
+config_version=5
+
+[application]
+
+config/name="TorkEngine LimboAI Smoke"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
