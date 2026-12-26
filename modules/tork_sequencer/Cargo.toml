@@ -1,0 +1,9 @@
+[package]
+name = "tork_sequencer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Multi-track cinematic sequencer for TorkEngine: keyframed tracks, playhead sampling, event firing"
+
+[profile.release]
+opt-level = 3
