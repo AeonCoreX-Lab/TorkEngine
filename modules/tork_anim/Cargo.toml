@@ -1,0 +1,17 @@
+[package]
+name = "tork_anim"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Skeletal animation for TorkEngine: batched pure-Rust pose sampling/blending/two-bone IK, opt-in ozz-animation FFI behind a cargo feature"
+
+[features]
+default = []
+# Opt-in only, never default. Compiles shim/tork_ozz_shim.cc
+# against ozz-animation headers/libs from $TORK_OZZ_DIR
+# (include/ + lib/, see build.rs and README) and links the ozz
+# runtime. Build ozz from the pinned source with FBX off.
+ozz = []
+
+[profile.release]
+opt-level = 3
