@@ -18,11 +18,21 @@ Own implementation, zero dependencies, edition 2021.
 
 ## Relation to Manifold
 
-The CSG approach follows the idea of the Manifold library
-(elalish/manifold; Apache-2.0 expected — verify at integration time).
-No Manifold code is used or copied here. An FFI binding to Manifold
-for exact, guaranteed-manifold booleans is queued; until then this
-SDF core is the in-editor modeling backend.
+Exact CSG is available behind the `manifold-ffi` feature via the
+upstream Manifold library (elalish/manifold **v4.0.0**,
+Apache-2.0, verified at the pin 2026-12-26): cube/sphere,
+translate, union/difference/intersection, volume, and mesh
+round-trip through its C API (`manifoldc`). Build the SDK from
+the pinned source (`.github/workflows/native-manifold.yml` does
+exactly this on ubuntu-24.04 and link-tests it), then:
+
+    TORK_MANIFOLD_LIB_DIR=<dir with libmanifoldc.a/libmanifold.a> \
+      cargo test --features manifold-ffi
+
+Without the feature, `manifold_ffi` entry points return a typed
+`Queued` error — never a silent SDF fallback. The SDF core above
+stays the always-available default backend; no Manifold code is
+copied into this repository.
 
 ## Honest limits
 
