@@ -246,3 +246,17 @@ fn hierarchy_links_cycles_and_recursive_despawn() {
     assert_eq!(world.despawn_recursive(zoo), 4);
     assert_eq!(world.entity_count(), 0);
 }
+
+#[test]
+fn snapshot_json_matches_editor_dock_shape() {
+    let mut w = World::new();
+    for i in 0..10 {
+        w.spawn(Position(i as f32, 0.0));
+    }
+    let json = w.snapshot_json(3);
+    assert!(json.contains("\"entity_count\":10"), "{json}");
+    assert!(json.contains("Position\":10"), "{json}");
+    assert!(json.contains("\"archetypes\":[{"), "{json}");
+    // Sample capped at 3 entities.
+    assert_eq!(json.matches("\"generation\"").count(), 3);
+}
