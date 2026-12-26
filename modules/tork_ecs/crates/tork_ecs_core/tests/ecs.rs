@@ -183,3 +183,42 @@ fn query_cache_invalidates_on_new_archetype() {
     assert_eq!(count, 2);
     let _ = e1;
 }
+
+#[test]
+fn run_conditions_gate_systems_by_state() {
+    use tork_ecs_core::Access;
+    #[derive(Clone, Copy, PartialEq)]
+    enum GameState { Menu, Playing }
+    let mut world = World::new();
+    world.insert_resource(GameState::Menu);
+    world.insert_resource(0u32);
+    world.schedule.add_with(
+        "gameplay", "update", 0, Access::new(),
+        Some(Box::new(|w: &World| w.resource::<GameState>() == Some(&GameState::Playing))),
+        |w, _| { *w.resource_mut::<u32>().unwrap() += 1; },
+    );
+    world.run_schedule("update", 0.016);
+    assert_eq!(world.resource::<u32>(), Some(&0)); // gated off in Menu
+    *world.resource_mut::<GameState>().unwrap() = GameState::Playing;
+    world.run_schedule("update", 0.016);
+    assert_eq!(world.resource::<u32>(), Some(&1));
+}
+
+#[test]
+fn parallel_batches_respect_access_conflicts() {
+    use tork_ecs_core::Access;
+    let mut world = World::new();
+    let pos = world.register::<Position>();
+    let vel = world.register::<Velocity>();
+    let hunger = world.register::<Hunger>();
+    // movement writes Position reads Velocity; hunger writes Hunger;
+    // render reads Position -> conflicts with movement only.
+    world.schedule.add_with("movement", "update", 0,
+        Access::new().write(pos).read(vel), None, |_, _| {});
+    world.schedule.add_with("hunger", "update", 1,
+        Access::new().write(hunger), None, |_, _| {});
+    world.schedule.add_with("render_sync", "update", 2,
+        Access::new().read(pos), None, |_, _| {});
+    let batches = world.schedule.parallel_batches("update");
+    assert_eq!(batches, vec![vec!["movement", "hunger"], vec!["render_sync"]]);
+}
