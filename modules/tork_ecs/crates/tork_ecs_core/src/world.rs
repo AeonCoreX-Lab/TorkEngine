@@ -30,6 +30,7 @@ pub struct World {
     generations: Vec<u32>,
     free_ids: Vec<u32>,
     type_ids: HashMap<TypeId, ComponentId>,
+    pub(crate) component_names: HashMap<ComponentId, String>,
     factories: HashMap<ComponentId, ColumnFactory>,
     next_component: ComponentId,
     resources: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
@@ -60,6 +61,7 @@ impl World {
             generations: Vec::new(),
             free_ids: Vec::new(),
             type_ids: HashMap::new(),
+            component_names: HashMap::new(),
             factories: HashMap::new(),
             next_component: 1,
             resources: HashMap::new(),
@@ -86,6 +88,8 @@ impl World {
         let id = self.next_component;
         self.next_component += 1;
         self.type_ids.insert(type_id, id);
+        self.component_names
+            .insert(id, std::any::type_name::<T>().to_string());
         self.factories.insert(id, column_factory::<T>());
         id
     }
@@ -95,8 +99,22 @@ impl World {
     pub fn register_dynamic<T: Component>(&mut self) -> ComponentId {
         let id = self.next_component;
         self.next_component += 1;
+        self.component_names
+            .insert(id, std::any::type_name::<T>().to_string());
         self.factories.insert(id, column_factory::<T>());
         id
+    }
+
+    /// Name a component for snapshots/inspector (dynamic types).
+    pub fn set_component_name(&mut self, id: ComponentId, name: &str) {
+        self.component_names.insert(id, name.to_string());
+    }
+
+    pub fn component_name(&self, id: ComponentId) -> String {
+        self.component_names
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("component#{id}"))
     }
 
     pub fn component_id<T: Component>(&mut self) -> ComponentId {
