@@ -67,7 +67,7 @@ void compiler_error(HSQUIRRELVM vm, SQMessageSeverity /*severity*/,
     self->diag(self->last_error);
 }
 
-void print_func(HSQUIRRELVM vm, const SQChar* fmt, ...) {
+void print_func(HSQUIRRELVM vm, const char* fmt, ...) {
     auto* self = static_cast<tork_quirrel_vm*>(sq_getforeignptr(vm));
     if (!self || !fmt) return;
     char buf[1024];
@@ -83,7 +83,7 @@ void print_func(HSQUIRRELVM vm, const SQChar* fmt, ...) {
 // storage is unstable, so the name string itself is the free var).
 SQInteger host_trampoline(HSQUIRRELVM vm) {
     auto* self = static_cast<tork_quirrel_vm*>(sq_getforeignptr(vm));
-    const SQChar* name = nullptr;
+    const char* name = nullptr;
     // Free variables sit below the arguments; index 0 is `this`.
     if (!self || SQ_FAILED(sq_getstring(vm, -1, &name)) || !name) {
         return sq_throwerror(vm, "tork_quirrel: host trampoline lost its name");
@@ -151,7 +151,7 @@ int32_t call_root(tork_quirrel_vm* self, const char* function_name,
     sq_pushroottable(vm);  // `this`
     if (SQ_FAILED(sq_call(vm, 1, SQTrue, SQTrue))) {
         sq_getlasterror(vm);
-        const SQChar* err = nullptr;
+        const char* err = nullptr;
         if (SQ_SUCCEEDED(sq_getstring(vm, -1, &err)) && err) {
             self->last_error = err;
             self->diag(self->last_error);
