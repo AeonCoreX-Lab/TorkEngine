@@ -6,7 +6,7 @@
 //! implementation following ReactPhysics3D's solver concepts: sequential impulses with
 //! warm starting (accumulated impulses carried across steps) and
 //! a Baumgarte-style penetration bias velocity.
-//! Upstream ReactPhysics3D is zlib-licensed (expected; verify from source before linking any upstream code) — none is linked or copied here.
+//! Upstream ReactPhysics3D is zlib-licensed (tag v0.10.2, verified 2026-12-26); the real engine is the separate `reactphysics3d-upstream` feature — none is linked or copied here.
 //!
 //! Shared limits (see `impulse_core`): translation only — no
 //! rotation/angular dynamics (boxes axis-aligned, capsules
