@@ -12,6 +12,7 @@
 #include "daScript/daScript.h"
 
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -31,6 +32,12 @@ void ensure_initialized() {
     std::call_once(g_init_once, [] {
         NEED_ALL_DEFAULT_MODULES;
         Module::Initialize();
+        // daslib/*.das are resolved from the das root; honour
+        // DAS_ROOT so hosts can point at the SDK tree instead
+        // of the process working directory.
+        if (const char* root = std::getenv("DAS_ROOT")) {
+            setDasRoot(root);
+        }
     });
 }
 
