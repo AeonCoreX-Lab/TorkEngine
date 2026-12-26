@@ -1,0 +1,9 @@
+[package]
+name = "tork_scenetool"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Scene tooling for TorkEngine: human-readable line-based scene text parsing, structural diff (added/removed/changed nodes and properties), asset lock table with conflict detection, and git-status-friendly summaries (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
