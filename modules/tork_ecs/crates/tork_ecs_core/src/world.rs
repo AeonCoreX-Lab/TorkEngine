@@ -21,6 +21,10 @@ struct EventQueue<T> {
 
 pub struct World {
     pub(crate) archetypes: Vec<Archetype>,
+    pub(crate) sparse: std::collections::HashMap<ComponentId, SparseColumn>,
+    pub(crate) storage_kinds: std::collections::HashMap<ComponentId, StorageKind>,
+    /// Query archetype cache: (a, b) -> (archetype count when cached, matches).
+    pub(crate) query_cache: std::cell::RefCell<std::collections::HashMap<(ComponentId, ComponentId), (usize, Vec<usize>)>>,
     arch_index: HashMap<Vec<ComponentId>, usize>,
     locations: Vec<Option<Location>>,
     generations: Vec<u32>,
@@ -47,6 +51,9 @@ impl World {
     pub fn new() -> Self {
         Self {
             archetypes: Vec::new(),
+            sparse: HashMap::new(),
+            storage_kinds: HashMap::new(),
+            query_cache: std::cell::RefCell::new(HashMap::new()),
             arch_index: HashMap::new(),
             locations: Vec::new(),
             generations: Vec::new(),
@@ -134,6 +141,38 @@ impl World {
                 .unwrap_or(false)
     }
 
+    /// Register a sparse-set component (Bevy-style): add/remove never
+    /// moves the entity between archetypes.
+    pub fn register_sparse<T: Send + Sync + 'static>(&mut self) -> ComponentId {
+        let id = self.register::<T>();
+        self.storage_kinds.insert(id, StorageKind::Sparse);
+        self.sparse.entry(id).or_insert_with(SparseColumn::new);
+        id
+    }
+
+    pub fn insert_sparse<T: Send + Sync + 'static>(&mut self, entity: Entity, value: T) -> bool {
+        if !self.is_alive(entity) { return false; }
+        let id = self.register_sparse::<T>();
+        let tick = self.tick;
+        self.sparse.get_mut(&id).unwrap().insert(entity, Box::new(value), tick);
+        true
+    }
+
+    pub fn get_sparse<T: 'static>(&self, entity: Entity) -> Option<&T> {
+        let id = *self.type_ids.get(&std::any::TypeId::of::<T>())?;
+        self.sparse.get(&id)?.get(entity)?.1.downcast_ref::<T>()
+    }
+
+    pub fn remove_sparse<T: 'static>(&mut self, entity: Entity) -> Option<T> {
+        let id = *self.type_ids.get(&std::any::TypeId::of::<T>())?;
+        let boxed = self.sparse.get_mut(&id)?.remove(entity)?;
+        boxed.downcast::<T>().ok().map(|b| *b)
+    }
+
+    pub fn has_sparse<T: 'static>(&self, entity: Entity) -> bool {
+        self.get_sparse::<T>(entity).is_some()
+    }
+
     pub fn entity_count(&self) -> usize {
         self.archetypes.iter().map(|a| a.entity_count()).sum()
     }
@@ -208,6 +247,9 @@ impl World {
             return false;
         }
         let loc = self.locations[entity.id as usize].take().unwrap();
+        for column in self.sparse.values_mut() {
+            column.remove(entity);
+        }
         self.extract_row(loc);
         self.free_ids.push(entity.id);
         true
