@@ -1,0 +1,9 @@
+[package]
+name = "tork_camera"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Spring-arm procedural camera rig for TorkEngine: spring follow, collision shortening, trauma shake, FOV kick"
+
+[profile.release]
+opt-level = 3
