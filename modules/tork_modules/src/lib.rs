@@ -815,6 +815,24 @@ pub const MODULES: &[Module] = &[
         tier: ToggleTier::CompileTime,
         default_enabled: false,
     },
+    Module {
+        name: "Quirrel Scripting",
+        purpose: "Optional Quirrel (Squirrel fork) scripting host: dynamic values, classes/generators, GC/stack budgets, hot reload",
+        licence: "MIT (verified 2026-12-26 from GaijinEntertainment/quirrel COPYRIGHT; attribution required)",
+        status: Status::Integrated,
+        integration: "modules/tork_quirrel (20 tests host layer); quirrel-ffi typed NotImplemented, native VM build/link queued, never default scripting",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
+    },
+    Module {
+        name: "Lua Scripting",
+        purpose: "Optional sandboxed Lua 5.4 scripting: no os/io/package/debug, instruction and memory limits, host whitelist",
+        licence: "MIT (verified 2026-12-26, lua.org/license.html; mlua MIT)",
+        status: Status::Integrated,
+        integration: "modules/tork_lua (real vendored Lua via mlua, feature lua default off; runtime tests pass)",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Module> {
