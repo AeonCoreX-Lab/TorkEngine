@@ -1,0 +1,9 @@
+[package]
+name = "tork_nav"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Detour TileCache-style dynamic tiled navmesh for TorkEngine, own Rust implementation"
+
+[profile.release]
+opt-level = 3
