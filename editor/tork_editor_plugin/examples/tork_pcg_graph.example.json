@@ -18,7 +18,11 @@
 				],
 				"seed": 1,
 				"width": 64
-			}
+			},
+			"position": [
+				40.0,
+				76.0
+			]
 		},
 		{
 			"id": 1,
@@ -29,7 +33,11 @@
 			"params": {
 				"keep_above": true,
 				"threshold": 2.0
-			}
+			},
+			"position": [
+				270.0,
+				76.0
+			]
 		},
 		{
 			"id": 2,
@@ -51,7 +59,11 @@
 				"count": 200,
 				"min_distance": 0.0,
 				"seed": 1
-			}
+			},
+			"position": [
+				500.0,
+				76.0
+			]
 		},
 		{
 			"id": 3,
@@ -64,7 +76,11 @@
 				"max_height": 1000.0,
 				"max_slope_deg": 45.0,
 				"min_height": -1000.0
-			}
+			},
+			"position": [
+				730.0,
+				76.0
+			]
 		},
 		{
 			"id": 4,
@@ -80,7 +96,11 @@
 				],
 				"seed": 1,
 				"yaw_amount": 0.5
-			}
+			},
+			"position": [
+				960.0,
+				76.0
+			]
 		}
 	],
 	"version": 1
