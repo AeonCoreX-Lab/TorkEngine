@@ -1,0 +1,12 @@
+[package]
+name = "tork_narrative"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ink (inklecate JSON) narrative runtime subset for TorkEngine, own Rust implementation"
+
+[dependencies]
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
