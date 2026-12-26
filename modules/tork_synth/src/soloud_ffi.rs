@@ -49,7 +49,13 @@ mod native {
         pub fn Soloud_mix(s: *mut Soloud, buffer: *mut c_float, samples: c_uint);
         pub fn Wav_create() -> *mut Wav;
         pub fn Wav_destroy(w: *mut Wav);
-        pub fn Wav_loadMem(w: *mut Wav, mem: *const u8, length: c_uint) -> c_int;
+        pub fn Wav_loadMemEx(
+            w: *mut Wav,
+            mem: *const u8,
+            length: c_uint,
+            copy: c_int,
+            take_ownership: c_int,
+        ) -> c_int;
     }
     /// SOLOUD_NULLDRIVER from soloud_c.h at the pin.
     pub const NULL_DRIVER: c_uint = 16;
@@ -160,8 +166,10 @@ impl Sample {
             if ptr.is_null() {
                 return Err(SoloudError::LoadFailed);
             }
+            // copy=1, take_ownership=0: upstream must not free
+            // our Vec (double-free at drop otherwise).
             let rc = unsafe {
-                native::Wav_loadMem(ptr, bytes.as_ptr(), bytes.len() as u32)
+                native::Wav_loadMemEx(ptr, bytes.as_ptr(), bytes.len() as u32, 1, 0)
             };
             if rc != 0 {
                 unsafe { native::Wav_destroy(ptr) };
