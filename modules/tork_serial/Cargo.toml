@@ -1,0 +1,26 @@
+[package]
+name = "tork_serial"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Zero-copy entity-state serialisation for TorkEngine saves and replication (FlatBuffers; Cap'n Proto evaluation behind a feature)"
+
+[features]
+# Evaluation only: builds the Cap'n Proto comparison codec used by the
+# bench and its roundtrip test. Not part of the shipped save format.
+capnp-eval = ["dep:capnp"]
+
+[dependencies]
+# Official FlatBuffers Rust runtime. Licence: Apache-2.0 (crate metadata
+# and source headers, verified 2026-12-26). Date-based versioning.
+flatbuffers = "26.12"
+# Cap'n Proto Rust runtime. Licence: MIT (crate metadata + LICENSE file,
+# verified 2026-12-26). Optional, evaluation only.
+capnp = { version = "0.28", optional = true }
+
+[[example]]
+name = "bench"
+required-features = ["capnp-eval"]
+
+[profile.release]
+opt-level = 3
