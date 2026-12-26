@@ -222,3 +222,27 @@ fn parallel_batches_respect_access_conflicts() {
     let batches = world.schedule.parallel_batches("update");
     assert_eq!(batches, vec![vec!["movement", "hunger"], vec!["render_sync"]]);
 }
+
+#[test]
+fn hierarchy_links_cycles_and_recursive_despawn() {
+    let mut world = World::new();
+    let zoo = world.spawn(Position(0.0, 0.0));
+    let habitat = world.spawn(Position(1.0, 0.0));
+    let lion = world.spawn(Position(2.0, 0.0));
+    let cub = world.spawn(Position(3.0, 0.0));
+    assert!(world.hierarchy.set_parent(habitat, zoo));
+    assert!(world.hierarchy.set_parent(lion, habitat));
+    assert!(world.hierarchy.set_parent(cub, lion));
+    // Cycle and self-link rejected.
+    assert!(!world.hierarchy.set_parent(zoo, cub));
+    assert!(!world.hierarchy.set_parent(zoo, zoo));
+    assert_eq!(world.hierarchy.descendants(zoo).len(), 3);
+    assert_eq!(world.hierarchy.parent_of(cub), Some(lion));
+    // Reparent cub to habitat.
+    assert!(world.hierarchy.set_parent(cub, habitat));
+    assert_eq!(world.hierarchy.children_of(lion).len(), 0);
+    assert_eq!(world.hierarchy.children_of(habitat).len(), 2);
+    // Recursive despawn removes the whole subtree.
+    assert_eq!(world.despawn_recursive(zoo), 4);
+    assert_eq!(world.entity_count(), 0);
+}
