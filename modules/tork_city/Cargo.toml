@@ -1,0 +1,9 @@
+[package]
+name = "tork_city"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Procedural city and traffic for TorkEngine: deterministic seeded grid/block generation, directed lane graph with routing, traffic agents with signal phases, pedestrian flow, and vertical (Y) streaming cell selection (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
