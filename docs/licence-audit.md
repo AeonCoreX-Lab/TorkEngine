@@ -86,3 +86,6 @@ acceptance needed for TorkEngine.
   (verified from bullet3 README/LICENSE). Queued, C++ FFI.
 - ReactPhysics3D, Newton Dynamics: listed as backends; licence must
   be verified from their source before any code use. Queued.
+- NVIDIA PhysX: BSD-3 historically (verified, NVIDIA-Omniverse/PhysX);
+  SDK 5.11+ public source Apache-2.0 per component licences. Pin a
+  version and record its licence before use. Queued backend.
