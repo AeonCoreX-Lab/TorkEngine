@@ -114,3 +114,8 @@ acceptance needed for TorkEngine.
   tork_ocean. enkiTS zlib (verified). Brixelizer MIT (verified,
   AMD FidelityFX SDK). Radiance Cascades: algorithm/paper, own
   implementation planned; verify reference code licences first.
+
+- FidelityFX FSR 3.1 MIT (verified; SDK 1.1.x has Vulkan backend).
+  Intel XeSS: Intel Simplified Software License (verified) — binary
+  redistributable unmodified, NOT open source; ship Intel notices.
+  Both queued as Godot Vulkan RenderingDevice compositor passes.
