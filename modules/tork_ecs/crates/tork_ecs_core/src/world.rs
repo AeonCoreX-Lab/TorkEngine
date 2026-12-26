@@ -540,7 +540,9 @@ impl World {
     /// events rotate (readable until end of the next run).
     pub fn run_schedule(&mut self, stage: &str, delta: f32) {
         self.tick += 1;
-        let mut systems: Vec<(usize, SystemFn)> = self.schedule.take_stage(stage);
+        let mut schedule = std::mem::take(&mut self.schedule);
+        let mut systems: Vec<(usize, SystemFn)> = schedule.take_stage_where(stage, self);
+        self.schedule = schedule;
         for (_, system) in systems.iter_mut() {
             system(self, delta);
         }
