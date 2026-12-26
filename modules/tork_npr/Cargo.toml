@@ -1,0 +1,9 @@
+[package]
+name = "tork_npr"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Anime/NPR shading CPU reference for TorkEngine: two/three-tone toon ramps, SDF face-shadow thresholding, rim light, inverse-hull outline width, hair highlight band and interior-mapping room selection (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
