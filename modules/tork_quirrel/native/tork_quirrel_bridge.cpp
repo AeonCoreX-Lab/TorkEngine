@@ -63,14 +63,19 @@ struct tork_quirrel_vm {
 
 namespace {
 
+// Compile diagnostics may arrive before/without a usable
+// foreign pointer; keep the latest one process-wide as well.
+thread_local std::string g_last_compile_error;
+
 void compiler_error(HSQUIRRELVM vm, SQMessageSeverity /*severity*/,
                     const char* desc, const char* source, SQInteger line,
                     SQInteger column, const char* /*extra*/) {
     auto* self = static_cast<tork_quirrel_vm*>(sq_getforeignptr(vm));
-    if (!self) return;
     std::ostringstream out;
     out << (source ? source : "<quirrel>") << ":" << line << ":" << column
         << ": error: " << (desc ? desc : "compile error");
+    g_last_compile_error = out.str();
+    if (!self) return;
     self->last_error = out.str();
     self->diag(self->last_error);
 }
@@ -314,10 +319,12 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     self->on_diagnostic = on_diagnostic;
     self->diagnostic_user_data = user_data;
     self->last_error.clear();
+    g_last_compile_error.clear();
     Sqrat::Object exports;
     std::string err;
     if (!self->modules->reloadModule(entry_path, true, "__main__",
                                      exports, err)) {
+        if (self->last_error.empty()) self->last_error = g_last_compile_error;
         if (self->last_error.empty()) self->last_error = err;
         if (self->last_error.empty()) {
             self->last_error = std::string("module load failed: ") + entry_path;
