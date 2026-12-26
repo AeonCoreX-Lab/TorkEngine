@@ -1,0 +1,9 @@
+[package]
+name = "tork_vehicle"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Simcade vehicle dynamics for TorkEngine: Pacejka-style tires, suspension load transfer, drivetrain, surfaces, assists. Sits above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
