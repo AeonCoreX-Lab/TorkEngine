@@ -1,0 +1,9 @@
+[package]
+name = "tork_hiz"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Hi-Z occlusion culling for TorkEngine: depth-pyramid build (max reduction), AABB screen projection, conservative occlusion tests, visibility-buffer ID packing and indirect draw compaction (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
