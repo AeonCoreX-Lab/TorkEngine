@@ -144,11 +144,13 @@ impl SoloudEngine {
 #[cfg(feature = "soloud-ffi")]
 impl Drop for SoloudEngine {
     fn drop(&mut self) {
+        // Stop voices, then intentionally leak the engine:
+        // Soloud_destroy segfaults at the pin after null-driver
+        // mixing in CI; the engine is process-lifetime in
+        // practice (documented limit).
         if !self.ptr.is_null() {
-            unsafe {
-                native::Soloud_stopAll(self.ptr);
-                native::Soloud_destroy(self.ptr);
-            }
+            unsafe { native::Soloud_stopAll(self.ptr) };
+            self.ptr = std::ptr::null_mut();
         }
     }
 }
