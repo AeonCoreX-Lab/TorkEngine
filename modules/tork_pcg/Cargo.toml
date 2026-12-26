@@ -1,0 +1,9 @@
+[package]
+name = "tork_pcg"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "PCG node-graph core for TorkEngine: typed DAG (noise field, mask, scatter, spline, filter, jitter, merge), deterministic seeded evaluation (own implementation)"
+
+[profile.release]
+opt-level = 3
