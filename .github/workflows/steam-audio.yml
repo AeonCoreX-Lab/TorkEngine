@@ -83,7 +83,7 @@ jobs:
         # breaks GCC 13 libstdc++ <future> (verified locally).
         run: |
           set -o pipefail
-          { cmake -S ../.. -B . -DCMAKE_BUILD_TYPE=Release \
+          { cmake -S .. -B . -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/steam-audio-src/core/bin" \
               -DSTEAMAUDIO_BUILD_ITESTS=FALSE -DSTEAMAUDIO_BUILD_BENCHMARKS=FALSE \
               -DSTEAMAUDIO_BUILD_SAMPLES=FALSE -DSTEAMAUDIO_BUILD_DOCS=FALSE \
