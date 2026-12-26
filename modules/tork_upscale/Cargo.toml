@@ -7,9 +7,11 @@ description = "FSR 3.1 compositor-pass logic for TorkEngine: quality modes, dyna
 
 [features]
 # Direct extern declarations for the AMD FidelityFX SDK v1.1.4
-# (FSR 3.1.4, MIT). Off by default: nothing links the SDK unless
-# the integrating build provides the SDK static libraries and the
-# native Vulkan handles. See src/fsr_sdk.rs.
+# (FSR 3.1.4, MIT). Off by default. On: build.rs links
+# libffx_fsr3upscaler.a from $TORK_FSR_SDK_LIB_DIR (component
+# built from the pinned source; see README). GPU dispatch
+# additionally needs the Vulkan backend + RenderingDevice
+# handles. See src/fsr_sdk.rs.
 fsr-sdk = []
 
 [profile.release]
