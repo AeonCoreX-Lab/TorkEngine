@@ -66,7 +66,7 @@ pass.validate_with_scale(decision.scale).unwrap();
 let push_constants = pass.push_constants();
 ```
 
-## Tests (16 + 1 doctest, all passing)
+## Tests (24 + 1 doctest, all passing)
 
 Quality factors/scales/pixel fractions, render sizes at
 1080p/4K/odd sizes, name round-trip, Halton known values, phase
@@ -76,7 +76,11 @@ scale-up and bound clamping both ways, bad-sample/config
 rejection, explicit set-scale cooldown, every parameter error
 variant, descriptor defaults and Godot mapping, XeSS opt-in
 enforcement, geometry/jitter/motion-vector errors, DRS-scale
-validation path, push-constant layout.
+validation path, push-constant layout, plus SDK dispatch:
+pin/version, FFI layout sizes/offsets vs the pinned headers,
+quality-mode enum values, context flags, dispatch field fill,
+missing-resource/scalar rejection, XeSS opt-in at every layer,
+quality-name correspondence, per-platform availability.
 
 `cargo test --release` in this directory. (In this VM `/tmp` was
 full during the first run and the doctest harness failed to write
@@ -98,9 +102,12 @@ microsecond; it will never be the frame-time problem.
 ## Honest limits
 
 - **No AMD FSR 3.1 shader code and no GPU dispatch in this
-  crate.** It decides and validates; it does not upscale. The
-  FidelityFX SDK Vulkan-backend integration needs a native
-  RenderingDevice handle via GDExtension and is queued.
+  crate.** It decides, validates and now builds the exact SDK
+  context/dispatch structs; it does not upscale. Remaining:
+  linking an SDK build from the pinned source and extracting
+  native Vulkan handles (device/command buffer/images) from
+  Godot's RenderingDevice via GDExtension or an upstream patch.
+  No GPU run, image or timing is claimed.
   `examples/fsr_compositor/` wires the real Godot pass
   (post-transparent callback, motion vectors, depth, reactive
   mask + own RCAS-style sharpening compute, blit back) around
@@ -120,6 +127,7 @@ microsecond; it will never be the frame-time problem.
   be a bug.
 - DRS reacts to frame time only: no GPU-timestamp split, no
   per-scene scale presets, no vsync-quantised budgets.
-- XeSS support is a validated descriptor state only; no XeSS
-  SDK is integrated, by design, until a project explicitly
-  opts in.
+- XeSS support is a validated descriptor + symbol boundary
+  only; no XeSS binary is fetched, linked or run, by design,
+  until a project explicitly opts in (and then only on
+  Windows, with Intel's notices shipped).
