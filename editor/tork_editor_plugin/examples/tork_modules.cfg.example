@@ -1,0 +1,10 @@
+# TorkEngine module ticks (editor-managed)
+# Example only: the panel writes the full file with every module.
+# Runtime modules toggle live; compile-time lines record the build
+# selection and are locked in the editor (needs rebuild to change).
+meshoptimizer = on
+RVO2 = on
+LZ4 = on
+zstd = on
+Terrain3D = off
+Steam Audio = off
