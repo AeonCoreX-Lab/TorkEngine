@@ -1,0 +1,11 @@
+[package]
+name = "tork_debugui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Dear ImGui/ImGuizmo-style in-engine debug overlay for TorkEngine: own immediate-mode UI core, CPU draw-list generation, ECS/physics inspector models and gizmo math (no GPU backend yet)"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
