@@ -308,3 +308,30 @@ reference — no GPU run is claimed.
   Godot built-ins (HarfBuzz/ICU text, audio bus) are not rewritten,
   and only one GI path is standardised long-term. Optional physics
   backends stay per user decision, default Jolt.
+
+## Continue run (2026-12-26, genre layer: Ananta/Wuxia/MSFS/GTA)
+12 new own-implementation Rust modules (112 tests, all passing),
+registry 62 -> 74 modules, 57 -> 69 integrated. Default physics
+stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS never
+default. CPU references/logic layers — GPU/editor wiring queued,
+no GPU run claimed. No external code copied; named projects are
+concept references with licence verification required before any
+upstream use.
+
+- Ananta/urban: `tork_npr` anime/NPR shading reference (11),
+  `tork_traversal` parkour/grapple/prop-to-physics (11),
+  `tork_city` procedural city + lane-graph traffic + vertical
+  streaming cells (11).
+- Wuxia: `tork_clothhair` spring-bone cloth/hair (9),
+  `tork_qinggong` wall-run/water-skim/aerial dash (9),
+  `tork_combat` hit-stop/parry/chi telekinesis (10),
+  `tork_social` reputation/crime/bounty/professions (10).
+- Flight-sim profile: `tork_flight` blade-element aero, floating
+  origin, atmosphere parameters (8); JSBSim (LGPL) and Cesium
+  Native are optional compile-time profile entries, verify
+  licence before linking, never default.
+- GTA/mega-city: `tork_crowdvat` VAT/impostor crowd LOD (8),
+  `tork_crash` vehicle vertex deformation + breakable joints (8),
+  `tork_wanted` witness/wanted/perimeter AI (9),
+  `tork_megacity` predictive streaming, buoyancy, interest
+  management (8).
