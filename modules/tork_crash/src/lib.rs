@@ -17,9 +17,17 @@
 //! physics — no material model, no self-collision, no structural
 //! simulation. The caller supplies impact point/direction/depth
 //! from its physics step (default physics stays Jolt). See README.
+//!
+//! - `report`: crash *reporting* (separate concern, same crate
+//!   name): structured JSON crash reports with breadcrumbs, an
+//!   opt-in panic hook, an atomic on-disk queue, privacy
+//!   redaction, and a consent-gated upload payload builder with
+//!   retry policy. Rust panics only — no native minidumps, no
+//!   symbolication, no HTTP sending. See README.
 
 pub mod deform;
 pub mod joint;
+pub mod report;
 pub mod zones;
 
 pub use deform::{DeformableBody, ImpactReport, Vec3};
