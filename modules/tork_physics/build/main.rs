@@ -180,12 +180,25 @@ fn build_physx() {
     // tree with include/ + lib/.
     let (include_dir, lib_dir) = if dir.join("physx/include").is_dir() {
         let mut found = None;
-        for cfg in ["checked", "release", "profile", "debug"] {
+        for cfg in ["release", "checked", "profile", "debug"] {
             let bin = dir.join("physx/bin");
             if let Ok(entries) = std::fs::read_dir(&bin) {
                 for entry in entries.flatten() {
                     let candidate = entry.path().join(cfg);
-                    if candidate.is_dir() {
+                    // A generated-but-unbuilt config directory is
+                    // empty; only accept one holding real libraries.
+                    let has_libs = std::fs::read_dir(&candidate)
+                        .map(|mut it| {
+                            it.any(|e| {
+                                e.map(|e| {
+                                    let n = e.file_name().to_string_lossy().to_string();
+                                    n.starts_with("libPhysX") && n.ends_with(".a")
+                                })
+                                .unwrap_or(false)
+                            })
+                        })
+                        .unwrap_or(false);
+                    if has_libs {
                         found = Some(candidate);
                     }
                 }
