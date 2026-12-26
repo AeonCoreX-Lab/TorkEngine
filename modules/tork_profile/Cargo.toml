@@ -1,0 +1,19 @@
+[package]
+name = "tork_profile"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tracy-style frame/zone/counter profiler for TorkEngine, own Rust implementation with Chrome-trace export"
+
+[features]
+default = []
+# Forward zones/frames/counters to a real Tracy server via the
+# tracy-client crate, in addition to the built-in ring buffer.
+# Off by default: the built-in profiler has zero dependencies.
+tracy = ["dep:tracy-client"]
+
+[dependencies]
+tracy-client = { version = "0.18", optional = true }
+
+[profile.release]
+opt-level = 3
