@@ -12,10 +12,11 @@
 //! generators / classes, hot-reload watcher, compile queue,
 //! sandbox limits, GC/stack budget model, diagnostic mapping) is
 //! TorkEngine's own Rust implementation with zero dependencies.
-//! The native Quirrel VM itself is not vendored or linked yet:
-//! the C ABI is declared in `native/tork_quirrel.h`, and VM entry
-//! points fail explicitly (`Error::FeatureDisabled` without the
-//! `quirrel-ffi` feature, typed `Error::NotImplemented` with it)
+//! The native Quirrel VM is not vendored; with the
+//! `quirrel-ffi` feature it is built from the pinned upstream
+//! source and linked through `native/tork_quirrel_bridge.cpp`
+//! (C ABI in `native/tork_quirrel.h`). Without the feature, VM
+//! entry points fail explicitly with `Error::FeatureDisabled`
 //! — never a silent fallback.
 //!
 //! Upstream: Quirrel by Gaijin Entertainment, MIT (see README.md
@@ -41,5 +42,7 @@ pub use host::{ModuleState, ScriptHost};
 pub use manifest::{Capability, ScriptManifest};
 pub use queue::{CompileQueue, Priority};
 pub use sandbox::SandboxLimits;
+#[cfg(feature = "quirrel-ffi")]
+pub use ffi::NativeVm;
 pub use value::{FunctionKind, Signature, ValueType};
 pub use watcher::HotReloadWatcher;
