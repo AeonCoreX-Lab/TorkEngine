@@ -98,7 +98,7 @@ jobs:
           ls examples/smoke/android/build
           echo "sdk.dir=$ANDROID_HOME" > examples/smoke/android/build/local.properties
           if ! sh scripts/export.sh Android > /tmp/export.log 2>&1; then
-            grep -iE -A6 'configuration errors|error:' /tmp/export.log | tail -25 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -iE -A8 'configuration errors' /tmp/export.log | tail -9 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
           tail -5 /tmp/export.log
