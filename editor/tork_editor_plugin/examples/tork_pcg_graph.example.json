@@ -1,0 +1,87 @@
+{
+	"kind": "tork_pcg_graph",
+	"nodes": [
+		{
+			"id": 0,
+			"inputs": [],
+			"kind": "NoiseField",
+			"params": {
+				"amplitude": 8.0,
+				"base_height": 0.0,
+				"cell": 1.0,
+				"depth": 64,
+				"feature_size": 24.0,
+				"octaves": 4,
+				"origin": [
+					0.0,
+					0.0
+				],
+				"seed": 1,
+				"width": 64
+			}
+		},
+		{
+			"id": 1,
+			"inputs": [
+				0
+			],
+			"kind": "MaskThreshold",
+			"params": {
+				"keep_above": true,
+				"threshold": 2.0
+			}
+		},
+		{
+			"id": 2,
+			"inputs": [
+				1
+			],
+			"kind": "Scatter",
+			"params": {
+				"area": {
+					"max": [
+						32.0,
+						32.0
+					],
+					"min": [
+						-32.0,
+						-32.0
+					]
+				},
+				"count": 200,
+				"min_distance": 0.0,
+				"seed": 1
+			}
+		},
+		{
+			"id": 3,
+			"inputs": [
+				2,
+				1
+			],
+			"kind": "Filter",
+			"params": {
+				"max_height": 1000.0,
+				"max_slope_deg": 45.0,
+				"min_height": -1000.0
+			}
+		},
+		{
+			"id": 4,
+			"inputs": [
+				3
+			],
+			"kind": "Jitter",
+			"params": {
+				"position_amount": 0.5,
+				"scale_range": [
+					0.8,
+					1.2
+				],
+				"seed": 1,
+				"yaw_amount": 0.5
+			}
+		}
+	],
+	"version": 1
+}
