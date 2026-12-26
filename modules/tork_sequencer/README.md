@@ -37,7 +37,10 @@ placed exactly at `t = 0` on the first step of a run from the start.
 
 ## Honest limits
 
-No editor, no serialisation format, no audio/particle playback
+Editor timeline exists in `editor/tork_editor_plugin` (track lanes,
+key/cue drag, transport preview over an interchange JSON this crate
+cannot load yet). No serialisation format in the crate, no
+audio/particle playback
 (cues and markers are handed to the game to execute), no nested
 sub-timelines, no time-dilation curves beyond `Player::speed`.
 Ping-pong reverse legs do not fire events. Times are `f32` seconds;
