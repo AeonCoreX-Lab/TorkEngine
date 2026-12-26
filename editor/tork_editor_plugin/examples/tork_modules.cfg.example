@@ -2,9 +2,16 @@
 # Example only: the panel writes the full file with every module.
 # Runtime modules toggle live; compile-time lines record the build
 # selection and are locked in the editor (needs rebuild to change).
+# daslang Scripting defaults ON (compile-time exception);
+# GDScript is built into the Godot foundation and always on
+# alongside it, so it has no line here. Default physics is Jolt.
+# NVIDIA FleX / PBF and Intel XeSS are never defaults.
 meshoptimizer = on
 RVO2 = on
 LZ4 = on
 zstd = on
+NVIDIA FleX / PBF = off
 Terrain3D = off
 Steam Audio = off
+Intel XeSS = off
+daslang Scripting = on
