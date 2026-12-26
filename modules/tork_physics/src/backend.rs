@@ -7,11 +7,11 @@
 //! |---|---|---|
 //! | `jolt` (default) | Jolt | Godot built-in; marker feature, no code in this crate |
 //! | `rapier` (default) | Rapier | implemented here (`RapierWorld`) |
-//! | `bullet` | Bullet | queued (C++ FFI via tork_bridge) |
+//! | `bullet` | Bullet-style | implemented here (`BulletStyleWorld`); own sequential-impulse + split-impulse solver following Bullet's concepts, **not** upstream Bullet |
 //! | `avian` | Avian-style XPBD | implemented here (`AvianStyleWorld`); own ECS-style solver following Avian's API concepts, **not** the upstream `avian3d` crate / Bevy (see `avian_backend` module docs) |
-//! | `reactphysics3d` | ReactPhysics3D | queued (C++ FFI; licence to verify) |
-//! | `newton` | Newton Dynamics | queued (C++ FFI; licence to verify) |
-//! | `physx` | NVIDIA PhysX | queued (C++/GPU FFI; pin version + licence) |
+//! | `reactphysics3d` | ReactPhysics3D-style | implemented here (`ReactPhysics3DStyleWorld`); own warm-started impulse solver, **not** upstream ReactPhysics3D |
+//! | `newton` | Newton-style | implemented here (`NewtonStyleWorld`); own high-iteration substep solver, **not** upstream Newton Dynamics |
+//! | `physx` | PhysX-style | implemented here (`PhysXStyleWorld`); own TGS substep solver with speculative contacts, **not** upstream NVIDIA PhysX |
 //!
 //! `rapier` is in the default set because it is the one backend this
 //! crate implements today; dropping it (`--no-default-features
@@ -20,8 +20,8 @@
 //! 2026-12-26) — feature defaults decide what is compiled, not what
 //! a game runs.
 //!
-//! Selecting a backend whose feature is off, or which is not
-//! implemented yet, is a typed [`BackendError`], never a silent
+//! Selecting a backend whose feature is off is a typed
+//! [`BackendError`], never a silent
 //! fallback to a different engine: a game that asked for Bullet and
 //! quietly got Jolt would simulate differently and nobody would know.
 
@@ -53,7 +53,8 @@ pub enum BackendError {
     /// The backend's Cargo feature is not enabled in this build.
     FeatureDisabled(Backend),
     /// Feature enabled, but the backend itself is not implemented
-    /// yet (queued work — see the module table).
+    /// yet. No current backend returns this (all seven are
+    /// implemented here or external); kept for future backends.
     NotImplemented(Backend),
     /// The backend lives outside this crate (Jolt is Godot's
     /// built-in, selected by project setting), so this crate cannot
@@ -165,15 +166,18 @@ impl Backend {
             return Err(BackendError::FeatureDisabled(*self));
         }
         match self {
-            // Implemented in this crate.
-            Backend::Rapier | Backend::Avian => Ok(()),
+            // Implemented in this crate (Rapier via its crate;
+            // Avian/Bullet/ReactPhysics3D/Newton/PhysX as own
+            // style implementations — see each backend module).
+            Backend::Rapier
+            | Backend::Avian
+            | Backend::Bullet
+            | Backend::ReactPhysics3D
+            | Backend::Newton
+            | Backend::PhysX => Ok(()),
             // Godot's built-in engine; the `jolt` feature is a
             // marker recording that the game targets it.
             Backend::Jolt => Err(BackendError::External(*self)),
-            Backend::Bullet
-            | Backend::ReactPhysics3D
-            | Backend::Newton
-            | Backend::PhysX => Err(BackendError::NotImplemented(*self)),
         }
     }
 
@@ -199,10 +203,21 @@ impl Backend {
             Backend::Jolt => "MIT",
             Backend::Rapier => "Apache-2.0",
             Backend::Avian => "MIT OR Apache-2.0",
-            Backend::Bullet => "zlib (Extras/ThirdPartyLibs excluded)",
-            Backend::ReactPhysics3D => "to verify from source before use",
-            Backend::Newton => "to verify from source before use",
-            Backend::PhysX => "BSD-3 (SDK 5.11+ source Apache-2.0; pin version)",
+            // Upstream licences, for reference: the style
+            // backends in this crate are own code (MIT) and link
+            // no upstream code. Verify before linking upstream.
+            Backend::Bullet => {
+                "zlib upstream (Extras/ThirdPartyLibs excluded; verify before linking upstream)"
+            }
+            Backend::ReactPhysics3D => {
+                "zlib upstream expected (verify before linking upstream)"
+            }
+            Backend::Newton => {
+                "zlib upstream expected (verify before linking upstream)"
+            }
+            Backend::PhysX => {
+                "BSD-3 upstream expected (newer SDK per-component licences; verify + pin version before linking upstream)"
+            }
         }
     }
 }
@@ -220,15 +235,22 @@ pub enum GameType {
 
 /// Construct a physics world for `backend` at runtime.
 ///
-/// Fails with [`BackendError`] when the backend's feature is off,
-/// when it is queued but unimplemented, or when it runs outside this
-/// crate (Jolt). Never silently substitutes another engine.
+/// Fails with [`BackendError`] when the backend's feature is off
+/// or when it runs outside this crate (Jolt). Never silently
+/// substitutes another engine.
 pub fn create_world(
     backend: Backend,
     gravity: Vec3,
 ) -> Result<Box<dyn PhysicsWorld>, BackendError> {
     backend.ensure_available()?;
-    #[cfg(not(any(feature = "rapier", feature = "avian")))]
+    #[cfg(not(any(
+        feature = "rapier",
+        feature = "avian",
+        feature = "bullet",
+        feature = "reactphysics3d",
+        feature = "newton",
+        feature = "physx"
+    )))]
     let _ = gravity;
     match backend {
         #[cfg(feature = "rapier")]
@@ -237,9 +259,25 @@ pub fn create_world(
         Backend::Avian => {
             Ok(Box::new(crate::AvianStyleWorld::new(gravity)))
         }
+        #[cfg(feature = "bullet")]
+        Backend::Bullet => {
+            Ok(Box::new(crate::BulletStyleWorld::new(gravity)))
+        }
+        #[cfg(feature = "reactphysics3d")]
+        Backend::ReactPhysics3D => Ok(Box::new(
+            crate::ReactPhysics3DStyleWorld::new(gravity),
+        )),
+        #[cfg(feature = "newton")]
+        Backend::Newton => {
+            Ok(Box::new(crate::NewtonStyleWorld::new(gravity)))
+        }
+        #[cfg(feature = "physx")]
+        Backend::PhysX => {
+            Ok(Box::new(crate::PhysXStyleWorld::new(gravity)))
+        }
         // ensure_available() above already rejected every other
-        // backend; this arm exists for exhaustiveness when the
-        // rapier feature is off.
+        // backend; this arm exists for exhaustiveness when a
+        // backend's feature is off.
         other => Err(other.ensure_available().unwrap_err()),
     }
 }
@@ -284,21 +322,25 @@ mod tests {
             Err(BackendError::FeatureDisabled(Backend::Avian))
         );
 
-        // Queued backends: feature off -> FeatureDisabled, on ->
-        // NotImplemented. Never silently available.
+        // Style backends: implemented here, gated only by their
+        // feature. Feature on -> available (never NotImplemented);
+        // off -> FeatureDisabled.
         for backend in [
             Backend::Bullet,
             Backend::ReactPhysics3D,
             Backend::Newton,
             Backend::PhysX,
         ] {
-            let expected = if backend.feature_enabled() {
-                BackendError::NotImplemented(backend)
+            if backend.feature_enabled() {
+                assert_eq!(backend.ensure_available(), Ok(()));
+                assert!(backend.is_available());
             } else {
-                BackendError::FeatureDisabled(backend)
-            };
-            assert_eq!(backend.ensure_available(), Err(expected));
-            assert!(!backend.is_available());
+                assert_eq!(
+                    backend.ensure_available(),
+                    Err(BackendError::FeatureDisabled(backend))
+                );
+                assert!(!backend.is_available());
+            }
         }
     }
 
@@ -307,8 +349,24 @@ mod tests {
         let gravity = Vec3(0.0, -9.81, 0.0);
         // Jolt never constructs in-crate.
         assert!(create_world(Backend::Jolt, gravity).is_err());
-        // Bullet is queued either way.
-        assert!(create_world(Backend::Bullet, gravity).is_err());
+        // Style backends construct exactly when their feature is on.
+        for backend in [
+            Backend::Bullet,
+            Backend::ReactPhysics3D,
+            Backend::Newton,
+            Backend::PhysX,
+        ] {
+            if backend.feature_enabled() {
+                let world = create_world(backend, gravity).unwrap();
+                assert_eq!(world.backend(), backend);
+                assert!(Backend::available().any(|b| b == backend));
+            } else {
+                assert_eq!(
+                    create_world(backend, gravity).err(),
+                    Some(BackendError::FeatureDisabled(backend))
+                );
+            }
+        }
 
         #[cfg(feature = "rapier")]
         {
@@ -334,7 +392,14 @@ mod tests {
             Some(BackendError::FeatureDisabled(Backend::Avian))
         );
 
-        #[cfg(not(any(feature = "rapier", feature = "avian")))]
+        #[cfg(not(any(
+            feature = "rapier",
+            feature = "avian",
+            feature = "bullet",
+            feature = "reactphysics3d",
+            feature = "newton",
+            feature = "physx"
+        )))]
         assert_eq!(Backend::available().count(), 0);
     }
 }
