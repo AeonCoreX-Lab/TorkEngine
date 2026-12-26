@@ -1,0 +1,22 @@
+[package]
+name = "tork_basis"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "KTX2 / Basis Universal texture container core for TorkEngine: container parse/write, mip sizing, transcode-target selection, atlas packing and mip-streaming hints"
+
+# The default build is pure Rust with zero dependencies: the KTX2
+# container layer, DFD/KVD/SGD handling, transcode planning, atlas
+# packing and streaming hints are implemented natively here.
+#
+# The `basis-ffi` feature is the reserved, feature-gated home of the
+# future native Basis Universal encoder/transcoder binding (Basis
+# Universal is Apache-2.0, Binomial LLC; see README). It is QUEUED,
+# not implemented: enabling it today only exposes the planned API
+# surface, whose entry points return `BasisError::CodecQueued`. No
+# Basis codec code is copied, vendored or reimplemented in this crate.
+[features]
+basis-ffi = []
+
+[profile.release]
+opt-level = 3
