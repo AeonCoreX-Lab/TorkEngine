@@ -58,7 +58,7 @@ jobs:
             -DDAS_PUGIXML_DISABLED=ON -DDAS_TOOLS_DISABLED=ON \
             -DDAS_TREE_SITTER_DISABLED=ON -DDAS_TERMINAL_DISABLED=ON \
             -DDAS_AOT_EXAMPLES_DISABLED=ON -DDAS_TUTORIAL_DISABLED=ON \
-            -DDAS_TESTS_DISABLED=ON 2>&1 | tee daslang-configure.log || {
+            -DDAS_TESTS_DISABLED=ON -DDAS_MODULES_INCLUDE= 2>&1 | tee daslang-configure.log || {
             echo "::error::daslang configure failed; tail:"
             tail -30 daslang-configure.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
