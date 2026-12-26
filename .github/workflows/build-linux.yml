@@ -12,9 +12,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y scons build-essential pkg-config libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev
       - name: Fetch pinned upstream
-        run: scripts/fetch-upstream.sh
+        run: sh scripts/fetch-upstream.sh
       - name: Apply TorkEngine patches
-        run: scripts/apply-patches.sh
+        run: sh scripts/apply-patches.sh
       - name: Cache scons build
         uses: actions/cache@v4
         with:
@@ -23,7 +23,7 @@ jobs:
       - name: Build editor (headless-capable)
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
-        run: scripts/build-linux.sh
+        run: sh scripts/build-linux.sh
       - name: Verify TorkEngine branding in binary
         run: |
           BIN=$(ls upstream/bin/tork* upstream/bin/godot* | head -1)
@@ -34,9 +34,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Build Rust ECS + headless smoke with built editor
         run: |
-          scripts/build-ecs.sh
-          scripts/install-ecs.sh examples/smoke
-          scripts/smoke-headless.sh
+          sh scripts/build-ecs.sh
+          sh scripts/install-ecs.sh examples/smoke
+          sh scripts/smoke-headless.sh
       - uses: actions/upload-artifact@v4
         with:
           name: torkengine-linux-editor
