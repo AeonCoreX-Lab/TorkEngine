@@ -1,0 +1,9 @@
+[package]
+name = "tork_base"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Creature base automation for TorkEngine: job-board assignment by work suitability, haulage logistics, food/sleep need solving, capture probability with seeded shake checks, deterministic breeding trait inheritance, off-screen abstract production simulation, and dirty-flag delta replication (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
