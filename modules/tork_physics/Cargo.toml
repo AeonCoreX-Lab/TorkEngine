@@ -3,7 +3,7 @@ name = "tork_physics"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian-style XPBD (own ECS-style solver, opt-in), Bullet/ReactPhysics3D/Newton/PhysX (opt-in, queued)"
+description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian/Bullet/ReactPhysics3D/Newton/PhysX-style own solvers (opt-in)"
 
 # One feature per backend; a game compiles only the engines it uses.
 # Runtime selection is Backend + create_world() in src/backend.rs:
@@ -28,9 +28,17 @@ rapier = ["dep:rapier3d"]
 # ECS beside Godot/tork_ecs), so no dependency is pulled in.
 # Opt-in only; default physics stays Jolt.
 avian = []
-# Queued backends: features exist so games can declare intent and
-# get a typed NotImplemented error instead of a silent fallback.
-# Enabling one today pulls no dependency and links no engine.
+# Style backends, implemented here as own impulse solvers
+# following each engine's solver concepts (BulletStyleWorld:
+# sequential impulse + split impulse + deactivation;
+# ReactPhysics3DStyleWorld: warm starting + Baumgarte bias;
+# NewtonStyleWorld: high-iteration substeps + island sleep;
+# PhysXStyleWorld: TGS substeps + speculative contacts). NOT the
+# upstream engines: no upstream code is linked or copied, and no
+# dependency is pulled in. Upstream licences for reference:
+# Bullet zlib, ReactPhysics3D zlib (expected), Newton zlib
+# (expected), PhysX BSD-3 (expected) -- verify from source before
+# linking any upstream code. Opt-in only; default stays Jolt.
 bullet = []
 reactphysics3d = []
 newton = []
