@@ -1,0 +1,13 @@
+[package]
+name = "tork_ecs_godot"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine ECS Godot binding (GDExtension over tork_ecs_core)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = "0.5"
+tork_ecs_core = { path = "../tork_ecs_core" }
