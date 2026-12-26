@@ -11,7 +11,7 @@ RenderingDevice); FleX and XeSS are never default.
   47/47), Linux/Windows/Android export verified in CI earlier.
 - Simulation: Rust ECS, FFI batch bridge, task scheduler, streaming,
   crowd/navmesh/perception/ecosystem and the genre modules in the
-  registry (86 modules, 82 integrated).
+  registry (88 modules, 84 integrated).
 - GPU wiring: `modules/tork_gpu` frame graph (passes, barriers,
   lifetimes, dispatch sizing, PSO prewarm plan; 20 tests + doctest)
   plus `gpu/` CompositorEffect harness with Hi-Z, foliage-bend and
