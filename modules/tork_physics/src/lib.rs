@@ -15,21 +15,26 @@
 //! - **Bullet-style** (feature `bullet`, opt-in): TorkEngine's own
 //!   sequential-impulse solver with split-impulse positional
 //!   correction and deactivation, following Bullet's solver
-//!   concepts. **Not** upstream Bullet (zlib, Extras excluded —
-//!   verify before linking upstream code); no code copied.
+//!   concepts. **Not** upstream Bullet; no code copied.
 //! - **ReactPhysics3D-style** (feature `reactphysics3d`, opt-in):
 //!   own sequential-impulse solver with warm starting and
 //!   Baumgarte bias, following ReactPhysics3D's concepts. Not
-//!   upstream (zlib expected; verify before linking upstream).
+//!   upstream.
 //! - **Newton-style** (feature `newton`, opt-in): own
 //!   high-iteration substepped impulse solver with island-aware
-//!   sleep, following Newton Dynamics' concepts. Not upstream
-//!   (zlib expected; verify before linking upstream).
+//!   sleep, following Newton Dynamics' concepts. Not upstream.
 //! - **PhysX-style** (feature `physx`, opt-in): own temporal
 //!   Gauss-Seidel (TGS) substep solver with speculative contacts,
-//!   following NVIDIA PhysX's concepts. Not upstream (BSD-3
-//!   expected; newer SDK licences vary per component — verify and
-//!   pin a version before linking upstream).
+//!   following NVIDIA PhysX's concepts. Not upstream.
+//! - **Real upstream engines** (features `avian-upstream`,
+//!   `bullet-upstream`, `reactphysics3d-upstream`,
+//!   `newton-upstream`, `physx-upstream`, all opt-in, never
+//!   default): the actual Avian crate / Bullet / ReactPhysics3D /
+//!   Newton Dynamics / NVIDIA PhysX at pinned versions, licences
+//!   verified from each official repo (see [`upstream`] and
+//!   `docs/upstream-backends.md`). When both a style and an
+//!   upstream feature for one engine are on, [`create_world`]
+//!   constructs the upstream world.
 //!
 //! The four style backends share an impulse core (body storage,
 //! contact generation, impulse primitives, sleep) and differ in
@@ -88,6 +93,25 @@ pub use newton_backend::NewtonStyleWorld;
 pub mod physx_backend;
 #[cfg(feature = "physx")]
 pub use physx_backend::PhysXStyleWorld;
+
+#[cfg(any(
+    feature = "avian-upstream",
+    feature = "bullet-upstream",
+    feature = "reactphysics3d-upstream",
+    feature = "newton-upstream",
+    feature = "physx-upstream"
+))]
+pub mod upstream;
+#[cfg(feature = "avian-upstream")]
+pub use upstream::avian::AvianUpstreamWorld;
+#[cfg(feature = "bullet-upstream")]
+pub use upstream::bullet::BulletUpstreamWorld;
+#[cfg(feature = "newton-upstream")]
+pub use upstream::newton::NewtonUpstreamWorld;
+#[cfg(feature = "physx-upstream")]
+pub use upstream::physx::PhysXUpstreamWorld;
+#[cfg(feature = "reactphysics3d-upstream")]
+pub use upstream::reactphysics3d::ReactPhysics3DUpstreamWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vec3(pub f32, pub f32, pub f32);
