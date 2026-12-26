@@ -53,6 +53,8 @@ struct tork_quirrel_vm {
     std::unordered_map<uint64_t, Generator> generators;
     uint64_t next_generator_id = 1;
     std::string last_error;
+    int exports_type = -1;
+    int exports_copied = 0;
 
     void diag(const std::string& line) {
         if (on_diagnostic) {
@@ -169,7 +171,11 @@ int32_t call_root(tork_quirrel_vm* self, const char* function_name,
     sq_pushstring(vm, function_name, -1);
     if (SQ_FAILED(sq_get(vm, -2))) {
         sq_settop(vm, top);
-        self->last_error = std::string("unknown function: ") + function_name;
+        self->last_error = std::string("unknown function: ") + function_name +
+                           " (exports type=" +
+                           std::to_string(self->exports_type) +
+                           ", copied=" +
+                           std::to_string(self->exports_copied) + ")";
         self->diag(self->last_error);
         return -2;
     }
@@ -335,9 +341,8 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     // Module exports (the script's returned table) become root
     // slots so call_int/start_generator can reach them by name.
     HSQUIRRELVM vm = self->vm;
-    self->last_error = std::string("module exports type=") +
-                       std::to_string(static_cast<int>(exports.GetType()));
-    self->diag(self->last_error);
+    self->exports_type = static_cast<int>(exports.GetType());
+    self->exports_copied = 0;
     if (!exports.IsNull()) {
         const SQInteger top = sq_gettop(vm);
         sq_pushroottable(vm);
@@ -347,7 +352,7 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
             // stack: root, exports, iter, key, value
             sq_push(vm, -2);
             sq_push(vm, -2);
-            sq_set(vm, -7);
+            if (SQ_SUCCEEDED(sq_set(vm, -7))) ++self->exports_copied;
             sq_pop(vm, 2);
         }
         sq_settop(vm, top);
