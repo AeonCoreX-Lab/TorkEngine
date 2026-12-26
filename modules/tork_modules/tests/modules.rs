@@ -1,0 +1,43 @@
+use tork_modules::{find, simplify_mesh, Status, MODULES};
+
+#[test]
+fn registry_complete_and_honest() {
+    assert_eq!(MODULES.len(), 10);
+    for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
+                 "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
+                 "GameNetworkingSockets", "Terrain3D"] {
+        let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
+        assert!(!m.licence.is_empty());
+        assert!(!m.integration.is_empty());
+    }
+    // Only meshoptimizer claims Integrated today.
+    let integrated: Vec<_> = MODULES.iter()
+        .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
+    assert_eq!(integrated, vec!["meshoptimizer"]);
+}
+
+#[test]
+fn meshoptimizer_simplifies_grid() {
+    // 20x20 grid plane, 800 triangles.
+    let n = 21usize;
+    let mut positions = Vec::new();
+    for z in 0..n {
+        for x in 0..n {
+            positions.push([x as f32, ((x * z) % 3) as f32 * 0.1, z as f32]);
+        }
+    }
+    let mut indices = Vec::new();
+    for z in 0..n - 1 {
+        for x in 0..n - 1 {
+            let a = (z * n + x) as u32;
+            let b = a + 1;
+            let c = a + n as u32;
+            let d = c + 1;
+            indices.extend([a, c, b, b, c, d]);
+        }
+    }
+    let simplified = simplify_mesh(&indices, &positions, 0.25, 0.1);
+    assert!(simplified.len() < indices.len(), "{} vs {}", simplified.len(), indices.len());
+    assert_eq!(simplified.len() % 3, 0);
+    assert!(simplified.iter().all(|&i| (i as usize) < positions.len()));
+}
