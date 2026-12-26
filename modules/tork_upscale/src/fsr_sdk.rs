@@ -14,14 +14,13 @@
 //! from source, on Linux/Android as well as Windows.
 //!
 //! Struct layouts below are `#[repr(C)]` mirrors of the pinned
-//! headers, verified by compiling a layout probe against those
-//! exact headers (x86_64 Linux, `wchar_t` = 4 bytes):
-//! `FfxResource` 304 B, `FfxInterface` 232 B,
+//! headers under the SDK's designed wide-char ABI
+//! (`wchar_t` = 2 bytes; Linux builds use `-fshort-wchar`, see
+//! `FfxWChar`): `FfxResource` 176 B, `FfxInterface` 232 B,
 //! `FfxFsr3UpscalerContextDescription` 264 B,
-//! `FfxFsr3UpscalerDispatchDescription` 3120 B with `output` at
-//! offset 2744 and `flags` at 3116, context 512 KiB. The test
-//! suite asserts the same numbers on Unix; on Windows `wchar_t`
-//! is 2 bytes and the name array shrinks accordingly (cfg below).
+//! `FfxFsr3UpscalerDispatchDescription` 1840 B with `output` at
+//! offset 1592 and `flags` at 1836, context 512 KiB. The test
+//! suite asserts these numbers.
 //!
 //! With the off-by-default `fsr-sdk` Cargo feature, the
 //! upscaler component built from the pinned source is linked
@@ -105,12 +104,14 @@ pub struct FfxResourceDescription {
     pub usage: u32,
 }
 
-/// Wide-char element of `FfxResource::name[64]`: 4 bytes on
-/// Unix, 2 on Windows — the one platform-dependent layout field.
-#[cfg(windows)]
+/// Wide-char element of `FfxResource::name[64]`: 2 bytes.
+/// The SDK is built with `-fshort-wchar` on Linux (see
+/// `.github/workflows/native-fsr.yml`): with the platform
+/// 4-byte `wchar_t` the SDK's private context outgrows its
+/// own 512 KiB public context and its static_assert fails,
+/// so TorkEngine pins the Windows-width wide char ABI the
+/// SDK was designed for, on every platform.
 pub type FfxWChar = u16;
-#[cfg(not(windows))]
-pub type FfxWChar = u32;
 
 /// `FfxResource`: native handle + description + state + debug name.
 /// Constructed by the SDK's Vulkan helper `ffxGetResourceVK`; a
