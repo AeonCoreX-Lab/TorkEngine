@@ -1,0 +1,14 @@
+[package]
+name = "tork_bridge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "FFI batch bridge for TorkEngine: one crossing per system batch (transforms, spawn/despawn, audio) over preallocated buffers with a C ABI"
+
+[lib]
+# rlib for Rust users; staticlib/cdylib so a C/C++ backend can link
+# the tork_bridge_* entry points directly.
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[profile.release]
+opt-level = 3
