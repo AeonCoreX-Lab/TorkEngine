@@ -9,19 +9,33 @@ contract, so game code does not change when the backend does.
 | Jolt (default) | MIT | Godot built-in, project setting `physics/3d/physics_engine="Jolt Physics"` | scene-tree action, vehicles |
 | Rapier | Apache-2.0 | **Implemented here** (`RapierWorld`), 3 tests | simulation-heavy, deterministic |
 | Avian-style XPBD | own code, MIT (this crate) | **Implemented here** (`AvianStyleWorld`, feature `avian`), 5 tests — see below | ECS-driven |
-| Bullet-style | own code, MIT (this crate); upstream Bullet zlib (Extras excluded) | **Implemented here** (`BulletStyleWorld`, feature `bullet`), 7 tests | soft-body/robotics-style solver concepts |
-| ReactPhysics3D-style | own code, MIT; upstream zlib expected (verify) | **Implemented here** (`ReactPhysics3DStyleWorld`, feature `reactphysics3d`), 7 tests | lightweight rigid-body |
-| Newton-style | own code, MIT; upstream zlib expected (verify) | **Implemented here** (`NewtonStyleWorld`, feature `newton`), 7 tests | stack/joint-heavy solver concepts |
-| PhysX-style | own code, MIT; upstream BSD-3 expected (verify + pin) | **Implemented here** (`PhysXStyleWorld`, feature `physx`), 7 tests | large-scale/TGS solver concepts |
+| Bullet-style | own code, MIT (this crate) | **Implemented here** (`BulletStyleWorld`, feature `bullet`), 7 tests | soft-body/robotics-style solver concepts |
+| ReactPhysics3D-style | own code, MIT | **Implemented here** (`ReactPhysics3DStyleWorld`, feature `reactphysics3d`), 7 tests | lightweight rigid-body |
+| Newton-style | own code, MIT | **Implemented here** (`NewtonStyleWorld`, feature `newton`), 7 tests | stack/joint-heavy solver concepts |
+| PhysX-style | own code, MIT | **Implemented here** (`PhysXStyleWorld`, feature `physx`), 7 tests | large-scale/TGS solver concepts |
+| Avian upstream | MIT OR Apache-2.0 | **Real engine** (`AvianUpstreamWorld`, feature `avian-upstream`, avian3d =0.8.0 + Bevy 0.20) | ECS-driven, full Avian solver |
+| Bullet upstream | zlib (Extras/ThirdPartyLibs excluded) | **Real engine** (`BulletUpstreamWorld`, feature `bullet-upstream`, tag 3.25, C++ FFI) | soft-body/robotics |
+| ReactPhysics3D upstream | zlib | **Real engine** (`ReactPhysics3DUpstreamWorld`, feature `reactphysics3d-upstream`, tag v0.10.2, C++ FFI) | lightweight rigid-body |
+| Newton upstream | zlib | **Real engine** (`NewtonUpstreamWorld`, feature `newton-upstream`, tag v4.02, C++ FFI) | stack/joint-heavy |
+| PhysX upstream | Apache-2.0 (`physx/` source; binaries under NVIDIA Omniverse terms — source build only) | **Real engine, conditional** (`PhysXUpstreamWorld`, feature `physx-upstream`, tag ovphysx-0.8.1 / SDK 5.13.0, needs `TORK_PHYSX_DIR` SDK built from source; optional only, never default) | large-scale/TGS |
+
+Upstream pins, licences, source resolution
+(`TORK_<ENGINE>_DIR` / `vendor/<engine>/` / pinned clone) and
+per-engine build-verification status:
+[`docs/upstream-backends.md`](docs/upstream-backends.md).
+When both a style and an upstream feature for one engine are
+on, `create_world` constructs the upstream world.
 
 Rapier bench (`examples/bench.rs`, 2026-12-26): 1,001 bodies,
 120 steps, 2.07 ms/step. Honest status: Rapier, the Avian-style
 XPBD backend and the four impulse style backends (Bullet /
 ReactPhysics3D / Newton / PhysX-style) are implemented in this
 crate as own code; Jolt works through Godot. The style backends
-are **not** the upstream engines and link no upstream code —
-upstream licences in the table are for reference and must be
-verified from source before linking any upstream code.
+are **not** the upstream engines and link no upstream code.
+The `*-upstream` features link the real engines at pinned
+versions with licences verified from each official repo
+(2026-12-26); see `docs/upstream-backends.md` for which are
+build-verified here and which are not (PhysX).
 
 ## Avian-style backend: what it is and is not
 
@@ -88,14 +102,20 @@ backend is compiled. Runtime default backend is **Jolt** (Godot
 built-in, external). Features: `jolt` (default marker), `rapier`
 (implemented, in default set so existing tests/benches run),
 `avian`, `bullet`, `reactphysics3d`, `newton`, `physx` (all
-implemented opt-in as own solvers, no dependency).
+implemented opt-in as own solvers, no dependency), plus
+`avian-upstream`, `bullet-upstream`, `reactphysics3d-upstream`,
+`newton-upstream`, `physx-upstream` (real engines, opt-in,
+never default).
 `create_world(backend, gravity)` selects at runtime; a disabled
 feature returns a typed `FeatureDisabled` error, never a silent
-fallback. Verified combinations: default, `--no-default-features
---features jolt`, each style backend alone, `avian` alone, and
-`--all-features` (39 tests).
+fallback.
 
 Verified feature combinations (2026-12-26): default
-(jolt+rapier), `--no-default-features --features jolt`,
-`--no-default-features --features avian`, `--all-features` —
-all tests pass in each.
+(jolt+rapier), `--no-default-features --features jolt`, each
+upstream backend alone (`avian-upstream`, `bullet-upstream`,
+`reactphysics3d-upstream`, `newton-upstream` — 5 contract
+tests each against the real engine), and all style + upstream
+backends together except PhysX (59 tests). `--all-features`
+additionally enables `physx-upstream`, which requires a
+PhysX SDK built from source via `TORK_PHYSX_DIR` and is not
+build-verified here; see `docs/upstream-backends.md`.
