@@ -118,3 +118,25 @@ until its registry status says so.
   HRTF dataset Apache-2.0). Optional only, dynamic linking,
   never a required/default dependency; Godot audio + Steam
   Audio/SoLoud paths come first.
+
+### Performance/rendering lessons (Payback 3 study, user 2026-12-26)
+Queued as engine features, own implementation, measured before
+any claim:
+- **Dynamic resolution + TAA**: render scale adapts to frame
+  time budget; temporal anti-aliasing on the scaled target
+  (pairs with FSR/XeSS compositor passes, never requires them).
+- **Precompiled shader pack + loading pack**: shaders compiled
+  at export/cook time into a pack; first-load pack with the
+  assets needed for the first playable frame, rest streamed.
+- **Texture group atlas + ASTC + mip hints**: group textures by
+  use into atlases, ASTC compression on mobile, per-texture mip
+  bias/streaming hints in the asset pipeline (`tork_assets`).
+- **Occlusion culling + BVH + quadtree**: BVH for raycast/
+  visibility queries, quadtree for 2D spatial partitioning,
+  occlusion culling feeding the RVT page requests
+  (`tork_deform` pages) and world streaming (`tork_stream`).
+- **Morph / reduced LOD**: morph-target LOD and aggressively
+  reduced far LODs (meshoptimizer pipeline already integrated).
+- **Opus voice**: Opus codec for voice chat (licence to verify
+  from source before integration; expected BSD-3), over the
+  networking module.
