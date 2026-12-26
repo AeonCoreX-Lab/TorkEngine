@@ -89,3 +89,13 @@ acceptance needed for TorkEngine.
 - NVIDIA PhysX: BSD-3 historically (verified, NVIDIA-Omniverse/PhysX);
   SDK 5.11+ public source Apache-2.0 per component licences. Pin a
   version and record its licence before use. Queued backend.
+
+## Add-on modules (2026-12-26, see modules/tork_modules)
+- meshoptimizer MIT (verified) — integrated via Rust meshopt crate.
+- Steam Audio Apache-2.0 (verified); prebuilt contains Intel IPP
+  proprietary — build from source or ship LICENSE/THIRDPARTY.
+- LimboAI MIT, Terrain3D MIT (verified) — Godot GDExtension addons.
+- Tracy Profiler BSD-3-Clause (verified) — dev builds only.
+- ozz-animation, RVO2, GameNetworkingSockets: verify licence from
+  source before use. NVIDIA Blast/Flow: BSD-3 historically in the
+  PhysX repo; pin version and verify.
