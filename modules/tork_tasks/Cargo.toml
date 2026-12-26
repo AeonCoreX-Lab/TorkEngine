@@ -1,0 +1,9 @@
+[package]
+name = "tork_tasks"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "enkiTS-style task scheduler for TorkEngine, own Rust implementation"
+
+[profile.release]
+opt-level = 3
