@@ -137,7 +137,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Networking & competitive | 4 | 4 | UDP transport (own implementation), rollback netcode, 128-tick competitive netcode, replay/observer/voice framing |
 | Audio, narrative & music | 6 | 5 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
-| Scripting | 3 | 3 | daslang, Quirrel, and Lua hosts (all optional, none default) |
+| Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
 | **Total** | **88** | **84** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
@@ -174,8 +174,8 @@ modules stay off.
 | GDScript | Available from the Godot foundation. In this repo it is used only in test/bench harness scenes; engine code is Rust. |
 | C# | Available through Godot's .NET build (the shipping path for Yarn Spinner dialogue). Not used for TorkEngine's own modules. |
 | Lua 5.4 | Optional (`modules/tork_lua/`, feature `lua`, default off): real sandboxed Lua via `mlua` — no `os`/`io`/`package`/`debug`, instruction and memory limits, host whitelist. |
-| daslang | Optional host layer (`modules/tork_daslang/`): manifest, bindings, hot reload, sandbox limits. Native SDK build/link still queued; never default scripting. |
-| Quirrel | Optional host layer (`modules/tork_quirrel/`): dynamic values, classes/generators, GC/stack budgets, hot reload. Native VM build/link still queued; never default scripting. |
+| daslang | **Default enabled** (`modules/tork_daslang/`, GDScript stays on alongside): manifest, bindings, hot reload, sandbox limits + native SDK (daScript v0.6.5, BSD-3-Clause) source-built and linked behind `daslang-ffi`, interpreter compile/call CI-proven (`native-daslang` workflow); AOT/JIT not linked (explicit error). |
+| Quirrel | Optional (`modules/tork_quirrel/`): dynamic values, classes/generators, GC/stack budgets, hot reload + native VM (pinned commit, MIT) source-built and linked behind `quirrel-ffi`, compile/call/generator CI-proven (`native-quirrel` workflow); never default scripting. |
 | Sandboxed modding VM | Own deterministic bytecode VM (`modules/tork_modding/`) for game mods: fuel/memory/call limits, host whitelist, manifest permissions, no filesystem/network opcodes. |
 
 ## Building
@@ -226,20 +226,23 @@ What is **not** done or not yet verified, stated plainly (detail:
   SPIR-V compile-verified and descriptor-complete, but have not been
   run on a real GPU in this environment. No GPU performance numbers
   are claimed.
-- **Some native SDK links are queued.** daslang and Quirrel are host
-  layers with typed `NotImplemented` FFI until their native SDK/VM
-  builds are linked; the Basis codec FFI, Manifold FFI, and libpd/SoLoud
-  FFIs are likewise queued behind feature flags. The pure-Rust cores
-  behind each of these are implemented and tested.
+- **Native SDK/VM links are CI-proven, GPU dispatch is not.**
+  daslang, Quirrel, PhysX (source-built), Basis codec, Manifold,
+  libpd and SoLoud are source-built from pinned, licence-verified
+  upstreams and link/run-tested in their `native-*` workflows
+  (ubuntu-24.04). FSR 3.1's SDK component is source-built and
+  linked with CPU entry points proven; its GPU dispatch still
+  needs FidelityFX_SC-generated shader blobs and RenderingDevice
+  handles. daslang AOT/JIT are not linked (explicit error).
 - **Steam Audio native build** (source build, IPP off) is wired in CI;
   the first dispatch failed on a wrong script path, the workflow is
   fixed, and the re-dispatch result is pending. The pure-Rust spatial
   fallback works today.
-- **PhysX is not build-verified.** The bridge compiles against pinned
-  headers and the Rust FFI type-checks, but the SDK itself has not
-  been built/linked/run here. It is optional only, requires a
-  source-built SDK via `TORK_PHYSX_DIR`, and NVIDIA binaries are never
-  shipped.
+- **PhysX is optional only.** The SDK is built from pinned source
+  (`ovphysx-0.8.1`, Apache-2.0 `physx/`) in the `native-physx`
+  workflow and the upstream contract tests pass there; it requires
+  a source-built SDK via `TORK_PHYSX_DIR`, NVIDIA prebuilt binaries
+  are never shipped, and default physics stays Jolt.
 - **FleX and XeSS are never defaults.** NVIDIA FleX is proprietary —
   TorkEngine ships its own PBF solver instead and does not use the
   FleX binary. Intel XeSS is binary-only under the Intel Simplified
@@ -288,15 +291,16 @@ integration; the full audit is in
 | Jolt (default physics) | MIT | Godot built-in |
 | Rapier / Avian | Apache-2.0 / MIT OR Apache-2.0 | Optional physics backends, pinned |
 | Bullet / ReactPhysics3D / Newton Dynamics | zlib | Optional physics backends, pinned tags, excluded trees never compiled |
-| NVIDIA PhysX | Apache-2.0 (`physx/` source at pinned tag); prebuilt binaries under NVIDIA Omniverse terms | Optional only, source build required, binaries never shipped, not yet build-verified |
+| NVIDIA PhysX | Apache-2.0 (`physx/` source at pinned tag); prebuilt binaries under NVIDIA Omniverse terms | Optional only, source build required, binaries never shipped, CI build/link/run-verified |
 | meshoptimizer, LimboAI, Terrain3D, Ink, ozz-animation, FastNoiseLite, WaveFunctionCollapse | MIT | Integrated or pinned addons (WFC sample tilesets excluded) |
 | Steam Audio | Apache-2.0 | Optional; prebuilt library contains proprietary Intel IPP, so build from source with IPP off, never default |
 | Basis Universal, FlatBuffers | Apache-2.0 | Integrated (ship NOTICE for Basis) |
-| Assimp, Tracy Profiler, Pure Data (libpd), daslang | BSD-3-Clause | Integrated/optional with attribution; daslang native link queued |
+| Assimp, Tracy Profiler, Pure Data (libpd), daslang | BSD-3-Clause | Integrated/optional with attribution; daslang default enabled, native SDK CI-linked |
 | LZ4 | BSD-2-Clause (library) | Integrated via the `lz4_flex` crate |
 | zstd | BSD-3-Clause (C library) | Integrated |
-| SoLoud, enkiTS | zlib | Own implementations shipped; concepts only |
-| FidelityFX FSR 3.1 | MIT | Default upscale path; SDK dispatch verification queued |
+| SoLoud | zlib/libpng | Own synth shipped (default) + SoLoud FFI opt-in, CI-linked |
+| enkiTS | zlib | Own implementation shipped; concepts only |
+| FidelityFX FSR 3.1 | MIT | Default upscale path; SDK component CI-linked, GPU dispatch queued |
 | Quirrel, Lua + mlua, mimalloc | MIT | Optional scripting/allocator, attribution required where applicable |
 | Yarn Spinner | C# MIT; GDScript addon under YSPL (alpha, fetch-on-demand, not vendored) | Addon smoke-verified; shipping path is upstream C# |
 | Intel XeSS | Intel Simplified Software License (not open source) | Queued/descriptor-only, opt-in, never default, ship Intel notices |
