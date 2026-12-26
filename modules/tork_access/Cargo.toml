@@ -1,0 +1,9 @@
+[package]
+name = "tork_access"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Accessibility and localization for TorkEngine: string tables with CSV/PO-lite parsing, fallback chains and plural rules, RTL/complex-script detection (Bangla, Arabic and more), colorblind simulation/correction, subtitle settings and game-speed assist (own Rust implementation, zero dependencies)"
+
+[profile.release]
+opt-level = 3
