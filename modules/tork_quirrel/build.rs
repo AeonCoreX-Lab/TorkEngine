@@ -47,7 +47,6 @@ fn main() {
     let cxx = env::var("CXX").unwrap_or_else(|_| "c++".to_string());
     let mut cmd = Command::new(&cxx);
     cmd.args(["-std=c++17", "-O2", "-fPIC", "-Wall", "-Wextra", "-c"]);
-    cmd.arg("-DSQ_VAR_TRACE_ENABLED=0");
     cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("include").display()));
     cmd.arg(format!("-I{include_dir}"));
     cmd.arg(format!("-I{}", manifest.join("native").display()));
