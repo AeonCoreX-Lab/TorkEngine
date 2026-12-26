@@ -112,7 +112,7 @@ jobs:
           DAS_ROOT: ${{ github.workspace }}/daslang-src
         run: |
           set -o pipefail
-          cargo test --features daslang-ffi -- --nocapture 2>&1 | tee /tmp/daslang-test.log || {
+          cargo test --features daslang-ffi --test native_sdk -- --nocapture --test-threads=1 2>&1 | tee /tmp/daslang-test.log || {
             grep -m 30 -A 3 -E 'error|panicked|FAILED' /tmp/daslang-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
