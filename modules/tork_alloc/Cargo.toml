@@ -1,0 +1,19 @@
+[package]
+name = "tork_alloc"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Allocation toolkit for TorkEngine: bump arena, fixed pool, generational handle allocator, per-frame scratch arenas, allocation stats/budgets, and an opt-in mimalloc global allocator (own Rust implementation; mimalloc behind a non-default feature)"
+
+[features]
+default = []
+# Opt-in only: never enabled by default. A game enables this feature and
+# installs `TorkGlobalAlloc` as its #[global_allocator] explicitly.
+mimalloc = ["dep:mimalloc"]
+
+[dependencies]
+# MIT licensed (verified 2026-12-26, see README "Licence" section).
+mimalloc = { version = "3", optional = true }
+
+[profile.release]
+opt-level = 3
