@@ -1,0 +1,115 @@
+{
+	"duration": 6.0,
+	"kind": "tork_sequencer_timeline",
+	"mode": "clamp",
+	"tracks": [
+		{
+			"channel": "",
+			"keys": [
+				{
+					"blend_duration": 0.0,
+					"camera_id": "cam_wide",
+					"time": 0.0
+				},
+				{
+					"blend_duration": 1.0,
+					"camera_id": "cam_close",
+					"time": 3.0
+				}
+			],
+			"target": "",
+			"type": "camera"
+		},
+		{
+			"channel": "",
+			"keys": [
+				{
+					"easing": "linear",
+					"position": [
+						0.0,
+						0.0,
+						0.0
+					],
+					"rotation": [
+						0.0,
+						0.0,
+						0.0,
+						1.0
+					],
+					"scale": [
+						1.0,
+						1.0,
+						1.0
+					],
+					"time": 0.0
+				},
+				{
+					"easing": "linear",
+					"position": [
+						4.0,
+						0.0,
+						0.0
+					],
+					"rotation": [
+						0.0,
+						0.0,
+						0.0,
+						1.0
+					],
+					"scale": [
+						1.0,
+						1.0,
+						1.0
+					],
+					"time": 4.0
+				}
+			],
+			"target": "hero",
+			"type": "transform"
+		},
+		{
+			"channel": "smile",
+			"keys": [
+				{
+					"easing": "smooth_step",
+					"time": 1.0,
+					"value": 0.0
+				},
+				{
+					"easing": "linear",
+					"time": 2.0,
+					"value": 1.0
+				}
+			],
+			"target": "hero",
+			"type": "blendshape"
+		},
+		{
+			"channel": "",
+			"keys": [
+				{
+					"clip_id": "sting",
+					"pitch": 1.0,
+					"time": 3.0,
+					"volume": 1.0
+				}
+			],
+			"target": "",
+			"type": "audio"
+		},
+		{
+			"channel": "",
+			"keys": [
+				{
+					"kind": "particle",
+					"name": "sparkle",
+					"payload": "fx_sparkle",
+					"time": 3.5
+				}
+			],
+			"target": "",
+			"type": "event"
+		}
+	],
+	"version": 1
+}
