@@ -33,6 +33,8 @@ applied on sync. TorkEngine follows exactly that model:
   comes later; the engine is built/used by Muse at PC level now, and
   every design choice keeps exported games optimised across
   Android/Windows/Linux.
+- **Default physics: Jolt.** Rapier/Avian/Bullet/ReactPhysics3D/
+  Newton are modular backends chosen per game type (`tork_physics`).
 - **Engine first, game later.** No game work until the engine core
   (build, ECS, export, performance) is verified.
 - **Real implementation, never stub/demo.** Every important module
