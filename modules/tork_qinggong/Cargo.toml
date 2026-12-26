@@ -1,0 +1,9 @@
+[package]
+name = "tork_qinggong"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Wuxia qinggong traversal controller logic for TorkEngine: wall-run, water-skim with ripple events, aerial dash charges, glide, gravity-modifier zones, stamina. Pure state/logic layer above the default Jolt physics character body; does not replace it."
+
+[profile.release]
+opt-level = 3
