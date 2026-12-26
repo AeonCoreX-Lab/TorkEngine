@@ -1,0 +1,30 @@
+diff --git a/main/main.cpp b/main/main.cpp
+index a1352e6..2821b56 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -473,7 +473,7 @@ void Main::print_help_option(const char *p_option, const char *p_description, CL
+ void Main::print_help(const char *p_binary) {
+ 	print_header(true);
+ 	print_help_copyright("Free and open source software under the terms of the MIT license.");
+-	print_help_copyright("(c) 2014-present Godot Engine contributors. (c) 2007-present Juan Linietsky, Ariel Manzur.");
++	print_help_copyright("(c) 2026-present AeonCoreX (TorkEngine). Based on Godot Engine: (c) 2014-present Godot Engine contributors. (c) 2007-present Juan Linietsky, Ariel Manzur.");
+ 
+ 	print_help_title("Usage");
+ 	OS::get_singleton()->print("  %s \u001b[96m[options] [path to \"project.godot\" file]\u001b[0m\n", p_binary);
+diff --git a/version.py b/version.py
+index da7927e..537a144 100644
+--- a/version.py
++++ b/version.py
+@@ -1,9 +1,9 @@
+-short_name = "godot"
+-name = "Godot Engine"
++short_name = "tork"
++name = "TorkEngine"
+ major = 4
+ minor = 8
+ patch = 0
+ status = "stable"
+ module_config = ""
+-website = "https://godotengine.org"
++website = "https://github.com/AeonCoreX-Lab/TorkEngine"
+ docs = "4.8"

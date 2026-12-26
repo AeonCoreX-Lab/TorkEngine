@@ -1,0 +1,9 @@
+{
+  "name": "godot",
+  "repo": "https://github.com/godotengine/godot.git",
+  "tag": "4.8-stable",
+  "commit": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+  "version": "4.8",
+  "pinned": "2026-12-26",
+  "licence": "MIT"
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="#101420"/>
+  <rect x="156" y="96" width="200" height="200" rx="28" fill="#ff7a1a"/>
+  <text x="256" y="248" font-family="sans-serif" font-size="150" font-weight="bold" fill="#101420" text-anchor="middle">T</text>
+  <text x="256" y="420" font-family="sans-serif" font-size="64" font-weight="bold" fill="#f0f4ff" text-anchor="middle">TORK</text>
+</svg>

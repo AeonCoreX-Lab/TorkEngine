@@ -1,0 +1,21 @@
+name: build-linux
+# Manual only: a full Godot editor build is heavy; do not burn minutes on push.
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y scons build-essential pkg-config libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev
+      - name: Fetch pinned upstream
+        run: scripts/fetch-upstream.sh
+      - name: Apply TorkEngine patches
+        run: scripts/apply-patches.sh
+      - name: Build editor (headless-capable)
+        run: scripts/build-linux.sh
+      - name: Headless smoke
+        run: scripts/smoke-headless.sh

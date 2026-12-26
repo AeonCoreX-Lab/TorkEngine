@@ -1,0 +1,5 @@
+upstream/
+bin/
+.godot/
+*.import
+__pycache__/
