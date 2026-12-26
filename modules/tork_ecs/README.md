@@ -1,60 +1,70 @@
-# tork_ecs — ECS simulation core
+# tork_ecs — ECS simulation core (Rust)
 
-Bevy-inspired entity-component-system for TorkEngine, built for large
-simulations (animals, visitors) where Godot's scene tree alone is too
-heavy. Renderer/editor stay Godot's; this module is simulation only.
+Bevy-inspired entity-component-system for TorkEngine, written in Rust
+as a GDExtension (godot-rust), for large simulations where Godot's
+scene tree alone is too heavy. Renderer/editor stay Godot's; this
+module is simulation only. Per engine rules, all new TorkEngine core
+code is Rust and modular — this is one module with a narrow interface.
 
-## Design (what was taken from Bevy, what was not)
+## Design (taken from Bevy as ideas, implemented in our own Rust)
 
-Taken:
 - **ECS + data-oriented storage** — each component type is a sparse
-  column (`entity id -> value`); systems iterate only the data they
-  touch (`tork_world.gd`).
-- **Systems + schedule stages** — plain callables `func(world, delta)`,
-  run in registration order within a stage (`update`, or custom).
-- **Plugins** — modular units with `build(world)` that register their
-  own systems; each builds at most once per world (`tork_plugin.gd`).
-- **Parallel iteration** — `parallel_each` over `WorkerThreadPool` for
-  per-entity work (thread-safe, own-data writes only).
+  column (`entity id -> Variant`); systems iterate only touched data.
+- **Systems + schedule stages + priority** — callables
+  `func(world, delta)`, ordered by (priority, registration).
+- **Resources** — named singletons (clock, weather, economy).
+- **Events** — send during a tick, readable until end of next run.
+- **Change detection** — `changed_since(name, tick)`.
+- **Deferred commands** — `queue_spawn`/`queue_despawn`, applied after
+  the stage, safe from inside systems.
+- **Native fast paths** — e.g. `step_movement(delta)` runs entirely
+  in Rust over the position/velocity columns.
+- **Bridge** — `TorkEcsNode` owns the world, runs the update schedule
+  each frame; simulation never touches the scene tree directly.
 
-Not taken: Bevy's wgpu renderer and Rust codebase. Godot's renderer,
-editor, Jolt physics and export pipeline remain the engine foundation.
+Not taken: Bevy's wgpu renderer/Rust engine codebase. Bevy is
+MIT/Apache dual-licensed; no Bevy code is copied here (see
+`docs/licence-audit.md`).
 
 ## Safety properties
 
-- Entity handles are 64-bit (generation << 32 | id); a stale handle
-  after despawn + id reuse never resolves to the new entity.
-- Query results are sorted by entity id: deterministic iteration order
-  across runs and platforms.
-- Simulation systems never touch the scene tree; `TorkEcsNode`
-  (`tork_ecs_node.gd`) is the bridge that owns the world, runs the
-  schedule each frame, and exposes component data to rendering nodes.
+- 64-bit generational handles; stale handle after despawn + id reuse
+  never resolves.
+- Query results sorted by entity id: deterministic iteration.
+- State behind a RefCell, no borrow held across system calls, so
+  systems may call back into the world.
 
-## Use in a game project
+## Build and use
 
 ```sh
-scripts/install-ecs.sh /path/to/game-project   # copies into addons/tork_ecs
+scripts/build-ecs.sh                       # cargo release -> bin/
+scripts/install-ecs.sh /path/to/project     # -> addons/tork_ecs/
 ```
 
 ```gdscript
-const WorldScript := preload("res://addons/tork_ecs/tork_world.gd")
-var world := WorldScript.new()
+var world := TorkWorld.new()
 var animal := world.spawn({&"position": Vector2.ZERO, &"hunger": 0.0})
-world.add_system(&"movement", func(w, delta):
-    for handle in w.query([&"position", &"velocity"]):
-        w.set_component(handle, &"position",
-            w.get_component(handle, &"position")
-            + w.get_component(handle, &"velocity") * delta))
+world.add_system(&"hunger", func(w, delta):
+    for handle in w.query([&"hunger"]):
+        w.set_component(handle, &"hunger",
+            float(w.get_component(handle, &"hunger")) + delta),
+    &"update", 0)
 world.run_schedule(&"update", delta)
 ```
 
-## Honest limits (v1)
+## Measured performance (this machine, 2026-12-26, examples/bench)
 
-- GDScript implementation: fast enough to design against, not the final
-  performance story. Hot columns can move to a C++ GDExtension later
-  behind the same API when profiling on a real phone demands it.
-- Component values are Variants; no archetype packing or change
-  detection yet. Add only when a measured bottleneck asks for it.
-- Verified by `examples/smoke` headless scenario: 1000 entities,
-  movement + plugin hunger systems, parallel iteration checksum,
-  despawn/stale-handle, bridge node (`ECS_SMOKE_OK`).
+- 10,000 entities: spawn 37 ms, native movement step 1.25 ms
+- 50,000 entities: spawn 203 ms, native movement step 6.23 ms
+
+For contrast the earlier GDScript prototype needed ~111 ms/step at
+10k entities for the same work in script systems — the reason the
+core is Rust. Numbers are regression tracking, not marketing claims.
+
+## Honest limits
+
+- Component values are Variants; no archetype packing or typed columns
+  yet. Add only when bench numbers demand it.
+- Linux x86_64 library built and smoke-verified locally; Windows and
+  Android libraries build in CI (export workflow) — not yet verified
+  on a real phone.
