@@ -1,0 +1,9 @@
+[package]
+name = "tork_texstream"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Async texture mip streaming manager for TorkEngine: texture registry, camera-distance desired-mip computation, VRAM budget with LRU eviction, prioritised request queue and residency stats (state machine and planning; no IO or GPU)"
+
+[profile.release]
+opt-level = 3
