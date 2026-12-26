@@ -1,0 +1,106 @@
+name: native-synth
+# Manual / path-scoped: builds libpd and SoLoud from pinned
+# sources and link-tests tork_synth (libpd-ffi, soloud-ffi).
+# Both are opt-in; the own synth stays the default tier.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-synth.yml"
+      - "modules/tork_synth/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-synth
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # libpd pin: 0.16.1, BSD-3-Clause verified 2026-12-26.
+      LIBPD_TAG: "0.16.1"
+      # SoLoud pin: master commit, zlib/libpng verified 2026-12-26.
+      SOLOUD_COMMIT: e82fd32c1f62183922f08c14c814a02b58db1873
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch libpd source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: libpd/libpd
+          ref: ${{ env.LIBPD_TAG }}
+          path: libpd-src
+          submodules: recursive
+      - name: Fetch SoLoud source (pinned commit)
+        uses: actions/checkout@v4
+        with:
+          repository: jarikomppa/soloud
+          ref: ${{ env.SOLOUD_COMMIT }}
+          path: soloud-src
+      - name: Verify licence files at the pins
+        run: |
+          grep -q "Standard Improved BSD License" libpd-src/LICENSE.txt
+          grep -q "zlib/libpng license" soloud-src/LICENSE
+      - name: Build libpd static library from source
+        run: |
+          set -o pipefail
+          make -C libpd-src STATIC=true libpd -j4 2>&1 | tee /tmp/libpd-build.log || {
+            grep -m 20 -E 'error:' /tmp/libpd-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          mkdir -p synth-artifact
+          cp libpd-src/libs/libpd.a synth-artifact/
+          cp libpd-src/LICENSE.txt synth-artifact/LICENSE-libpd.txt
+          nm synth-artifact/libpd.a | grep -q " T libpd_init"
+      - name: Build SoLoud static library from source (null driver)
+        run: |
+          set -o pipefail
+          # Core + C API + wav audiosource + filters + null
+          # backend only: no audio-device backend is linked,
+          # the engine pulls samples via Soloud_mix.
+          mkdir -p soloud-objs
+          fail=0
+          for src in soloud-src/src/core/*.cpp \
+                     soloud-src/src/c_api/*.cpp \
+                     soloud-src/src/backend/null/*.cpp \
+                     soloud-src/src/audiosource/wav/*.cpp \
+                     soloud-src/src/filter/*.cpp; do
+            obj="soloud-objs/$(echo "$src" | tr '/' '_').o"
+            g++ -std=c++17 -O2 -fPIC -w \
+              -DWITH_NULL -I soloud-src/include \
+              -c "$src" -o "$obj" 2>/tmp/soloud-cc.log || {
+              echo "::error::compiling $src failed"
+              head -20 /tmp/soloud-cc.log | while IFS= read -r line; do echo "::error::$line"; done
+              fail=1; break
+            }
+          done
+          [ "$fail" = 0 ] || exit 1
+          ar rcs synth-artifact/libsoloud.a soloud-objs/*.o
+          cp soloud-src/LICENSE synth-artifact/LICENSE-soloud.txt
+          ls -la synth-artifact
+          nm synth-artifact/libsoloud.a | grep -q " T Soloud_create"
+          nm synth-artifact/libsoloud.a | grep -q " T Soloud_mix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libsynth-linux-x64-libpd0.16.1-soloud-pinned
+          path: synth-artifact/
+          if-no-files-found: error
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Synth tests (features off)
+        working-directory: modules/tork_synth
+        run: cargo test
+      - name: Link-test tork_synth (libpd-ffi + soloud-ffi)
+        working-directory: modules/tork_synth
+        env:
+          TORK_LIBPD_LIB_DIR: ${{ github.workspace }}/synth-artifact
+          TORK_SOLOUD_LIB_DIR: ${{ github.workspace }}/synth-artifact
+        run: |
+          set -o pipefail
+          cargo test --features libpd-ffi,soloud-ffi --test native_synth -- --nocapture \
+            2>&1 | tee /tmp/synth-test.log || {
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined' /tmp/synth-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q LIBPD_NATIVE_OK /tmp/synth-test.log
+          grep -q SOLOUD_NATIVE_OK /tmp/synth-test.log
