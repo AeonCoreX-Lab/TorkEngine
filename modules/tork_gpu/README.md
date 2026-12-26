@@ -1,0 +1,79 @@
+# tork_gpu — GPU wiring layer
+
+Own Rust implementation, zero dependencies. TorkEngine has exactly
+one renderer: Godot's RenderingDevice (Vulkan). The engine modules
+(`tork_hiz`, `tork_postfx`, `tork_upscale`, `tork_ocean`,
+`tork_particle`, `tork_foliage`, `tork_deform`, `tork_gi`) define
+CPU reference logic and pass contracts; this crate wires those
+passes into one frame graph that the Godot-side harness in `gpu/`
+(at the repository root) executes.
+
+## What it does
+
+- **Render pass graph** (`graph.rs`): declare named resources
+  (transient or imported/persistent) and passes with explicit
+  read/write/read-write uses; compile to a schedule. Explicit
+  `depends_on` edges reorder passes; cycles are a typed error.
+- **Automatic barrier insertion**: read-after-write,
+  write-after-write and write-after-read hazards between dependent
+  dispatches become barrier steps in the schedule (the harness's
+  `compute_list_add_barrier` points). Read-after-read needs none.
+  With `CompileOptions { auto_barriers: false }` any hazard is a
+  `GraphError::HazardWithoutBarrier` instead, for auditing
+  hand-synchronised schedules.
+- **Resource lifetimes**: first/last scheduled use per resource,
+  plus greedy transient aliasing — transients with disjoint
+  lifetimes share a backing-allocation slot, and
+  `aliased_transient_bytes()` reports the peak the harness must
+  reserve. Imported resources are never aliased.
+- **Dispatch sizing** (`pass.rs`): workgroup counts by ceiling
+  division per axis, exactly the triple handed to
+  `compute_list_dispatch`.
+- **PSO prewarm plan**: every pass's pipeline, priority-ordered
+  (critical first, schedule order breaks ties), with compile-cost
+  estimates and a hard-limit budget filter. Integration point:
+  feed entries to `tork_pso`'s `PrewarmQueue` during loading;
+  `PrewarmPriority` mirrors `tork_pso::Priority` by discriminant
+  so this crate needs no dependency on it.
+- **Standard Tork frame preset** (`preset.rs`): pass descriptors
+  mirroring the existing modules in frame order — ocean FFT
+  (`tork_ocean`), deform (`tork_deform`), foliage bend
+  (`tork_foliage`), particle integrate (`tork_particle`), GI
+  update (`tork_gi`), Hi-Z build (`tork_hiz`), postfx
+  (`tork_postfx`), FSR upscale (`tork_upscale`). Every stage can
+  be disabled and the graph re-wires around it. FSR is the
+  default upscale backend; XeSS is opt-in only
+  (`UpscaleBackend::XeSsOptIn`) and never appears by default, and
+  there is no FleX pass (physics defaults to Jolt; FleX is never
+  a default).
+
+Validation errors are typed (`error.rs`): duplicate names,
+undeclared resources, unknown dependencies, conflicting uses,
+invalid workgroups, empty dispatches, dependency cycles,
+uninitialized transient reads, and hazards without barriers.
+
+## Verification
+
+`cargo test` — 20 integration tests plus 1 doctest cover dispatch
+sizing, scheduling/reordering, all three hazard kinds, barrier
+placement in the step list, lifetimes, aliasing (disjoint share,
+overlapping don't), every validation error, the preset wiring
+order and module mapping, default-backend rules (no XeSS/FleX),
+stage-disable rewiring, and the prewarm plan ordering/budget.
+
+## Honest limits
+
+- The graph logic is **CPU-verified only**. No GPU dispatch has
+  run in the development VM — it has no GPU. Actual dispatch
+  verification needs a real device (phone/Kaggle) and is queued.
+- Single-queue model: one compute list, full barriers. No
+  async-compute overlap, no per-resource layout/state tracking
+  beyond hazard kind, no split barriers.
+- Aliasing is interval-based slot assignment, not a real
+  allocator: no size-class reuse policy, fragmentation handling,
+  or format-compatibility checks between slot members.
+- The preset describes passes whose shaders do not all exist yet
+  (ocean, deform, GI, postfx, upscale descriptors are wiring
+  contracts; Hi-Z, foliage and particle shaders live in `gpu/`).
+- Compile-cost estimates in the prewarm plan are placeholders
+  until measured on device.
