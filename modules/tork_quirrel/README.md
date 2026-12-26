@@ -11,15 +11,17 @@ default scripting path: the module is off unless a project opts
 in, and enabling it is a build decision, not a runtime toggle.
 
 The host layer here is TorkEngine's own Rust implementation, zero
-dependencies, MIT (this crate). No Quirrel source is vendored,
-copied, or linked yet.
+dependencies, MIT (this crate). No Quirrel source is vendored or
+copied; with the `quirrel-ffi` feature the VM is built from the
+pinned upstream source and linked through our own bridge.
 
 ## Licence (verified from the primary source)
 
 - Upstream repository: <https://github.com/GaijinEntertainment/quirrel>
-  (default branch `master`, checked 2026-12-26 at commit
-  `8d091e3858e4cdfc33a5d52a6a12c417f683954f`; GitHub reports the
-  licence as MIT).
+- **Pin: commit `8d091e3858e4cdfc33a5d52a6a12c417f683954f`**
+  (v4.57.4 cumulative update), checked 2026-12-26; GitHub reports
+  the licence as MIT. The CI workflow re-verifies the copyright
+  lines in `COPYRIGHT` at this exact commit before building.
 - There is **no `LICENSE` file** in the repository root; the
   licence text lives in the root **`COPYRIGHT`** file. It is the
   standard MIT permission text (SPDX: `MIT`), under two copyright
@@ -63,39 +65,69 @@ is queued.
 
 ## Native bridge and the `quirrel-ffi` feature
 
-`native/tork_quirrel.h` declares the C ABI for the future C++
-bridge (VM create with stack slots + GC threshold / destroy,
-function, generator and class registration, module load with
-sandbox limits + diagnostic callback, call by name, generator
-resume, cycle collection). The Rust declarations in `src/ffi.rs`
-mirror it.
+`native/tork_quirrel.h` declares the C ABI and
+`native/tork_quirrel_bridge.cpp` implements it against the real
+Quirrel VM public C API (`include/squirrel.h`): VM create with
+stack slots + GC threshold / destroy, function, generator and
+class registration, module load (compile + top-level run) with
+sandbox limits + diagnostic callback, call by name (with integer
+result), generator start/resume, and cycle collection
+(`sq_collectgarbage`). The Rust `NativeVm` in `src/ffi.rs` wraps
+it; `compile_module` creates a VM, loads the entry file and drops
+the VM.
+
+Sandbox surface: only the math and string standard libraries are
+registered. No io/system/blob/datetime library is exposed, so
+scripts get no ambient file or OS access; host capabilities
+arrive only through the binding registry. Live generators are
+capped by the sandbox limit in the bridge, and `call_int`
+enforces the wall-clock budget after the call returns (Quirrel
+has no pre-emptive fuel hook in its public C API, so fuel/heap
+remain host-side budget accounting — stated, not hidden).
 
 There is **no build-script stub and no silent fallback**:
 
 - Feature off (default): VM entry points return
   `Error::FeatureDisabled`.
-- Feature on (`--features quirrel-ffi`): until the real Quirrel
-  C++ VM build/link lands, they return the typed
-  `Error::NotImplemented("Quirrel VM compile/load ...")`.
+- Feature on (`--features quirrel-ffi`): `build.rs` compiles the
+  bridge and links `libsquirrel.a`, `libsqstdlib.a` and
+  `libquirrel-compiler.a` from `$TORK_QUIRREL_LIB_DIR`, with
+  headers from `$TORK_QUIRREL_INCLUDE_DIR` (the pinned source
+  checkout root). Missing env vars fail the build loudly with
+  instructions.
 
-## Honest limits (queued, not done)
+Build the VM from the pinned source:
 
-- The Quirrel VM is **not built or linked**: no script actually
-  compiles or runs through this module yet. Building/linking the
-  C++ VM (CMake upstream; developed in the Dagor engine tree and
-  synced to the standalone repository in batches), implementing
-  the bridge `.cpp`, and wiring fuel/time/heap/stack enforcement
-  plus the cycle collector into the native runtime are queued
-  work.
+```sh
+git clone https://github.com/GaijinEntertainment/quirrel
+git -C quirrel checkout 8d091e3858e4cdfc33a5d52a6a12c417f683954f
+cmake -S quirrel -B quirrel-build -DCMAKE_BUILD_TYPE=Release
+cmake --build quirrel-build --target squirrel sqstdlib quirrel-compiler
+export TORK_QUIRREL_LIB_DIR=$PWD/quirrel-build/lib
+export TORK_QUIRREL_INCLUDE_DIR=$PWD/quirrel
+cargo test --features quirrel-ffi
+```
+
+CI proof: `.github/workflows/native-quirrel.yml` (manual
+dispatch, pinned `ubuntu-24.04`) builds the VM from the pinned
+source, verifies the licence file and symbols, then runs the
+host-layer suite plus `tests/native_vm.rs`, which compiles a
+real `.nut` module, calls functions (42, class method 7),
+resumes a generator (1, 2, 3) and runs the cycle collector.
+
+## Honest limits
+
 - Bytecode caching and static analysis are manifest capabilities
-  only; neither pipeline exists here yet.
+  only; the bridge compiles from source on load.
+- Fuel/heap/call-depth are host-side budgets (see above), not
+  pre-emptive VM enforcement.
 - Registry/editor integration (module toggle entry) is handled
-  outside this crate and is not part of this change.
+  outside this crate.
 
 ## Tests
 
 ```sh
 export PATH=$HOME/.cargo/bin:$PATH
 cargo test                           # host layer, feature off
-cargo test --features quirrel-ffi    # same suite, typed NotImplemented path
+cargo test --features quirrel-ffi    # + native VM smoke (needs env above)
 ```
