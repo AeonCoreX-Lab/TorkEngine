@@ -4,8 +4,10 @@ Ten add-on modules with verified licence, honest status, and
 integration path (`src/lib.rs` MODULES table, tested). Default
 physics stays Jolt.
 
-- **Integrated now:** meshoptimizer (MIT) via Rust `meshopt` crate —
-  mesh simplification tested on an 800-triangle grid.
+- **Integrated now:** meshoptimizer (MIT, mesh simplification
+  tested), LZ4 (BSD-2, lz4_flex roundtrip tested),
+  WaveFunctionCollapse + FastNoiseLite-style noise (own Rust in
+  `tork_procgen`, MIT references, no samples shipped).
 - **Godot addons (pin release, install into project):** LimboAI
   (MIT, behavior trees/state machines, Godot 4.8), Terrain3D (MIT,
   clipmap terrain; verify 4.8 build before pinning).
