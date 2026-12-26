@@ -119,3 +119,7 @@ acceptance needed for TorkEngine.
   Intel XeSS: Intel Simplified Software License (verified) — binary
   redistributable unmodified, NOT open source; ship Intel notices.
   Both queued as Godot Vulkan RenderingDevice compositor passes.
+
+- SPlisHSPlasH MIT (verified; extern deps separate). NVIDIA FleX:
+  proprietary EULA to verify — own PBF implementation preferred.
+  Custom FFT ocean compute shader: own code, GPU port of tork_ocean.
