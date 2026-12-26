@@ -68,6 +68,16 @@ jobs:
           #ifndef _countof
           #define _countof(a) (sizeof(a) / sizeof((a)[0]))
           #endif
+          inline int wcscpy_s(wchar_t* dst, std::size_t n, const wchar_t* src) {
+              if (!dst || !src || n == 0) return 22;
+              std::wcsncpy(dst, src, n - 1);
+              dst[n - 1] = L'\0';
+              return 0;
+          }
+          template <std::size_t N>
+          inline int wcscpy_s(wchar_t (&dst)[N], const wchar_t* src) {
+              return wcscpy_s(dst, N, src);
+          }
           EOF
           # Component target source set: PRIVATE_SOURCES
           # (components/fsr3upscaler/*.cpp) + SHARED_SOURCES
@@ -79,7 +89,10 @@ jobs:
           i=0
           for src in $sources; do
             i=$((i+1))
-            g++ -std=c++17 -O2 -fPIC -w -include fsr-objs/tork_fsr_compat.h \
+            # -fshort-wchar: the SDK's private context only fits its
+            # 512 KiB public context with 2-byte wchar_t (its
+            # designed ABI); 4-byte wchar_t trips its static_assert.
+            g++ -std=c++17 -O2 -fPIC -fshort-wchar -w -include fsr-objs/tork_fsr_compat.h \
               -Ifsr-src/sdk/include \
               -Ifsr-src/sdk/src/shared \
               -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-build.log || {
