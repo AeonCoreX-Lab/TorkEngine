@@ -99,3 +99,13 @@ acceptance needed for TorkEngine.
 - ozz-animation, RVO2, GameNetworkingSockets: verify licence from
   source before use. NVIDIA Blast/Flow: BSD-3 historically in the
   PhysX repo; pin version and verify.
+
+- WaveFunctionCollapse MIT (verified; sample tilesets excluded) —
+  own solver in tork_procgen. FastNoiseLite MIT (verified) — own
+  fractal noise in tork_procgen.
+- Learned Motion Matching: reference code MIT (orangeduck,
+  verified); LAFAN1 dataset CC BY-NC-ND — never for commercial
+  games. Queued; needs own mocap data.
+- Basis Universal Apache-2.0 (verified, Binomial LLC; ship NOTICE).
+  Queued. LZ4 BSD-2-Clause lib (verified) — integrated via
+  lz4_flex, roundtrip tested.
