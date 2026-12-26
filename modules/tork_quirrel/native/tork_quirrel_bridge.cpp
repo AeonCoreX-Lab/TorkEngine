@@ -296,6 +296,12 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     if (SQ_FAILED(sq_compile(vm, source.c_str(),
                              static_cast<SQInteger>(source.size()),
                              entry_path, SQTrue))) {
+        if (self->last_error.empty()) {
+            self->last_error = std::string("sq_compile failed for ") +
+                               entry_path + " (" +
+                               std::to_string(source.size()) + " bytes)";
+            self->diag(self->last_error);
+        }
         sq_settop(vm, top);
         return -3;
     }
