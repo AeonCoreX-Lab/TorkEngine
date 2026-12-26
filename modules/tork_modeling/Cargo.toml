@@ -1,0 +1,9 @@
+[package]
+name = "tork_modeling"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "In-editor mesh modeling core for TorkEngine: primitives, extrusion, lathe, SDF booleans with marching-tetrahedra extraction (own implementation)"
+
+[profile.release]
+opt-level = 3
