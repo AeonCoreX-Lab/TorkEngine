@@ -92,7 +92,7 @@ jobs:
           GODOT_BIN: /tmp/godot/Godot_v4.8-stable_linux.x86_64
         run: |
           sh scripts/install-ecs.sh examples/smoke
-          sh scripts/export.sh Android
+          ls examples/smoke/android/build; sh -x scripts/export.sh Android
       - uses: actions/upload-artifact@v4
         with:
           name: tork-smoke-android
