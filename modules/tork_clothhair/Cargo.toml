@@ -1,0 +1,9 @@
+[package]
+name = "tork_clothhair"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Cloth/hair spring-bone chain solver for TorkEngine: verlet/XPBD-style particle chains, capsule collider push-out, wind, stiffness/damping, robe and hair presets. CPU reference layer above the default Jolt physics; does not replace it."
+
+[profile.release]
+opt-level = 3
