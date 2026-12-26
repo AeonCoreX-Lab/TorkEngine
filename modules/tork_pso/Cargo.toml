@@ -1,0 +1,9 @@
+[package]
+name = "tork_pso"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pipeline state object (PSO) cache and budgeted shader pre-warming for TorkEngine: stable descriptor hashing, hit/miss stats, prioritised pre-warm queue and a versioned, checksummed disk-cache manifest"
+
+[profile.release]
+opt-level = 3
