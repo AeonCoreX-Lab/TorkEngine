@@ -2,7 +2,7 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 62);
+    assert_eq!(MODULES.len(), 74);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
@@ -11,7 +11,7 @@ fn registry_complete_and_honest() {
                  "FidelityFX FSR 3.1", "Intel XeSS", "SPlisHSPlasH",
                  "NVIDIA FleX / PBF", "FFT Ocean Compute", "XPBD Solver",
                  "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
-                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection", "Hi-Z GPU Occlusion Culling", "Contact Shadows / CAS / SSGI", "Unified Input / Haptics", "Hardware Auto-Tier Scalability", "Localization / Accessibility", "Scene Diff / Asset Lock", "Vehicle & Tire Physics Gem", "Rollback Netcode / Replay", "Structural Integrity", "AI Perception / EQS", "Active Ragdoll", "Quadruped Locomotion", "Living Ecosystem AI", "Foliage Interaction / Fire", "Persistent World / Encounters", "Encrypted VFS / Delta Patch", "Interactive Music", "GPU Particles / 2D Skeletal"] {
+                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection", "Hi-Z GPU Occlusion Culling", "Contact Shadows / CAS / SSGI", "Unified Input / Haptics", "Hardware Auto-Tier Scalability", "Localization / Accessibility", "Scene Diff / Asset Lock", "Vehicle & Tire Physics Gem", "Rollback Netcode / Replay", "Structural Integrity", "AI Perception / EQS", "Active Ragdoll", "Quadruped Locomotion", "Living Ecosystem AI", "Foliage Interaction / Fire", "Persistent World / Encounters", "Encrypted VFS / Delta Patch", "Interactive Music", "GPU Particles / 2D Skeletal", "Anime / NPR Shading", "Parkour / Grapple Traversal", "Procedural City / Traffic", "Cloth / Hair Spring-Bone", "Qinggong Traversal", "Martial Combat Timing", "Social Memory / Bounty", "Flight-Sim Profile", "VAT / Impostor Crowd", "Vehicle Crash Deformation", "Witness / Wanted AI", "Mega-City Streaming / Buoyancy / Interest"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -24,7 +24,7 @@ fn registry_complete_and_honest() {
                      "SPlisHSPlasH", "NVIDIA FleX / PBF",
                      "XPBD Solver", "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
                      "Pure Data (libpd)", "SoLoud",
-                     "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection", "Hi-Z GPU Occlusion Culling", "Contact Shadows / CAS / SSGI", "Unified Input / Haptics", "Hardware Auto-Tier Scalability", "Localization / Accessibility", "Scene Diff / Asset Lock", "Vehicle & Tire Physics Gem", "Rollback Netcode / Replay", "Structural Integrity", "AI Perception / EQS", "Active Ragdoll", "Quadruped Locomotion", "Living Ecosystem AI", "Foliage Interaction / Fire", "Persistent World / Encounters", "Encrypted VFS / Delta Patch", "Interactive Music", "GPU Particles / 2D Skeletal"]);
+                     "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection", "Hi-Z GPU Occlusion Culling", "Contact Shadows / CAS / SSGI", "Unified Input / Haptics", "Hardware Auto-Tier Scalability", "Localization / Accessibility", "Scene Diff / Asset Lock", "Vehicle & Tire Physics Gem", "Rollback Netcode / Replay", "Structural Integrity", "AI Perception / EQS", "Active Ragdoll", "Quadruped Locomotion", "Living Ecosystem AI", "Foliage Interaction / Fire", "Persistent World / Encounters", "Encrypted VFS / Delta Patch", "Interactive Music", "GPU Particles / 2D Skeletal", "Anime / NPR Shading", "Parkour / Grapple Traversal", "Procedural City / Traffic", "Cloth / Hair Spring-Bone", "Qinggong Traversal", "Martial Combat Timing", "Social Memory / Bounty", "Flight-Sim Profile", "VAT / Impostor Crowd", "Vehicle Crash Deformation", "Witness / Wanted AI", "Mega-City Streaming / Buoyancy / Interest"]);
 }
 
 #[test]
