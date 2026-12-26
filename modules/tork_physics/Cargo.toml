@@ -3,7 +3,7 @@ name = "tork_physics"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Bullet/Avian/ReactPhysics3D/Newton/PhysX (opt-in, queued)"
+description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian-style XPBD (own ECS-style solver, opt-in), Bullet/ReactPhysics3D/Newton/PhysX (opt-in, queued)"
 
 # One feature per backend; a game compiles only the engines it uses.
 # Runtime selection is Backend + create_world() in src/backend.rs:
@@ -22,11 +22,16 @@ default = ["jolt", "rapier"]
 jolt = []
 # Implemented here (RapierWorld).
 rapier = ["dep:rapier3d"]
+# Avian-style XPBD backend, implemented here (AvianStyleWorld):
+# own ECS-style solver following Avian's API concepts. NOT the
+# upstream avian3d crate -- that requires the Bevy ECS (second
+# ECS beside Godot/tork_ecs), so no dependency is pulled in.
+# Opt-in only; default physics stays Jolt.
+avian = []
 # Queued backends: features exist so games can declare intent and
 # get a typed NotImplemented error instead of a silent fallback.
 # Enabling one today pulls no dependency and links no engine.
 bullet = []
-avian = []
 reactphysics3d = []
 newton = []
 physx = []
@@ -43,6 +48,10 @@ required-features = ["rapier"]
 [[test]]
 name = "physics"
 required-features = ["rapier"]
+
+[[test]]
+name = "avian"
+required-features = ["avian"]
 
 [profile.release]
 opt-level = 3
