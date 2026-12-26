@@ -7,9 +7,8 @@
 #include "tork_quirrel.h"
 
 #include <squirrel.h>
+#include <sqmodules.h>
 #include <sqstdaux.h>
-#include <sqstdmath.h>
-#include <sqstdstring.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -36,6 +35,15 @@ struct Generator {
 
 struct tork_quirrel_vm {
     HSQUIRRELVM vm = nullptr;
+    // Quirrel scripts are modules: compilation goes through
+    // SqModules (bindings, imports, base lib), not bare
+    // sq_compile, which has no bindings table to resolve
+    // against. Only math/string native modules are registered
+    // (sandbox: no io/system/blob/datetime ambient access);
+    // host functions arrive via the "tork_host" native module.
+    DefSqModulesFileAccess* file_access = nullptr;
+    SqModules* modules = nullptr;
+    Sqrat::Table host_table;
     uint64_t gc_threshold = 0;
     tork_quirrel_limits limits{};
     bool has_limits = false;
@@ -131,6 +139,18 @@ int32_t register_closure(tork_quirrel_vm* self, const char* signature,
     sq_setnativeclosurename(vm, -1, name.c_str());
     const SQRESULT rc = sq_set(vm, -3);
     sq_pop(vm, 1);  // root table
+    if (SQ_SUCCEEDED(rc)) {
+        // Same closure in the tork_host native module, which is
+        // what module scripts can actually import:
+        //   from "tork_host" import name
+        sq_pushobject(vm, self->host_table.GetObject());
+        sq_pushstring(vm, name.c_str(), -1);
+        sq_pushstring(vm, name.c_str(), -1);
+        sq_newclosure(vm, host_trampoline, 1);
+        sq_setnativeclosurename(vm, -1, name.c_str());
+        sq_set(vm, -3);
+        sq_pop(vm, 1);
+    }
     return SQ_SUCCEEDED(rc) ? 0 : -3;
 }
 
@@ -210,13 +230,16 @@ tork_quirrel_vm* tork_quirrel_create(uint32_t stack_slots,
     // After sqstd_seterrorhandlers: it installs its own handlers,
     // and compile diagnostics must land in last_error.
     sq_setcompilererrorhandler(self->vm, compiler_error);
-    // Sandbox surface: math + string libraries only. No io, system,
-    // blob or datetime registration — scripts get no ambient file
-    // or OS access; host capabilities arrive via the registry.
-    sq_pushroottable(self->vm);
-    sqstd_register_mathlib(self->vm);
-    sqstd_register_stringlib(self->vm);
-    sq_pop(self->vm, 1);
+    self->file_access = new DefSqModulesFileAccess();
+    self->modules = new SqModules(self->vm, self->file_access);
+    // Sandbox surface: math + string native modules only. No io,
+    // system, blob or datetime registration — scripts get no
+    // ambient file or OS access; host capabilities arrive via
+    // the tork_host native module.
+    self->modules->registerMathLib();
+    self->modules->registerStringLib();
+    self->host_table = Sqrat::Table(self->vm);
+    self->modules->addNativeModule("tork_host", self->host_table);
     return self;
 }
 
@@ -225,6 +248,9 @@ void tork_quirrel_destroy(tork_quirrel_vm* self) {
     for (auto& [id, gen] : self->generators) {
         sq_release(self->vm, &gen.object);
     }
+    self->host_table = Sqrat::Table();
+    delete self->modules;
+    delete self->file_access;
     sq_close(self->vm);
     delete self;
 }
@@ -284,36 +310,33 @@ int32_t tork_quirrel_load_module(tork_quirrel_vm* self,
     }
     self->on_diagnostic = on_diagnostic;
     self->diagnostic_user_data = user_data;
-    std::ifstream in(entry_path, std::ios::binary);
-    if (!in) {
-        self->last_error = std::string("cannot open ") + entry_path;
-        self->diag(self->last_error);
-        return -2;
-    }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    const std::string source = ss.str();
-    HSQUIRRELVM vm = self->vm;
-    const SQInteger top = sq_gettop(vm);
-    if (SQ_FAILED(sq_compile(vm, source.c_str(),
-                             static_cast<SQInteger>(source.size()),
-                             entry_path, SQFalse))) {
+    Sqrat::Object exports;
+    std::string err;
+    if (!self->modules->reloadModule(entry_path, true, "__main__",
+                                     exports, err)) {
+        self->last_error = err.empty() ? self->last_error : err;
         if (self->last_error.empty()) {
-            self->last_error = std::string("sq_compile failed for ") +
-                               entry_path + " (" +
-                               std::to_string(source.size()) + " bytes)";
-            self->diag(self->last_error);
+            self->last_error = std::string("module load failed: ") + entry_path;
         }
-        sq_settop(vm, top);
+        self->diag(self->last_error);
         return -3;
     }
-    sq_pushroottable(vm);
-    const SQRESULT rc = sq_call(vm, 1, SQFalse, SQTrue);
-    sq_settop(vm, top);
-    if (SQ_FAILED(rc)) {
-        self->last_error = "module top-level execution failed";
-        self->diag(self->last_error);
-        return -4;
+    // Module exports (the script's returned table) become root
+    // slots so call_int/start_generator can reach them by name.
+    HSQUIRRELVM vm = self->vm;
+    if (!exports.IsNull()) {
+        const SQInteger top = sq_gettop(vm);
+        sq_pushroottable(vm);
+        sq_pushobject(vm, exports.GetObject());
+        sq_pushnull(vm);
+        while (SQ_SUCCEEDED(sq_next(vm, -2))) {
+            // stack: root, exports, iter, key, value
+            sq_push(vm, -2);
+            sq_push(vm, -2);
+            sq_set(vm, -6);
+            sq_pop(vm, 2);
+        }
+        sq_settop(vm, top);
     }
     return 0;
 }
