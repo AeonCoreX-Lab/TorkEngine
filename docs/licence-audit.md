@@ -123,3 +123,19 @@ acceptance needed for TorkEngine.
 - SPlisHSPlasH MIT (verified; extern deps separate). NVIDIA FleX:
   proprietary EULA to verify — own PBF implementation preferred.
   Custom FFT ocean compute shader: own code, GPU port of tork_ocean.
+
+- XPBD solver: own implementation from Macklin et al. papers
+  (2016/2019) in modules/tork_xpbd. No third-party code.
+- Runtime Virtual Texturing / deformation: own implementation
+  in modules/tork_deform (CPU reference + own GLSL compute
+  stamp; GPU verification queued).
+- Ink (Inkle): MIT (verified 2026-12-26, inkle/ink). Queued:
+  inklecate JSON + Rust runtime.
+- Yarn Spinner: MIT (verified 2026-12-26,
+  YarnSpinnerTool/YarnSpinner; YarnSpinner-Rust Apache-2.0;
+  YarnSpinner-Godot MIT). Godot addon path, pin before use.
+- Pure Data (libpd): BSD-3-Clause (verified 2026-12-26,
+  libpd/libpd + pure-data). Queued C FFI; ship BSD notice.
+- SoLoud: zlib/libpng (verified 2026-12-26,
+  jarikomppa/soloud LICENSE; bundled third-party libs vary,
+  all liberal, no binary attribution required). Queued C FFI.
