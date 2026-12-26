@@ -1,0 +1,17 @@
+[package]
+name = "tork_audio_spatial"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Spatial audio for TorkEngine: batched pure-Rust HRTF-ish panning/distance/occlusion model, opt-in Steam Audio FFI behind a cargo feature"
+
+[features]
+default = []
+# Opt-in only, never default. Enables the Steam Audio C-API FFI in
+# src/ffi.rs and links libphonon from $TORK_STEAM_AUDIO_LIB_DIR
+# (see build.rs and README). Build Steam Audio from the pinned
+# source with IPP off; do not ship Valve's prebuilt binary.
+steam-audio = []
+
+[profile.release]
+opt-level = 3
