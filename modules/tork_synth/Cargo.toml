@@ -6,3 +6,8 @@ license = "MIT"
 description = "TorkEngine procedural synth: oscillators, ADSR, biquad filter, delay (own Rust implementation, SoLoud/libpd-inspired)"
 
 [dependencies]
+
+[features]
+# Opt-in native paths; own synth is the always-available tier.
+libpd-ffi = []
+soloud-ffi = []
