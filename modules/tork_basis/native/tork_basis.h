@@ -1,6 +1,6 @@
 /* tork_basis.h — C ABI for the TorkEngine <-> Basis Universal
  * bridge. Implemented by native/tork_basis_bridge.cpp against
- * the upstream Basis Universal pure C API (bu_*/bt_* in
+ * the upstream Basis Universal pure C API (bu_ and bt_ in
  * encoder/basisu_wasm_api.h and basisu_wasm_transcoder_api.h;
  * Binomial LLC, Apache-2.0; pin in the crate README). Without
  * the `basis-ffi` feature nothing is linked and Rust entry
