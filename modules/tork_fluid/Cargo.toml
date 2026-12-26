@@ -1,0 +1,9 @@
+[package]
+name = "tork_fluid"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Position Based Fluids (SPH/PBF) particle fluid for TorkEngine, own implementation"
+
+[profile.release]
+opt-level = 3
