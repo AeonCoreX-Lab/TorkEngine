@@ -6,7 +6,7 @@
 //! implementation following Bullet's solver concepts: a sequential-impulse constraint
 //! solver with split-impulse positional correction and
 //! deactivation (sleeping) of slow bodies.
-//! Upstream Bullet is zlib-licensed (Extras/ThirdPartyLibs excluded) — verify from source before linking any upstream code; none is linked or copied here.
+//! Upstream Bullet is zlib-licensed (tag 3.25, Extras/ThirdPartyLibs excluded, verified 2026-12-26); the real engine is the separate `bullet-upstream` feature — none is linked or copied here.
 //!
 //! Shared limits (see `impulse_core`): translation only — no
 //! rotation/angular dynamics (boxes axis-aligned, capsules
