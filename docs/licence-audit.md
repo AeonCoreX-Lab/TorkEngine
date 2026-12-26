@@ -69,3 +69,9 @@ acceptance needed for TorkEngine.
   Study only so far; no Dagor code taken. If code is ever ported, the
   BSD notice goes into NOTICE and this audit in the same commit.
 - **EdenSpark**: proprietary service terms, no code reuse. Nothing taken.
+- **O3DE cloned** (shallow, `~/workspace/study/o3de`, outside this
+  repo): `LICENSE.txt` read in the clone — **Apache License 2.0 or
+  MIT at the user's option**, contributions under both. Third-party
+  components carry separate licences, including copyleft (Qt,
+  LGPLv3); per-file checks required before any reuse. Study only;
+  no O3DE code taken. Feature notes: `docs/o3de-study.md`.
