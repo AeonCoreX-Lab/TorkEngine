@@ -399,7 +399,7 @@ RenderingDevice), FleX/XeSS never default.
   `PLAYABLE_SLICE_OK collected=5/5`; asset pipeline
   `scripts/asset-pipeline.py` + `docs/asset-pipeline.md`.
 - Steam Audio CI first dispatch failed (wrong script directory
-  `core/` vs `core/build/`); workflow fixed, re-dispatch pending.
+  `core/` vs `core/build/`); workflow fixed; native IPP-off build + link test CI success at ebd8ff4 (AVX off: -fabi-version=6 breaks GCC 13 libstdc++).
 - See `docs/production-readiness.md` for the honest usable-now vs
   needs-device split.
 
@@ -426,8 +426,7 @@ stays Jolt, one renderer, FleX/XeSS never default.
   required), manifest/bindings/hot-reload/sandbox limits;
   native SDK build/link queued, never default scripting.
 - CI: `build-linux` success and new headless `module-tests`
-  workflow success; Steam Audio native build still in progress
-  at last check.
+  workflow success; Steam Audio native IPP-off build + link test CI success at ebd8ff4.
 
 ## Quirrel / Lua scripting + s&box study (2026-12-26)
 Registry 86 -> 88 modules, 82 -> 84 integrated.
@@ -443,3 +442,8 @@ Registry 86 -> 88 modules, 82 -> 84 integrated.
   engine/editor/Borealis renderer, native Source 2 binaries
   under s&box EULA and not in repo. Ideas in
   `docs/sbox-study.md`; no code copied.
+- Borealis deep study: `docs/borealis-study.md` (GPU-driven
+  visibility, visibility buffer, Slang, render thread; ideas for
+  tork_hiz/tork_gpu, no code copied).
+- Professional English README with logo, registry summary,
+  build/export, licence/attribution and honest limits.
