@@ -1,8 +1,8 @@
 # TorkEngine editor plugin
 
 Godot editor customisation for TorkEngine projects: a two-tier
-module panel, an ECS inspector dock, and the dark Tork theme
-with logo. Editor tooling only — it adds no runtime/engine
+module panel, an ECS inspector dock, a PCG graph dock, a
+Sequencer timeline dock, and the dark Tork theme with logo. Editor tooling only — it adds no runtime/engine
 features, and it does not change rendering (TorkEngine keeps one
 renderer; this styles editor UI).
 
@@ -24,10 +24,19 @@ editor/tork_editor_plugin/
       module_config.gd         tork_modules.cfg parse/write
       module_panel.gd          "Tork Modules" dock
       ecs_inspector.gd         "Tork ECS" dock
+      pcg_graph_model.gd       PCG graph logic (pure, harness-tested)
+      pcg_dock.gd              "Tork PCG" dock
+      sequencer_model.gd       sequencer logic (pure, harness-tested)
+      sequencer_dock.gd        "Tork Sequencer" dock
       tork_theme.gd            navy/orange theme + logo header
   examples/
     tork_modules.cfg.example
     tork_ecs_snapshot.example.json
+    tork_pcg_graph.example.json
+    tork_sequencer.example.json
+  tests/
+    harness.gd                 headless checks (models + docks)
+    run_harness.sh             assembles a temp project, runs Godot
 ```
 
 ## Install
@@ -39,9 +48,10 @@ editor/tork_editor_plugin/
 2. Open the project in the editor (Godot/TorkEngine 4.8).
 3. Project → Project Settings → Plugins → enable
    **TorkEngine Editor**.
-4. Two docks appear: **Tork Modules** (left) and **Tork ECS**
-   (right). Drag them to other dock slots if you prefer; Godot
-   remembers the layout per project.
+4. Four docks appear: **Tork Modules** and **Tork PCG** (left),
+   **Tork ECS** and **Tork Sequencer** (right). Drag them to
+   other dock slots if you prefer; Godot remembers the layout
+   per project.
 
 To uninstall: disable the plugin, then delete
 `addons/tork_editor/`. Your `tork_modules.cfg` stays — it is a
@@ -116,6 +126,65 @@ populated. Producing real snapshots from `tork_ecs` (a dump
 call in the bridge/harness) is future work — the dock is ready
 for it, the producer is not in this plugin.
 
+## Tork PCG dock
+
+Node-list editor over a **tork_pcg graph JSON** document
+(path: project setting `tork/pcg_graph_path`, default
+`res://tork_pcg_graph.json`):
+
+- Add/remove nodes (NoiseField, MaskThreshold, Scatter,
+  SplinePath, Filter, Jitter, Merge — the `NodeKind` set from
+  `modules/tork_pcg`), connect an output into another node's
+  next input slot, disconnect, and validate: arity, input types
+  (Field vs Points) and cycle detection naming the stuck nodes,
+  mirroring `Graph::topological_order` in Rust. Cycles can be
+  built and are reported by Validate, like the Rust graph.
+- Export/import JSON. Node ids are stable editor ids (removing a
+  node does not renumber the rest); params carry Rust-mirroring
+  defaults and are edited in the JSON file for now.
+- Honest limit: `tork_pcg` has no serialisation yet, so this
+  JSON is the editor interchange format a future Rust loader
+  must read — field names and rules match the Rust types so
+  that loader is mechanical. The dock does not evaluate the
+  graph; evaluation stays in Rust. It is a list editor, not a
+  visual node canvas. See `examples/tork_pcg_graph.example.json`.
+
+## Tork Sequencer dock
+
+Tracks/keyframes list editor over a **tork_sequencer timeline
+JSON** document (path: project setting `tork/sequencer_path`,
+default `res://tork_sequencer.json`):
+
+- Add/remove tracks (camera, transform, blendshape, audio,
+  event — the track types from `modules/tork_sequencer`) and
+  keys. Keys stay sorted; re-keying a time replaces it for
+  camera/transform/blendshape tracks, while audio/event items
+  may share a time — the same rules as the Rust tracks.
+- Playhead scrub slider previews sampled values: active camera
+  (with cross-fade blend), transform position/scale, blendshape
+  weights with per-segment easing, and the next audio/event
+  item. Sampling holds first/last values outside the key range
+  and honours clamp/loop/pingpong normalisation, like Rust.
+- Export/import JSON, plus Validate (unknown easing, missing
+  target/channel; warns when there is more than one
+  camera/audio/event track, which the Rust `Timeline` cannot
+  hold yet).
+- Honest limits: `tork_sequencer` has no serialisation format
+  yet, so this JSON is the editor interchange format for a
+  future Rust loader. Scrubbing is silent — it does not play
+  audio, move cameras or fire events (in Rust those fire on
+  playhead crossing during playback, handed to the game). List
+  editor, not a visual timeline canvas. See
+  `examples/tork_sequencer.example.json`.
+
+## Tests
+
+`tests/run_harness.sh` assembles a throwaway Godot project
+(harness + a copy of `addons/tork_editor`) under the cache dir
+and runs it headless: PCG/sequencer model logic, dock
+construction, module-config round-trip. Set `GODOT=/path/to/godot`
+to override the binary.
+
 ## Tork theme
 
 Dark navy surfaces (`#0B1D3A`) with the orange torque-arc accent
@@ -135,15 +204,18 @@ editor reskin.
 
 ## Honest limits
 
-- Verified headless on Godot 4.8 (plugin loads, docks construct,
-  config round-trips, snapshot parsing) — see the report that
-  added this. Visual layout in a real editor window, dock
-  dragging, and the whole-editor theme opt-in still want a
-  human look on desktop and phone-sized windows.
+- Verified headless on Godot 4.8 (plugin loads in the editor
+  with all four docks, harness checks pass — see
+  `tests/run_harness.sh`). Visual layout in a real editor
+  window, dock dragging, and the whole-editor theme opt-in
+  still want a human look on desktop and phone-sized windows.
 - The registry mirror can drift from Rust until a generated
   export exists; unknown-name warnings are the tripwire.
 - No live ECS bridge, no entity editing, no module build
   triggering from the editor. Compile-time changes stay a
   build-system action.
+- PCG/Sequencer JSON has no Rust loader yet (neither crate
+  serialises); the docks author the interchange documents and
+  mirror the Rust rules, they do not evaluate/play them.
 - One project at a time: config and snapshot paths are
   per-project, as they should be.
