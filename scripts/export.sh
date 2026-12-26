@@ -20,5 +20,5 @@ case "$PRESET" in
   Android) OUT=$PWD/examples/smoke/build/android/tork-smoke.apk ;;
   *) echo "unknown preset: $PRESET" >&2; exit 1 ;;
 esac
-"$BIN" --headless --path examples/smoke --export-release "$PRESET" "$OUT"
+"$BIN" --headless --path examples/smoke --verbose --export-release "$PRESET" "$OUT"
 ls -la "$OUT"
