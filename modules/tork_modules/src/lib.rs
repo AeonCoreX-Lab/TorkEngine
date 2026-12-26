@@ -70,16 +70,16 @@ pub const MODULES: &[Module] = &[
     Module {
         name: "RVO2",
         purpose: "Crowd navigation / ORCA avoidance",
-        licence: "to verify from source before use",
-        status: Status::Queued,
-        integration: "Rust port or C++ FFI; agents as tork_ecs entities",
+        licence: "Own ORCA implementation (RVO2 Apache-2.0, verify-from-source pending)",
+        status: Status::Integrated,
+        integration: "modules/tork_crowd; agents as tork_ecs entities",
     },
     Module {
         name: "Tracy Profiler",
         purpose: "Frame/CPU profiling",
         licence: "BSD-3-Clause (verified)",
-        status: Status::Queued,
-        integration: "tracy-client crate behind dev feature; never in shipping builds",
+        status: Status::Integrated,
+        integration: "modules/tork_profile own profiler + optional tracy feature (tracy-client); never in shipping builds",
     },
     Module {
         name: "GameNetworkingSockets",
@@ -204,8 +204,8 @@ pub const MODULES: &[Module] = &[
         name: "Ink (Inkle)",
         purpose: "Branching narrative scripting",
         licence: "MIT (verified, inkle/ink)",
-        status: Status::Queued,
-        integration: "inklecate compiles .ink to JSON; Rust runtime for compiled story JSON (core is C#, no Godot addon pinned yet)",
+        status: Status::Integrated,
+        integration: "modules/tork_narrative Rust runtime for inklecate story JSON (subset; see README limits)",
     },
     Module {
         name: "Yarn Spinner",
@@ -234,6 +234,20 @@ pub const MODULES: &[Module] = &[
         licence: "MIT (verified)",
         status: Status::GodotAddon,
         integration: "GDExtension addon; check 4.8 build before pinning",
+    },
+    Module {
+        name: "FFI Batch Bridge",
+        purpose: "Batched C/C++ FFI: one crossing per system batch, generational handles",
+        licence: "Own implementation",
+        status: Status::Integrated,
+        integration: "modules/tork_bridge; C ABI + header include/tork_bridge.h",
+    },
+    Module {
+        name: "zstd",
+        purpose: "High-ratio compression for packs/saves (complements LZ4)",
+        licence: "BSD-3-Clause (zstd C library); crate MIT/Apache-2.0",
+        status: Status::Integrated,
+        integration: "modules/tork_compress unified zstd+LZ4 API + save-pack container",
     },
 ];
 
