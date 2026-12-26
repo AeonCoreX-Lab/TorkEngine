@@ -1,0 +1,64 @@
+name: playable-android
+# Manual only: builds the playable slice Android APK for phone playtest.
+on:
+  workflow_dispatch:
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Download Godot 4.8 editor + templates
+        run: |
+          curl -L -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -o -q /tmp/godot.zip -d /tmp/godot
+          curl -L -o /tmp/templates.tpz https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.8.stable
+          unzip -o -q /tmp/templates.tpz -d /tmp/tpz
+          cp -r /tmp/tpz/templates/* ~/.local/share/godot/export_templates/4.8.stable/
+      - name: Debug keystore + editor settings
+        run: |
+          keytool -genkeypair -v -keystore /tmp/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.8.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/release_keystore = "/tmp/debug.keystore"
+          export/android/release_keystore_user = "androiddebugkey"
+          export/android/release_keystore_pass = "android"
+          export/android/build/automatically_delete_build_directory = true
+          EOT
+          cp ~/.config/godot/editor_settings-4.8.tres ~/.config/godot/editor_settings-4.tres
+      - name: Install Android build template
+        run: |
+          mkdir -p examples/playable_slice/android/build
+          unzip -o -q ~/.local/share/godot/export_templates/4.8.stable/android_source.zip -d examples/playable_slice/android/build
+          echo "sdk.dir=$ANDROID_HOME" > examples/playable_slice/android/build/local.properties
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h / | tail -1
+      - name: Export playable slice APK
+        run: |
+          BIN=/tmp/godot/Godot_v4.8-stable_linux.x86_64
+          mkdir -p examples/playable_slice/build/android
+          "$BIN" --headless --import --path examples/playable_slice || true
+          if ! "$BIN" --headless --path examples/playable_slice --verbose --export-release Android "$PWD/examples/playable_slice/build/android/tork-playable-slice.apk" > /tmp/export.log 2>&1; then
+            grep -iE "error|failed|exception|BUILD" /tmp/export.log | tail -9 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -30 /tmp/export.log
+            exit 1
+          fi
+          ls -la examples/playable_slice/build/android/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tork-playable-slice-android
+          path: examples/playable_slice/build/android/tork-playable-slice.apk
