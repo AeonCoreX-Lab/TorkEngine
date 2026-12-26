@@ -2,7 +2,7 @@ use tork_modules::{find, simplify_mesh, Status, MODULES};
 
 #[test]
 fn registry_complete_and_honest() {
-    assert_eq!(MODULES.len(), 36);
+    assert_eq!(MODULES.len(), 44);
     for name in ["Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow",
                  "LimboAI", "RVO2", "meshoptimizer", "Tracy Profiler",
                  "GameNetworkingSockets", "Terrain3D", "WaveFunctionCollapse",
@@ -11,7 +11,7 @@ fn registry_complete_and_honest() {
                  "FidelityFX FSR 3.1", "Intel XeSS", "SPlisHSPlasH",
                  "NVIDIA FleX / PBF", "FFT Ocean Compute", "XPBD Solver",
                  "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
-                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin"] {
+                 "Yarn Spinner", "Pure Data (libpd)", "SoLoud", "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection"] {
         let m = find(name).unwrap_or_else(|| panic!("missing {name}"));
         assert!(!m.licence.is_empty());
         assert!(!m.integration.is_empty());
@@ -19,12 +19,12 @@ fn registry_complete_and_honest() {
     // Only meshoptimizer claims Integrated today.
     let integrated: Vec<_> = MODULES.iter()
         .filter(|m| m.status == Status::Integrated).map(|m| m.name).collect();
-    assert_eq!(integrated, vec!["meshoptimizer", "Steam Audio", "ozz-animation", "NVIDIA Blast", "RVO2", "Tracy Profiler", "GameNetworkingSockets", "WaveFunctionCollapse", "FastNoiseLite", "Basis Universal", "LZ4", "FFT Ocean", "enkiTS",
+    assert_eq!(integrated, vec!["meshoptimizer", "Steam Audio", "ozz-animation", "NVIDIA Blast", "NVIDIA Flow", "RVO2", "Tracy Profiler", "GameNetworkingSockets", "WaveFunctionCollapse", "FastNoiseLite", "Learned Motion Matching", "Basis Universal", "LZ4", "FFT Ocean", "enkiTS", "Brixelizer", "Radiance Cascades",
                      "FidelityFX FSR 3.1",
                      "SPlisHSPlasH", "NVIDIA FleX / PBF",
                      "XPBD Solver", "Runtime Virtual Texturing / Deformation", "Ink (Inkle)",
                      "Pure Data (libpd)", "SoLoud",
-                     "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin"]);
+                     "FFI Batch Bridge", "zstd", "FlatBuffers Serialisation", "Assimp Import", "Detour TileCache", "Tork Editor Plugin", "In-Editor Modeling (Manifold-style)", "PCG Graph", "Cinematic Sequencer", "Camera Rig", "IK Retargeting", "PSO Cache / Shader Pre-warming", "Async Texture Streaming", "Material Parameter Collection"]);
 }
 
 #[test]
