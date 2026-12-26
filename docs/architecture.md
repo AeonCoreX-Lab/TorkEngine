@@ -31,6 +31,10 @@ applied on sync. TorkEngine follows exactly that model:
 - **English only** in code, docs and comments.
 - **Engine first, game later.** No game work until the engine core
   (build, ECS, export, performance) is verified.
+- **Real implementation, never stub/demo.** Every important module
+  is built to production depth (storage, tests, benchmarks, docs)
+  before it counts as done — ECS is the reference example
+  (`modules/tork_ecs/`: archetype/chunk core + Godot binding crates).
 - Licence discipline per `docs/licence-audit.md`; upstream notices
   are never removed.
 
