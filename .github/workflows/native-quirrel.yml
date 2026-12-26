@@ -44,7 +44,7 @@ jobs:
           set -o pipefail
           cmake -S quirrel-src -B quirrel-build -DCMAKE_BUILD_TYPE=Release
           cmake --build quirrel-build --parallel 4 \
-            --target squirrel sqstdlib quirrel-compiler 2>&1 | tee quirrel-build.log || {
+            --target squirrel sqstdlib quirrel-compiler sqmodules 2>&1 | tee quirrel-build.log || {
             echo "::error::Quirrel build failed; errors:"
             grep -m 20 -E 'error:' quirrel-build.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
@@ -52,12 +52,13 @@ jobs:
           find quirrel-build -name '*.a' | sort
           mkdir -p quirrel-artifact
           find quirrel-build -name 'libsquirrel.a' -o -name 'libsqstdlib.a' \
-            -o -name 'libquirrel-compiler.a' | while read -r lib; do cp "$lib" quirrel-artifact/; done
+            -o -name 'libquirrel-compiler.a' -o -name 'libsqmodules.a' | while read -r lib; do cp "$lib" quirrel-artifact/; done
           cp quirrel-src/COPYRIGHT quirrel-artifact/
           ls -la quirrel-artifact
           test -f quirrel-artifact/libsquirrel.a
           test -f quirrel-artifact/libsqstdlib.a
           test -f quirrel-artifact/libquirrel-compiler.a
+          test -f quirrel-artifact/libsqmodules.a
           for sym in sq_open sq_compile sq_call sq_collectgarbage; do
             nm quirrel-artifact/libsquirrel.a | grep -q " T $sym\$" \
               || { echo "::error::$sym missing from libsquirrel.a"; exit 1; }
