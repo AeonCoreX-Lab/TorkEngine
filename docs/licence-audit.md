@@ -109,3 +109,8 @@ acceptance needed for TorkEngine.
 - Basis Universal Apache-2.0 (verified, Binomial LLC; ship NOTICE).
   Queued. LZ4 BSD-2-Clause lib (verified) — integrated via
   lz4_flex, roundtrip tested.
+
+- FFT Ocean: Tessendorf algorithm, own implementation in
+  tork_ocean. enkiTS zlib (verified). Brixelizer MIT (verified,
+  AMD FidelityFX SDK). Radiance Cascades: algorithm/paper, own
+  implementation planned; verify reference code licences first.
