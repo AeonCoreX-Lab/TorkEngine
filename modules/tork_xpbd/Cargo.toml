@@ -1,0 +1,9 @@
+[package]
+name = "tork_xpbd"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "XPBD solver (rope/cable/chain/flag/soft-body) for TorkEngine, own implementation"
+
+[profile.release]
+opt-level = 3
