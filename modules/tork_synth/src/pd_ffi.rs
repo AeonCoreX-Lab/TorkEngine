@@ -50,6 +50,9 @@ mod native {
             out_buffer: *mut c_float,
         ) -> c_int;
         pub fn libpd_float(recv: *const c_char, x: c_float) -> c_int;
+        pub fn libpd_start_message(max_length: c_int) -> c_int;
+        pub fn libpd_add_float(x: c_float);
+        pub fn libpd_finish_message(recv: *const c_char, msg: *const c_char) -> c_int;
         pub fn libpd_bang(recv: *const c_char) -> c_int;
     }
 }
@@ -93,6 +96,15 @@ impl Pd {
             let patch = unsafe { native::libpd_openfile(c_name.as_ptr(), c_dir.as_ptr()) };
             if patch.is_null() {
                 return Err(PdError::OpenFailed);
+            }
+            // Turn DSP on: [pd dsp 1(
+            unsafe {
+                native::libpd_start_message(1);
+                native::libpd_add_float(1.0);
+                native::libpd_finish_message(
+                    b"pd\0".as_ptr() as *const std::ffi::c_char,
+                    b"dsp\0".as_ptr() as *const std::ffi::c_char,
+                );
             }
             Ok(Self { patch, sample_rate, channels })
         }
