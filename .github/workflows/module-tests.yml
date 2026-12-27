@@ -43,6 +43,7 @@ jobs:
           - tork_crash
           - tork_quirrel
           - tork_lua
+          - tork_hub
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
