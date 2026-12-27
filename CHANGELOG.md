@@ -14,6 +14,11 @@ process.
 
 ### Added
 
+- Official Android editor support: branded TorkEngine editor APK
+  (app name, application id `org.aeoncorex.torkengine.editor`, launcher
+  icon/splash from `branding/`) built by the `build-android-editor` CI
+  workflow for arm64 + x86_64. See `docs/android-editor.md`.
+
 - Googlebook OS support: documented native development paths
   (Android editor app; Linux x64/arm64 editor in the pKVM Linux
   environment), Linux arm64 editor CI workflow, and
