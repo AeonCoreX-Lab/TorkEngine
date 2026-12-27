@@ -79,6 +79,6 @@ pub const PINS: &[Pin] = &[
 
 pub fn feature_enabled(feature: &str) -> bool {
  let key = format!("CARGO_FEATURE_{}",
- feature.to_ascii_uppercase.replace('-', "_"));
- std::env::var_os(key).is_some
+ feature.to_ascii_uppercase().replace('-', "_"));
+ std::env::var_os(key).is_some()
 }
