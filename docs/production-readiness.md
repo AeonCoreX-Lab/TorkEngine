@@ -30,6 +30,14 @@ RenderingDevice); FleX and XeSS are never default.
   `tork_crash` (consent + redaction + queue).
 - Session/net/save: `modules/tork_session` (16 tests) save format,
   delta replication, interest filtering over `tork_net` transport.
+- Production depth (2026-12-27): netcode Noise IK authenticated
+  encryption + E2E relay (76 tests); 3D radiance-cascades GI solver
+  with hysteresis/multi-bounce (23 tests); own temporal-upscale
+  core + GLSL (39 tests, FSR default, XeSS opt-in only); SSGI
+  solver with temporal accumulation + denoise (23 tests);
+  multithreaded flow (11 tests); particle collision/sorting/GPU
+  packing (19 tests). CPU-verified; GPU visual proof still needs
+  a real device.
 
 ## Still needs real-device verification (not claimed)
 
