@@ -27,7 +27,7 @@ impl std::fmt::Display for PdError {
 impl std::error::Error for PdError {}
 pub type Result<T> = std::result::Result<T, PdError>;
 
-pub const fn available -> bool {
+pub const fn available() -> bool {
  cfg!(feature = "libpd-ffi")
 }
 
@@ -35,11 +35,11 @@ pub const fn available -> bool {
 mod native {
  use std::ffi::{c_char, c_float, c_int, c_void};
  extern "C" {
- pub fn libpd_init -> c_int;
+ pub fn libpd_init() -> c_int;
  pub fn libpd_init_audio(in_channels: c_int,
  out_channels: c_int,
  sample_rate: c_int,) -> c_int;
- pub fn libpd_blocksize -> c_int;
+ pub fn libpd_blocksize() -> c_int;
  pub fn libpd_openfile(name: *const c_char, dir: *const c_char) -> *mut c_void;
  pub fn libpd_closefile(p: *mut c_void);
  pub fn libpd_process_float(ticks: c_int,
@@ -70,10 +70,10 @@ impl Pd {
  #[cfg(feature = "libpd-ffi")]
  {
  use std::sync::Once;
- static INIT: Once = Once::new;
+ static INIT: Once = Once::new();
  let mut init_rc = 0;
  INIT.call_once(|| {
- init_rc = unsafe { native::libpd_init };
+ init_rc = unsafe { native::libpd_init() };
  });
  if init_rc != 0 {
  return Err(PdError::InitFailed);
@@ -85,13 +85,14 @@ impl Pd {
  return Err(PdError::InitFailed);
  }
  let c_name = std::ffi::CString::new(name).map_err(|_| PdError::OpenFailed)?;
- let c_dir = std::ffi::CString::new(dir.to_string_lossy.as_ref)
+ let c_dir = std::ffi::CString::new(dir.to_string_lossy().as_ref())
 .map_err(|_| PdError::OpenFailed)?;
- let patch = unsafe { native::libpd_openfile(c_name.as_ptr, c_dir.as_ptr) };
- if patch.is_null {
+ let patch = unsafe { native::libpd_openfile(c_name.as_ptr(), c_dir.as_ptr()) };
+ if patch.is_null() {
  return Err(PdError::OpenFailed);
  }
- // Turn DSP on: [pd dsp 1(unsafe {
+ // Turn DSP on: [pd dsp 1(
+ unsafe {
  native::libpd_start_message(1);
  native::libpd_add_float(1.0);
  native::libpd_finish_message(b"pd\0".as_ptr as *const std::ffi::c_char,
@@ -117,7 +118,7 @@ impl Pd {
  pub fn block_size(&self) -> usize {
  #[cfg(feature = "libpd-ffi")]
  {
- unsafe { native::libpd_blocksize as usize }
+ unsafe { native::libpd_blocksize() as usize }
  }
  #[cfg(not(feature = "libpd-ffi"))]
  {
@@ -126,11 +127,11 @@ impl Pd {
  }
 
  /// Send a float to a `[receive name]` in the patch.
- pub fn send_float(&self, recv: &str, value: f32) -> Result<> {
+ pub fn send_float(&self, recv: &str, value: f32) -> Result<()> {
  #[cfg(feature = "libpd-ffi")]
  {
  let c = std::ffi::CString::new(recv).map_err(|_| PdError::ProcessFailed)?;
- if unsafe { native::libpd_float(c.as_ptr, value) } != 0 {
+ if unsafe { native::libpd_float(c.as_ptr(), value) } != 0 {
  return Err(PdError::ProcessFailed);
  }
  Ok()
@@ -142,11 +143,11 @@ impl Pd {
  }
  }
 
- pub fn send_bang(&self, recv: &str) -> Result<> {
+ pub fn send_bang(&self, recv: &str) -> Result<()> {
  #[cfg(feature = "libpd-ffi")]
  {
  let c = std::ffi::CString::new(recv).map_err(|_| PdError::ProcessFailed)?;
- if unsafe { native::libpd_bang(c.as_ptr) } != 0 {
+ if unsafe { native::libpd_bang(c.as_ptr()) } != 0 {
  return Err(PdError::ProcessFailed);
  }
  Ok()
@@ -160,7 +161,7 @@ impl Pd {
 
  /// Render `out` (interleaved, `channels` per frame). Length
  /// must be a whole number of Pd blocks.
- pub fn render(&mut self, out: &mut [f32]) -> Result<> {
+ pub fn render(&mut self, out: &mut [f32]) -> Result<()> {
  #[cfg(feature = "libpd-ffi")]
  {
  let block = self.block_size * self.channels as usize;
