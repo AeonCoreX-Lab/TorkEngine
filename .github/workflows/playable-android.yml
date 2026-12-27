@@ -38,6 +38,17 @@ jobs:
           export/android/build/automatically_delete_build_directory = true
           EOT
           cp ~/.config/godot/editor_settings-4.8.tres ~/.config/godot/editor_settings-4.tres
+      - name: Verify TorkEngine branding (no Godot splash/icon)
+        run: |
+          grep -q 'boot_splash/image="res://splash.png"' examples/playable_slice/project.godot
+          grep -q 'config/icon="res://icon.png"' examples/playable_slice/project.godot
+          grep -q 'config/name="TorkEngine Playable Slice"' examples/playable_slice/project.godot
+          grep -q 'launcher_icons/main_192x192="res://icon_192.png"' examples/playable_slice/export_presets.cfg
+          grep -q 'launcher_icons/adaptive_foreground_432x432="res://adaptive_foreground_432.png"' examples/playable_slice/export_presets.cfg
+          for f in icon.png icon_192.png adaptive_foreground_432.png adaptive_background_432.png splash.png; do
+            test -s "examples/playable_slice/$f" || { echo "::error::missing branding file $f"; exit 1; }
+          done
+          echo "BRANDING OK"
       - name: Install Android build template
         run: |
           mkdir -p examples/playable_slice/android/build
@@ -58,6 +69,14 @@ jobs:
             exit 1
           fi
           ls -la examples/playable_slice/build/android/
+          python3 - <<'PYEOF'
+          import zipfile,sys
+          apk="examples/playable_slice/build/android/tork-playable-slice.apk"
+          names=zipfile.ZipFile(apk).namelist()
+          print([n for n in names if "icon" in n.lower() or "splash" in n.lower()][:20])
+          assert any(n.endswith(".pck") or "assets" in n for n in names), "no pck/assets in APK"
+          print("APK OK", len(names), "entries")
+          PYEOF
       - uses: actions/upload-artifact@v4
         with:
           name: tork-playable-slice-android
