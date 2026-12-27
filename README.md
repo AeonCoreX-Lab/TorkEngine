@@ -121,9 +121,12 @@ conflicts stay small. See
  project seed with a deterministic headless self-test
  (`PLAYABLE_SLICE_OK collected=5/5`) running through real Jolt
  physics.
-- **Multiplatform export** — Linux, Windows, and Android (arm64)
- presets with GDExtension support, verified as produced artifacts in
- CI. Native first; web is for light demos only.
+- **Multiplatform export** — Linux, Windows, macOS arm64, Android
+ (arm64), and Googlebook OS presets with GDExtension support,
+ verified as produced artifacts in CI. Native first; web is for
+ light demos only. Googlebook development paths (native Android
+ editor app and the Linux editor in the pKVM Linux environment) are
+ documented in [`docs/googlebook.md`](docs/googlebook.md).
 
 ## Module registry
 
@@ -281,6 +284,9 @@ What is **not** done or not yet verified, stated plainly (detail:
  template build in CI on `windows-2022`. macOS arm64 builds are
  unsigned/not notarized yet (Gatekeeper right-click Open may be
  needed) and the heavy-backend prebuilt pack is Linux x64 only.
+  Googlebook OS support is documented and CI-built (Linux x64/arm64
+  editor for its Linux environment, Android export for native apps)
+  but not yet verified on Googlebook hardware.
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
  test vectors); key management is queued. Do not treat it as
  production-grade security yet.
