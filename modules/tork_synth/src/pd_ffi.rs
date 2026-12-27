@@ -164,13 +164,13 @@ impl Pd {
  pub fn render(&mut self, out: &mut [f32]) -> Result<()> {
  #[cfg(feature = "libpd-ffi")]
  {
- let block = self.block_size() * self.channels as usize;
- if block == 0 || out.len() % block != 0 {
+ let block = self.block_size * self.channels as usize;
+ if block == 0 || out.len % block != 0 {
  return Err(PdError::ProcessFailed);
  }
- let ticks = (out.len() / block) as i32;
+ let ticks = (out.len / block) as i32;
  let rc = unsafe {
- native::libpd_process_float(ticks, std::ptr::null(), out.as_mut_ptr())
+ native::libpd_process_float(ticks, std::ptr::null, out.as_mut_ptr)
  };
  if rc != 0 {
  return Err(PdError::ProcessFailed);
@@ -192,6 +192,6 @@ impl Drop for Pd {
  // teardown at process exit double-frees against the
  // runtime's own cleanup in CI; the patch intentionally
  // lives for the process lifetime (documented limit).
- self.patch = std::ptr::null_mut();
+ self.patch = std::ptr::null_mut;
  }
 }
