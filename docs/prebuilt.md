@@ -12,7 +12,7 @@ build.
 | Asset | Contents |
 |---|---|
 | `torkengine-<version>-source.tar.gz` | Full source archive |
-| `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64) |
+| `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64; also the Intel Googlebook Linux-environment editor) |
 | `torkengine-macos-arm64-editor.tar.gz` | Branded TorkEngine editor `.app` (macOS arm64 / Apple Silicon) |
 | `macos-arm64-template.zip` | macOS arm64 release export template |
 | `torkengine-windows-x64-editor.zip` | Branded TorkEngine editor (Windows x86_64) |
