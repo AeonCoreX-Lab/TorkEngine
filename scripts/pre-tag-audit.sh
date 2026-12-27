@@ -53,7 +53,7 @@ else
 fi
 
 # --- Licence and attribution ---------------------------------------------
-for f in LICENSE.md NOTICE.md; do
+for f in LICENSE NOTICE.md; do
   [ -f "$f" ] && ok "$f present" || err "$f missing"
 done
 grep -qi 'godot' NOTICE.md 2>/dev/null \
