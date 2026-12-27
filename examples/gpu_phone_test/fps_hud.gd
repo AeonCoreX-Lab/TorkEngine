@@ -5,6 +5,8 @@ extends CanvasLayer
 
 signal move_input(direction: Vector2)
 signal jump_pressed
+signal tier_pressed
+signal pass_pressed
 
 var _label: Label
 var _frames: Array[float] = []
@@ -31,6 +33,20 @@ func _ready() -> void:
 	jump.add_theme_font_size_override("font_size", 32)
 	jump.pressed.connect(func() -> void: jump_pressed.emit())
 	add_child(jump)
+	var tier := Button.new()
+	tier.text = "TIER"
+	tier.position = Vector2(1080, 12)
+	tier.size = Vector2(170, 80)
+	tier.add_theme_font_size_override("font_size", 32)
+	tier.pressed.connect(func() -> void: tier_pressed.emit())
+	add_child(tier)
+	var pass_btn := Button.new()
+	pass_btn.text = "PASS COST"
+	pass_btn.position = Vector2(880, 12)
+	pass_btn.size = Vector2(190, 80)
+	pass_btn.add_theme_font_size_override("font_size", 28)
+	pass_btn.pressed.connect(func() -> void: pass_pressed.emit())
+	add_child(pass_btn)
 
 
 func _make_button(text: String, pos: Vector2, dir: Vector2) -> void:
@@ -58,5 +74,5 @@ func _process(delta: float) -> void:
 		avg += f
 		worst = maxf(worst, f)
 	avg /= maxf(1.0, float(_frames.size()))
-	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nGPU passes: Hi-Z foliage particles ocean deform GI postfx FSR" % [
+	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nTier mobile default - TIER cycles, PASS COST probes one pass" % [
 		Engine.get_frames_per_second(), avg * 1000.0, worst * 1000.0]
