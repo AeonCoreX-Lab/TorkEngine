@@ -339,6 +339,7 @@ licences from source before relying on it for a release.
 - [`docs/asset-pipeline.md`](docs/asset-pipeline.md) — asset validation and manifesting
 - [`docs/gpu-wiring.md`](docs/gpu-wiring.md) — RenderingDevice compute passes and their proof level
 - [`docs/releasing.md`](docs/releasing.md) — version policy and pre-tag checklist
+- [`docs/prebuilt.md`](docs/prebuilt.md) — prebuilt editor and heavy-backend pack: download, unpack, enable
 - [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute; [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
 - [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
