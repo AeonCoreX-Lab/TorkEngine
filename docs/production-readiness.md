@@ -17,6 +17,10 @@ RenderingDevice); FleX and XeSS are never default.
   plus `gpu/` CompositorEffect harness with Hi-Z, foliage-bend and
   particle-integrate compute shaders (SPIR-V compile-verified).
   FSR compositor example exists; FSR is the default upscale path.
+  The FSR 3.1 SDK component + Vulkan backend are source-built in
+  CI and temporal dispatch is proven on Mesa lavapipe (CPU
+  Vulkan: context, pipelines, two frames, readback), which is
+  not a real-GPU visual or performance proof.
 - Playable slice: `examples/playable_slice` runs headless with a
   deterministic self-test (`PLAYABLE_SLICE_OK collected=5/5 ...`)
   through real Jolt physics.
