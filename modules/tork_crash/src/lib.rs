@@ -22,8 +22,11 @@
 //!   name): structured JSON crash reports with breadcrumbs, an
 //!   opt-in panic hook, an atomic on-disk queue, privacy
 //!   redaction, and a consent-gated upload payload builder with
-//!   retry policy. Rust panics only — no native minidumps, no
-//!   symbolication, no HTTP sending. See README.
+//!   retry policy. Rust panics only — plus an own Tork minidump
+//!   container (`TORKDMP1`, not Microsoft MDMP, panic-only, no
+//!   registers/memory/native unwinding) beside the JSON report.
+//!   No native minidump capture, no symbolication, no HTTP
+//!   sending. See README.
 
 pub mod deform;
 pub mod joint;
