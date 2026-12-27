@@ -18,7 +18,11 @@
 //!   flat areas.
 //! - [`ssgi`]: screen-space global illumination parameters,
 //!   validation, and the dispatch descriptor (push constants +
-//!   workgroup counts) the queued GPU pass will consume.
+//!   workgroup counts) the GPU pass consumes.
+//! - [`ssgi_solver`]: the real SSGI gather on CPU — hemisphere
+//!   rays, screen-space depth marching with thickness window,
+//!   temporal accumulation, bilateral denoise — the ground truth
+//!   the GPU ray-march port diffs against.
 //!
 //! ```rust
 //! use tork_postfx::cas::{sharpen, CasParams};
@@ -36,6 +40,7 @@
 pub mod cas;
 pub mod contact_shadow;
 pub mod ssgi;
+pub mod ssgi_solver;
 
 pub use cas::{CasError, CasParams};
 pub use contact_shadow::{
@@ -43,3 +48,4 @@ pub use contact_shadow::{
     DepthBuffer,
 };
 pub use ssgi::{SsgiDescriptor, SsgiError, SsgiParams};
+pub use ssgi_solver::{bilateral_denoise, solve as ssgi_solve, GBuffer, SolverConfig, TemporalAccumulator};
