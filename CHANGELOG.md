@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to TorkEngine are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and TorkEngine adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+TorkEngine is in internal development (`0.1.0-dev`). No public release has
+been made yet; everything below sits under Unreleased until the first
+release is cut. See [docs/releasing.md](docs/releasing.md) for the release
+process.
+
+## [Unreleased]
+
+### Added
+
+- Patch-layer engine foundation on a pinned Godot 4.8 upstream
+  (`upstream.json`), with TorkEngine branding (name, logo, splash, binary
+  name) applied from `patches/` and `branding/`.
+- Own Rust ECS (`tork_ecs`) with archetype storage, cached queries,
+  parallel scheduling, change detection, and editor snapshot export.
+- Modular Gem registry (88 modules) with two-tier toggles: heavy native
+  backends behind compile-time flags, ordinary modules toggled at runtime;
+  exports include only enabled modules.
+- Physics backends: Jolt by default; Rapier, Avian, Bullet,
+  ReactPhysics3D, Newton, and PhysX (optional, source-built only) behind
+  feature flags. Own XPBD soft-body solver.
+- Scripting: daslang enabled by default alongside GDScript; Quirrel and
+  Lua optional. C# available through the upstream .NET build.
+- Rendering passes on the single Godot `RenderingDevice` renderer:
+  Hi-Z occlusion, FFT ocean, deformation field, radiance-cascade GI,
+  SSGI, post effects, FSR upscaling (XeSS optional, never default).
+- Editor plugin: module panel, ECS inspector, PCG graph dock, sequencer
+  timeline, Tork theme.
+- Netcode: reliable UDP transport, Noise-encrypted sessions with relay,
+  rollback, 128-tick competitive layer, replay tooling.
+- Export pipeline verified in CI for Linux, Windows, and Android,
+  including a playable slice.
+- Release system: `VERSION`, this changelog, `scripts/cut-release.sh`,
+  `scripts/pre-tag-audit.sh`, and the tag-driven release workflow.
+
+### Notes
+
+- Real-GPU visual verification and phone playtesting are still in
+  progress; module maturity varies and is tracked honestly in
+  `docs/production-readiness.md`.
