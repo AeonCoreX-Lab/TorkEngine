@@ -13,6 +13,7 @@ var _frames: Array[float] = []
 var _held: Dictionary = {}
 var _tier_name := "mobile"
 var _tier_button: Button
+var _label_frame := 0
 
 
 func _ready() -> void:
@@ -77,8 +78,12 @@ func _process(delta: float) -> void:
 		avg += f
 		worst = maxf(worst, f)
 	avg /= maxf(1.0, float(_frames.size()))
-	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nTier: %s - TIER cycles, PASS COST probes one pass" % [
-		Engine.get_frames_per_second(), avg * 1000.0, worst * 1000.0, _tier_name]
+	_label_frame += 1
+	if _label_frame % 6 != 0:
+		return # string building every frame is CPU waste on phone
+	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nRenderer: %s  Tier: %s - TIER cycles, PASS COST probes" % [
+		Engine.get_frames_per_second(), avg * 1000.0, worst * 1000.0,
+		RenderingServer.get_current_rendering_method(), _tier_name]
 
 func set_tier(tier_name: String) -> void:
 	_tier_name = tier_name
