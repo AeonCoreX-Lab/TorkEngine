@@ -312,7 +312,7 @@ pub fn error_string(status: i32) -> Option<String> {
  } else {
  Some(unsafe { std::ffi::CStr::from_ptr(p) }
 .to_string_lossy()
-.into_owned,)
+.into_owned(),)
  }
  }
  #[cfg(not(feature = "manifold-ffi"))]
