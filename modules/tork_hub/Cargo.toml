@@ -1,0 +1,8 @@
+[package]
+name = "tork_hub"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tork Module Hub: module manifests, dependency resolution, project lockfile, offline cache and checksum verification for download-on-demand modules"
+
+[dependencies]
