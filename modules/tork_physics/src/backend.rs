@@ -49,7 +49,7 @@ pub enum Backend {
 impl Default for Backend {
  /// Default physics is Jolt; other backends
  /// are chosen per game type when needed.
- fn default -> Self {
+ fn default() -> Self {
  Backend::Jolt
  }
 }
@@ -207,7 +207,7 @@ impl Backend {
  }
 
  /// Backends usable in this build, in [`Backend::ALL`] order.
- pub fn available -> impl Iterator<Item = Backend> {
+ pub fn available() -> impl Iterator<Item = Backend> {
  Backend::ALL.into_iter.filter(|b| b.is_available)
  }
 
