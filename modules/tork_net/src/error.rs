@@ -14,6 +14,10 @@ pub enum NetError {
     Io(std::io::Error),
     /// Malformed wire packet (decode side; connections count and drop these).
     Malformed(&'static str),
+    /// Cryptographic failure: AEAD authentication, handshake
+    /// rejection, replay, or a session limit. Deliberately coarse —
+    /// peers never learn which check failed.
+    Crypto(&'static str),
 }
 
 impl fmt::Display for NetError {
@@ -25,6 +29,7 @@ impl fmt::Display for NetError {
             NetError::InvalidConfig(msg) => write!(f, "invalid config: {msg}"),
             NetError::Io(e) => write!(f, "transport io error: {e}"),
             NetError::Malformed(msg) => write!(f, "malformed packet: {msg}"),
+            NetError::Crypto(msg) => write!(f, "crypto error: {msg}"),
         }
     }
 }
