@@ -21,6 +21,8 @@ var _move_dir := Vector2.ZERO
 var _orbs_left := 5
 var _time := 0.0
 var _status: Label
+var _hud
+var _sun: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -28,6 +30,7 @@ func _ready() -> void:
 	_build_player()
 	_build_orbs()
 	var hud = FpsHud.new()
+	_hud = hud
 	hud.move_input.connect(func(dir: Vector2) -> void: _move_dir = dir)
 	hud.jump_pressed.connect(_jump)
 	hud.tier_pressed.connect(_cycle_tier)
@@ -46,6 +49,7 @@ func _build_world() -> void:
 	_camera = Camera3D.new()
 	_camera.position = Vector3(0.0, 14.0, 24.0)
 	_camera.rotation_degrees = Vector3(-32.0, 0.0, 0.0)
+	_camera.far = 150.0
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0.35, 0.55, 0.75)
@@ -70,8 +74,15 @@ func _build_world() -> void:
 	_camera.compositor = compositor
 	add_child(_camera)
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
 	sun.shadow_enabled = true
+	# Mobile shadow cost: one orthogonal cascade over the play
+	# area instead of the default 4-split PSSM (Forward+ shadow
+	# rendering was a top cost at 12-16 FPS on the test phone).
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_orthogonal_size = 45.0
 	add_child(sun)
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -79,6 +90,7 @@ func _build_world() -> void:
 	ground.mesh = plane
 	var ground_mat := StandardMaterial3D.new()
 	ground_mat.albedo_color = Color(0.25, 0.55, 0.3)
+	ground_mat.shading_mode = StandardMaterial3D.SHADING_MODE_PER_VERTEX
 	ground.material_override = ground_mat
 	add_child(ground)
 	var ground_body := StaticBody3D.new()
@@ -98,6 +110,7 @@ func _build_world() -> void:
 		mesh_instance.mesh = mesh
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color.from_hsv(float(i) / 24.0, 0.55, 0.85)
+		mat.shading_mode = StandardMaterial3D.SHADING_MODE_PER_VERTEX
 		mesh_instance.material_override = mat
 		mesh_instance.position = Vector3(
 				-30.0 + float(i % 8) * 8.0, height * 0.5,
@@ -219,8 +232,23 @@ const PASS_FLAGS := ["enable_hiz", "enable_foliage", "enable_particles",
 
 func _cycle_tier() -> void:
 	_tier_index = (_tier_index + 1) % TIERS.size()
-	_effect.apply_tier(TIERS[_tier_index])
-	_status.text = "Tier: %s" % TIERS[_tier_index]
+	var tier: String = TIERS[_tier_index]
+	_effect.apply_tier(tier)
+	# Render scale + shadow cascades follow the tier: the two
+	# biggest Forward+ costs on a budget Mali GPU. FSR 1.0
+	# upscale (scaling_3d/mode=1) reconstructs the frame.
+	match tier:
+		"mobile":
+			get_viewport().scaling_3d_scale = 0.5
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		"balanced":
+			get_viewport().scaling_3d_scale = 0.75
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_:
+			get_viewport().scaling_3d_scale = 1.0
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	_hud.set_tier(tier)
+	_status.text = "Tier: %s" % tier
 
 
 ## Per-pass cost probe: each tap disables one more pass (restoring
