@@ -14,7 +14,9 @@ in from the repo `gpu/` directory at build time by the
 `gpu-phone-android` workflow, so the APK always tests the current
 engine passes. To run locally, copy `gpu/tork_gpu_harness.gd` and
 `gpu/shaders/` into this folder first, then open with a Forward+
-(Vulkan) build.
+or Mobile (Vulkan) build. Android exports use the Mobile
+renderer; desktop keeps Forward+, so the same scene compares
+both. The HUD prints the active renderer.
 
 Honest limits: the FSR shader pass is the default upscale in this
 APK; FSR SDK temporal dispatch needs the branded engine build
