@@ -27,7 +27,9 @@ jobs:
         shell: bash
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
-        run: sh scripts/build-windows.sh
+        run: |
+          sh scripts/build-windows.sh > /tmp/build.log 2>&1 || { tail -25 /tmp/build.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          tail -5 /tmp/build.log
       - name: Package editor + template
         shell: bash
         run: |
