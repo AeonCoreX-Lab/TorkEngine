@@ -58,6 +58,8 @@ pub mod error;
 pub mod identity;
 #[cfg(feature = "secure")]
 pub mod noise;
+#[cfg(feature = "pqc")]
+pub mod pqc;
 pub mod packet;
 pub mod ratelimit;
 pub mod reassembly;
