@@ -29,8 +29,8 @@ RenderingDevice); FleX and XeSS are never default.
  `docs/asset-pipeline.md`.
 - Allocator/modding/debug/scripting: `tork_alloc` (mimalloc
  opt-in feature, MIT), `tork_modding` sandboxed VM, `tork_debugui`
- draw-list overlay/gizmos, `tork_daslang` optional scripting host
- (BSD-3-Clause, native SDK link queued), crash reporting in
+ draw-list overlay/gizmos, `tork_daslang` default-enabled scripting host (GDScript alongside)
+ (BSD-3-Clause, native SDK source-built and CI-linked), crash reporting in
  `tork_crash` (consent + redaction + queue).
 - Session/net/save: `modules/tork_session` (16 tests) save format,
  delta replication, interest filtering over `tork_net` transport.
@@ -49,8 +49,10 @@ RenderingDevice); FleX and XeSS are never default.
  GPU (phone or Kaggle batch); this build environment has no GPU.
 - Steam Audio native IPP-off build + link test: CI success at
  ebd8ff4 (minimal deps only, AVX off for GCC 13).
-- Branded-binary re-run of addon smokes (Terrain3D/LimboAI/Yarn)
- and visual editor check; phone install/playtest of exports.
+- Branded-binary re-run of addon smokes (Terrain3D/LimboAI/Yarn);
+ the playable slice APK is phone-install/playtest verified and the
+ editor docks are screenshot-checked, but a full human editor
+ session is still unverified.
 - PhysX SDK build/link (optional only), Basis codec FFI, editor
  graph/timeline visual polish.
 
