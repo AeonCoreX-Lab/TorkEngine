@@ -1,11 +1,50 @@
-//! Quick CPU cost check: brick bake, sphere traces, cascade bake.
-//! Run: `cargo run --release --example bench`
+//! Quick CPU cost check: brick bake, sphere traces, 2D cascade
+//! bake, 3D cascade solver (plain vs trilinear fix), temporal
+//! updates and convergence. Run: `cargo run --release --example bench`
 
 use std::time::Instant;
 use tork_gi::{
-    sphere_trace, BrickGrid, CascadeOccluder, CascadeSettings, Occluder, RadianceCascades,
-    Scene2D, Vec2, Vec3,
+    sphere_trace, BrickGrid, Cascade3Settings, CascadeOccluder, CascadeSettings, GiSolver3D,
+    MergeMode, Occluder, RadianceCascades, RadianceCascades3D, Scene2D, Scene3D, TemporalSettings,
+    Vec2, Vec3,
 };
+
+/// Room-ish scene: red floor, white wall block, emissive sphere.
+fn scene3(with_wall: bool) -> Scene3D {
+    let mut scene = Scene3D::new(Vec3::splat(0.02));
+    scene.add_diffuse_box(
+        Vec3::new(-4.0, -2.0, -4.0),
+        Vec3::new(4.0, -1.0, 4.0),
+        Vec3::new(0.8, 0.25, 0.2),
+    );
+    scene.add_diffuse_box(
+        Vec3::new(-4.0, -1.0, -4.0),
+        Vec3::new(-3.0, 3.0, 4.0),
+        Vec3::splat(0.7),
+    );
+    if with_wall {
+        scene.add(
+            Occluder::box_min_max(Vec3::new(-0.1, -1.0, -4.0), Vec3::new(0.1, 3.0, 4.0))
+                .with_albedo(Vec3::ZERO),
+        );
+    }
+    scene.add_emissive_sphere(Vec3::new(2.0, 1.5, 0.0), 0.5, Vec3::splat(4.0));
+    scene
+}
+
+fn settings3(mode: MergeMode) -> Cascade3Settings {
+    Cascade3Settings {
+        bounds_min: Vec3::splat(-3.0),
+        bounds_max: Vec3::splat(3.0),
+        levels: 4,
+        base_spacing: 0.5,
+        base_octa_res: 4,
+        base_interval: 0.5,
+        background: Vec3::splat(0.02),
+        merge_mode: mode,
+        ..Cascade3Settings::default()
+    }
+}
 
 fn main() {
     let occ = vec![
@@ -49,14 +88,117 @@ fn main() {
         },
     );
     println!(
-        "cascade bake (5 levels): {:?} ({} probe rays, reach {:.2})",
+        "2D cascade bake (5 levels): {:?} ({} probe rays, reach {:.2})",
         t.elapsed(),
         rc.total_rays(),
         rc.max_reach()
     );
     println!(
-        "irradiance near emitter {:.3}, far {:.3}",
+        "2D irradiance near emitter {:.3}, far {:.3}",
         rc.sample_irradiance(Vec2::new(5.0, 4.0)).luminance(),
         rc.sample_irradiance(Vec2::new(1.0, 4.0)).luminance()
     );
+
+    // --- 3D solver ---
+    let scene = scene3(false);
+    for mode in [MergeMode::Plain, MergeMode::TrilinearFix] {
+        let t = Instant::now();
+        let field = RadianceCascades3D::build(&scene, settings3(mode), None);
+        let elapsed = t.elapsed();
+        let per_level: Vec<String> = field
+            .levels()
+            .iter()
+            .map(|l| format!("{}p/{}r", l.probe_count(), l.ray_count()))
+            .collect();
+        println!(
+            "3D cascade build {:?}: {:?} ({} rays, {} KiB, reach {:.2}, levels {})",
+            mode,
+            elapsed,
+            field.total_rays(),
+            field.memory_bytes() / 1024,
+            field.max_reach(),
+            per_level.join(" ")
+        );
+        println!(
+            "  mean radiance near emitter {:.4}, far {:.4}; irradiance up at origin {:.4}",
+            field.sample_mean_radiance(Vec3::new(1.0, 1.5, 0.0)).luminance(),
+            field.sample_mean_radiance(Vec3::new(-2.0, 1.5, 0.0)).luminance(),
+            field
+                .sample_irradiance(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))
+                .luminance()
+        );
+    }
+
+    // Wall leak: emitter behind a black wall, sample in shadow.
+    for mode in [MergeMode::Plain, MergeMode::TrilinearFix] {
+        let open = RadianceCascades3D::build(&scene3(false), settings3(mode), None);
+        let walled = RadianceCascades3D::build(&scene3(true), settings3(mode), None);
+        let p = Vec3::new(-1.5, 1.5, 0.0);
+        println!(
+            "wall leak {:?}: open {:.4}, behind wall {:.4} (ratio {:.3})",
+            mode,
+            open.sample_mean_radiance(p).luminance(),
+            walled.sample_mean_radiance(p).luminance(),
+            walled.sample_mean_radiance(p).luminance()
+                / open.sample_mean_radiance(p).luminance().max(1e-9)
+        );
+    }
+
+    // Brick-grid backend feeding the same solver.
+    let brick_grid = BrickGrid::build(&scene.occluders, Vec3::splat(-4.0), 0.125, [8, 8, 8], 0.0);
+    let t = Instant::now();
+    let brick_field = RadianceCascades3D::build(&brick_grid, settings3(MergeMode::Plain), None);
+    println!(
+        "3D build on brick grid ({} bricks): {:?}, mean radiance near emitter {:.4}",
+        brick_grid.allocated_bricks(),
+        t.elapsed(),
+        brick_field
+            .sample_mean_radiance(Vec3::new(1.0, 1.5, 0.0))
+            .luminance()
+    );
+
+    // Temporal updates + convergence with bounce feedback.
+    let mut solver = GiSolver3D::new(
+        settings3(MergeMode::Plain),
+        TemporalSettings {
+            hysteresis: 0.9,
+            change_scale: 1.0,
+        },
+    );
+    let t = Instant::now();
+    let report = solver.solve(&scene, 1e-4, 80);
+    println!(
+        "convergence (hysteresis 0.9, bounce on): {} iterations in {:?}, converged {}, \
+         mean delta {:.5} -> {:.6}, contraction ratio {:.4}",
+        report.iterations,
+        t.elapsed(),
+        report.converged,
+        report.mean_deltas.first().copied().unwrap_or(0.0),
+        report.mean_deltas.last().copied().unwrap_or(0.0),
+        report.contraction_ratio()
+    );
+    let floor_facing = solver.sample_irradiance(Vec3::ZERO, Vec3::new(0.0, -1.0, 0.0));
+    println!(
+        "converged irradiance at origin: up {:.4}, down (red floor bounce) {:?}",
+        solver
+            .sample_irradiance(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))
+            .luminance(),
+        floor_facing
+    );
+
+    // Sampling throughput.
+    let field = solver.field().expect("solved field");
+    let t = Instant::now();
+    let mut acc = 0.0f32;
+    for i in 0..4096 {
+        let p = Vec3::new(
+            -2.5 + (i % 64) as f32 * 0.08,
+            -0.5 + (i / 64 % 8) as f32 * 0.4,
+            -2.0 + (i / 512) as f32 * 0.5,
+        );
+        acc += field
+            .sample_irradiance(p, Vec3::new(0.0, 1.0, 0.0))
+            .luminance();
+    }
+    println!("4096 irradiance samples: {:?} (checksum {:.3})", t.elapsed(), acc);
 }
