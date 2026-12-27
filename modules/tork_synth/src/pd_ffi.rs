@@ -134,7 +134,7 @@ impl Pd {
  if unsafe { native::libpd_float(c.as_ptr(), value) } != 0 {
  return Err(PdError::ProcessFailed);
  }
- Ok()
+ Ok(())
  }
  #[cfg(not(feature = "libpd-ffi"))]
  {
@@ -150,7 +150,7 @@ impl Pd {
  if unsafe { native::libpd_bang(c.as_ptr()) } != 0 {
  return Err(PdError::ProcessFailed);
  }
- Ok()
+ Ok(())
  }
  #[cfg(not(feature = "libpd-ffi"))]
  {
@@ -175,7 +175,7 @@ impl Pd {
  if rc != 0 {
  return Err(PdError::ProcessFailed);
  }
- Ok()
+ Ok(())
  }
  #[cfg(not(feature = "libpd-ffi"))]
  {
