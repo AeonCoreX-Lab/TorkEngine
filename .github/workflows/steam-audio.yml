@@ -9,6 +9,7 @@ name: steam-audio
 # resulting libphonon has no IPP linkage.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/steam-audio.yml"
