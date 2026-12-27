@@ -74,15 +74,15 @@ impl fmt::Display for BackendError {
  match self {
  BackendError::FeatureDisabled(b) => write!(f,
  "physics backend {} is not compiled in: enable the `{}` Cargo feature",
- b.name,
- b.feature_name),
+ b.name(),
+ b.feature_name()),
  BackendError::NotImplemented(b) => write!(f,
  "physics backend {} is queued, not implemented yet",
- b.name),
+ b.name()),
  BackendError::External(b) => write!(f,
  "physics backend {} runs outside this crate (Godot built-in, \
  project setting physics/3d/physics_engine)",
- b.name),
+ b.name()),
  }
  }
 }
@@ -128,7 +128,7 @@ impl Backend {
  /// Parse a backend name (case-insensitive; common aliases
  /// accepted) for config files / project settings.
  pub fn from_name(name: &str) -> Option<Backend> {
- match name.trim.to_ascii_lowercase.as_str {
+ match name.trim().to_ascii_lowercase().as_str() {
  "jolt" | "jolt physics" => Some(Backend::Jolt),
  "rapier" => Some(Backend::Rapier),
  "avian" => Some(Backend::Avian),
@@ -175,18 +175,18 @@ impl Backend {
  /// Style or upstream feature on (either makes the backend
  /// constructible in-crate, except external Jolt).
  pub fn any_feature_enabled(&self) -> bool {
- self.feature_enabled || self.upstream_feature_enabled
+ self.feature_enabled() || self.upstream_feature_enabled()
  }
 
  /// Whether [`create_world`] can actually construct this backend
  /// in the current build.
  pub fn is_available(&self) -> bool {
- self.ensure_available.is_ok
+ self.ensure_available().is_ok()
  }
 
  /// `Ok` if usable here, otherwise the precise reason it is not.
- pub fn ensure_available(&self) -> Result<, BackendError> {
- if !self.any_feature_enabled {
+ pub fn ensure_available(&self) -> Result<(), BackendError> {
+ if !self.any_feature_enabled() {
  return Err(BackendError::FeatureDisabled(*self));
  }
  match self {
@@ -199,7 +199,7 @@ impl Backend {
  | Backend::Bullet
  | Backend::ReactPhysics3D
  | Backend::Newton
- | Backend::PhysX => Ok(),
+ | Backend::PhysX => Ok(()),
  // Godot's built-in engine; the `jolt` feature is a
  // marker recording that the game targets it.
  Backend::Jolt => Err(BackendError::External(*self)),
@@ -208,11 +208,11 @@ impl Backend {
 
  /// Backends usable in this build, in [`Backend::ALL`] order.
  pub fn available() -> impl Iterator<Item = Backend> {
- Backend::ALL.into_iter.filter(|b| b.is_available)
+ Backend::ALL.into_iter().filter(|b| b.is_available())
  }
 
  /// Recommendation by game type (documented in README). This is
- /// advice, not availability: check [`Backend::is_available`]
+ /// advice, not availability: check [`Backend::is_available()`]
  /// before constructing.
  pub fn recommended(game: GameType) -> Backend {
  match game {
@@ -263,7 +263,7 @@ pub enum GameType {
 /// substitutes another engine.
 pub fn create_world(backend: Backend,
  gravity: Vec3,) -> Result<Box<dyn PhysicsWorld>, BackendError> {
- backend.ensure_available?;
+ backend.ensure_available()?;
  #[cfg(not(any(feature = "rapier",
  feature = "avian",
  feature = "bullet",
@@ -320,7 +320,7 @@ pub fn create_world(backend: Backend,
  // ensure_available above already rejected every other
  // backend; this arm exists for exhaustiveness when a
  // backend's feature is off.
- other => Err(other.ensure_available.unwrap_err),
+ other => Err(other.ensure_available().unwrap_err()),
  }
 }
 
@@ -329,11 +329,11 @@ mod tests {
  use super::*;
 
  #[test]
- fn default_backend_is_jolt_and_names_roundtrip {
- assert_eq!(Backend::default, Backend::Jolt);
+ fn default_backend_is_jolt_and_names_roundtrip() {
+ assert_eq!(Backend::default(), Backend::Jolt);
  for backend in Backend::ALL {
- assert_eq!(Backend::from_name(backend.name), Some(backend));
- assert_eq!(Backend::from_name(backend.feature_name), Some(backend));
+ assert_eq!(Backend::from_name(backend.name()), Some(backend));
+ assert_eq!(Backend::from_name(backend.feature_name()), Some(backend));
  }
  assert_eq!(Backend::from_name(" JOLT Physics "), Some(Backend::Jolt));
  assert_eq!(Backend::from_name("rp3d"), Some(Backend::ReactPhysics3D));
@@ -341,20 +341,20 @@ mod tests {
  }
 
  #[test]
- fn feature_flags_gate_availability {
+ fn feature_flags_gate_availability() {
  // Jolt is the default feature (marker) and external.
  #[cfg(feature = "jolt")]
- assert_eq!(Backend::Jolt.ensure_available,
+ assert_eq!(Backend::Jolt.ensure_available(),
  Err(BackendError::External(Backend::Jolt)));
  #[cfg(not(feature = "jolt"))]
- assert_eq!(Backend::Jolt.ensure_available,
+ assert_eq!(Backend::Jolt.ensure_available(),
  Err(BackendError::FeatureDisabled(Backend::Jolt)));
 
  // Avian: style and/or upstream feature makes it available.
- if Backend::Avian.any_feature_enabled {
- assert_eq!(Backend::Avian.ensure_available, Ok());
+ if Backend::Avian.any_feature_enabled() {
+ assert_eq!(Backend::Avian.ensure_available(), Ok(()));
  } else {
- assert_eq!(Backend::Avian.ensure_available,
+ assert_eq!(Backend::Avian.ensure_available(),
  Err(BackendError::FeatureDisabled(Backend::Avian)));
  }
 
@@ -367,22 +367,22 @@ mod tests {
  Backend::Newton,
  Backend::PhysX,
  ] {
- if backend.any_feature_enabled {
- assert_eq!(backend.ensure_available, Ok());
- assert!(backend.is_available);
+ if backend.any_feature_enabled() {
+ assert_eq!(backend.ensure_available(), Ok(()));
+ assert!(backend.is_available());
  } else {
- assert_eq!(backend.ensure_available,
+ assert_eq!(backend.ensure_available(),
  Err(BackendError::FeatureDisabled(backend)));
- assert!(!backend.is_available);
+ assert!(!backend.is_available());
  }
  }
  }
 
  #[test]
- fn create_world_matches_feature_state {
+ fn create_world_matches_feature_state() {
  let gravity = Vec3(0.0, -9.81, 0.0);
  // Jolt never constructs in-crate.
- assert!(create_world(Backend::Jolt, gravity).is_err);
+ assert!(create_world(Backend::Jolt, gravity).is_err());
  // Style/upstream backends construct exactly when either
  // of their features is on.
  for backend in [
@@ -391,32 +391,32 @@ mod tests {
  Backend::Newton,
  Backend::PhysX,
  ] {
- if backend.any_feature_enabled {
- let world = create_world(backend, gravity).unwrap;
- assert_eq!(world.backend, backend);
- assert!(Backend::available.any(|b| b == backend));
+ if backend.any_feature_enabled() {
+ let world = create_world(backend, gravity).unwrap();
+ assert_eq!(world.backend(), backend);
+ assert!(Backend::available().any(|b| b == backend));
  } else {
- assert_eq!(create_world(backend, gravity).err,
+ assert_eq!(create_world(backend, gravity).err(),
  Some(BackendError::FeatureDisabled(backend)));
  }
  }
 
  #[cfg(feature = "rapier")]
  {
- let world = create_world(Backend::Rapier, gravity).unwrap;
- assert_eq!(world.backend, Backend::Rapier);
- assert!(Backend::available.any(|b| b == Backend::Rapier));
+ let world = create_world(Backend::Rapier, gravity).unwrap();
+ assert_eq!(world.backend(), Backend::Rapier);
+ assert!(Backend::available().any(|b| b == Backend::Rapier));
  }
  #[cfg(not(feature = "rapier"))]
- assert_eq!(create_world(Backend::Rapier, gravity).err,
+ assert_eq!(create_world(Backend::Rapier, gravity).err(),
  Some(BackendError::FeatureDisabled(Backend::Rapier)));
 
- if Backend::Avian.any_feature_enabled {
- let world = create_world(Backend::Avian, gravity).unwrap;
- assert_eq!(world.backend, Backend::Avian);
- assert!(Backend::available.any(|b| b == Backend::Avian));
+ if Backend::Avian.any_feature_enabled() {
+ let world = create_world(Backend::Avian, gravity).unwrap();
+ assert_eq!(world.backend(), Backend::Avian);
+ assert!(Backend::available().any(|b| b == Backend::Avian));
  } else {
- assert_eq!(create_world(Backend::Avian, gravity).err,
+ assert_eq!(create_world(Backend::Avian, gravity).err(),
  Some(BackendError::FeatureDisabled(Backend::Avian)));
  }
 
@@ -431,6 +431,6 @@ mod tests {
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
  feature = "physx-upstream")))]
- assert_eq!(Backend::available.count, 0);
+ assert_eq!(Backend::available().count, 0);
  }
 }
