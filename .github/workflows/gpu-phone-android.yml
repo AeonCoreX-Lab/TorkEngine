@@ -48,7 +48,7 @@ jobs:
         run: |
           grep -q 'boot_splash/image="res://splash.png"' examples/gpu_phone_test/project.godot
           grep -q 'config/name="TorkEngine GPU Test"' examples/gpu_phone_test/project.godot
-          grep -q 'renderer/rendering_method="forward_plus"' examples/gpu_phone_test/project.godot
+          grep -q 'renderer/rendering_method.mobile="mobile"' examples/gpu_phone_test/project.godot
           for flag in enable_hiz enable_foliage enable_particles enable_ocean enable_deform enable_gi enable_postfx enable_upscale_fsr; do
             grep -q "_effect.$flag = true" examples/gpu_phone_test/main.gd || { echo "::error::$flag not enabled"; exit 1; }
           done
