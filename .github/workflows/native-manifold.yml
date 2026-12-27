@@ -3,77 +3,77 @@ name: native-manifold
 # link-tests tork_modeling (manifold-ffi) against it. Exact CSG
 # is opt-in; the own SDF core stays the default backend.
 on:
- workflow_dispatch:
- push:
- paths:
- - ".github/workflows/native-manifold.yml"
- - "modules/tork_modeling/**"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-manifold.yml"
+      - "modules/tork_modeling/**"
 permissions:
- contents: read
+  contents: read
 concurrency:
- group: native-manifold
- cancel-in-progress: false
+  group: native-manifold
+  cancel-in-progress: false
 jobs:
- build-and-link-test:
- runs-on: ubuntu-24.04
- timeout-minutes: 45
- env:
- # Manifold pin: v4.0.0, Apache-2.0 verified.
- MANIFOLD_TAG: v4.0.0
- steps:
- - uses: actions/checkout@v4
- - name: Fetch Manifold source (pinned tag)
- uses: actions/checkout@v4
- with:
- repository: elalish/manifold
- ref: ${{ env.MANIFOLD_TAG }}
- path: manifold-src
- - name: Verify licence file at the pin
- run: |
- grep -q "Apache License" manifold-src/LICENSE
- grep -q "Version 2.0" manifold-src/LICENSE
- - name: Build Manifold + C bindings from source
- run: |
- set -o pipefail
- cmake -S manifold-src -B manifold-build \
- -DCMAKE_BUILD_TYPE=Release \
- -DBUILD_SHARED_LIBS=OFF \
- -DMANIFOLD_TEST=OFF -DMANIFOLD_CBIND=ON \
- -DMANIFOLD_PAR=OFF -DMANIFOLD_DOWNLOADS=OFF \
- 2>&1 | tee /tmp/manifold-configure.log || {
- tail -20 /tmp/manifold-configure.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- cmake --build manifold-build --parallel 4 2>&1 | tee /tmp/manifold-build.log || {
- grep -m 20 -E 'error:' /tmp/manifold-build.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- mkdir -p manifold-artifact
- find manifold-build -name 'libmanifold*.a' -exec cp {} manifold-artifact/ \;
- cp manifold-src/LICENSE manifold-artifact/
- ls -la manifold-artifact
- test -f manifold-artifact/libmanifoldc.a
- test -f manifold-artifact/libmanifold.a
- nm manifold-artifact/libmanifoldc.a | grep -q " T manifold_boolean"
- - uses: actions/upload-artifact@v4
- with:
- name: libmanifold-linux-x64-v4.0.0-apache2
- path: manifold-artifact/
- if-no-files-found: error
- - name: Install Rust
- uses: dtolnay/rust-toolchain@stable
- - name: Modeling tests (feature off)
- working-directory: modules/tork_modeling
- run: cargo test
- - name: Link-test tork_modeling (manifold-ffi)
- working-directory: modules/tork_modeling
- env:
- TORK_MANIFOLD_LIB_DIR: ${{ github.workspace }}/manifold-artifact
- run: |
- set -o pipefail
- cargo test --features manifold-ffi --test native_manifold -- --nocapture \
- 2>&1 | tee /tmp/manifold-test.log || {
- grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined' /tmp/manifold-test.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- grep -q MANIFOLD_NATIVE_OK /tmp/manifold-test.log
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Manifold pin: v4.0.0, Apache-2.0 verified.
+      MANIFOLD_TAG: v4.0.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Manifold source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: elalish/manifold
+          ref: ${{ env.MANIFOLD_TAG }}
+          path: manifold-src
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Apache License" manifold-src/LICENSE
+          grep -q "Version 2.0" manifold-src/LICENSE
+      - name: Build Manifold + C bindings from source
+        run: |
+          set -o pipefail
+          cmake -S manifold-src -B manifold-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DMANIFOLD_TEST=OFF -DMANIFOLD_CBIND=ON \
+            -DMANIFOLD_PAR=OFF -DMANIFOLD_DOWNLOADS=OFF \
+            2>&1 | tee /tmp/manifold-configure.log || {
+            tail -20 /tmp/manifold-configure.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cmake --build manifold-build --parallel 4 2>&1 | tee /tmp/manifold-build.log || {
+            grep -m 20 -E 'error:' /tmp/manifold-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          mkdir -p manifold-artifact
+          find manifold-build -name 'libmanifold*.a' -exec cp {} manifold-artifact/ \;
+          cp manifold-src/LICENSE manifold-artifact/
+          ls -la manifold-artifact
+          test -f manifold-artifact/libmanifoldc.a
+          test -f manifold-artifact/libmanifold.a
+          nm manifold-artifact/libmanifoldc.a | grep -q " T manifold_boolean"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmanifold-linux-x64-v4.0.0-apache2
+          path: manifold-artifact/
+          if-no-files-found: error
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Modeling tests (feature off)
+        working-directory: modules/tork_modeling
+        run: cargo test
+      - name: Link-test tork_modeling (manifold-ffi)
+        working-directory: modules/tork_modeling
+        env:
+          TORK_MANIFOLD_LIB_DIR: ${{ github.workspace }}/manifold-artifact
+        run: |
+          set -o pipefail
+          cargo test --features manifold-ffi --test native_manifold -- --nocapture \
+            2>&1 | tee /tmp/manifold-test.log || {
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined' /tmp/manifold-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q MANIFOLD_NATIVE_OK /tmp/manifold-test.log
