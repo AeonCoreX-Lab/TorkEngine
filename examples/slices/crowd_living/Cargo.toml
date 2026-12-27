@@ -1,0 +1,10 @@
+[package]
+name = "slice_crowd_living"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless vertical slice: tork_nav paths feeding tork_crowd ORCA agents, plus a 10k-agent stress measurement"
+
+[dependencies]
+tork_crowd = { path = "../../../modules/tork_crowd" }
+tork_nav = { path = "../../../modules/tork_nav" }
