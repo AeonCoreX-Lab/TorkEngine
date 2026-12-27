@@ -27,7 +27,7 @@ jobs:
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
         run: |
-          sh scripts/build-linux-arm64.sh > /tmp/build.log 2>&1 || { tail -25 /tmp/build.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          sh scripts/build-linux-arm64.sh > /tmp/build.log 2>&1 || { grep -iE 'error|fatal|undefined|unresolved' /tmp/build.log | tail -25 | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
           tail -5 /tmp/build.log
       - name: Verify TorkEngine branding in binary
         run: |
