@@ -1,0 +1,53 @@
+name: build-android-editor
+# Manual only: a full Android editor build (two architectures + Gradle) is
+# heavy; do not burn minutes on push. Public repo, standard runner.
+on:
+  workflow_dispatch:
+  workflow_call:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/26* /usr/local/lib/android/sdk/ndk/27* /opt/ghc
+          df -h /
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y scons build-essential pkg-config python3-pil
+      - name: Fetch pinned upstream
+        run: sh scripts/fetch-upstream.sh
+      - name: Apply TorkEngine patches
+        run: sh scripts/apply-patches.sh
+      - name: Verify Android editor branding patch
+        run: |
+          grep -q 'editorAppName: "TorkEngine"' upstream/platform/android/java/editor/build.gradle
+          grep -q 'applicationId "org.aeoncorex.torkengine.editor"' upstream/platform/android/java/editor/build.gradle
+          echo "BRANDING OK"
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-android-editor-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+      - name: Build branded Android editor APK
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
+        run: sh scripts/build-android-editor.sh
+      - name: Verify APK branding
+        run: |
+          APK=$(ls upstream/bin/android_editor.apk upstream/bin/*editor*.apk | head -1)
+          echo "apk: $APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" | grep -E "package:|application-label:" || \
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "$APK" | grep -E "package:|application-label:"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torkengine-android-editor
+          path: upstream/bin/*editor*.apk
