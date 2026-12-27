@@ -7,20 +7,31 @@ RenderingDevice); FleX and XeSS are never default.
 ## Usable now (verified)
 
 - Editor/build/export: branded Godot 4.8 foundation, editor plugin
- (module panel, ECS inspector, PCG dock, sequencer dock; harness
- 47/47), Linux/Windows/Android export verified in CI earlier.
+ (module panel, ECS inspector, PCG dock, sequencer dock, Module
+ Hub dock; harness 122/122), Linux/Windows/Android export verified in CI earlier.
 - Simulation: Rust ECS, FFI batch bridge, task scheduler, streaming,
  crowd/navmesh/perception/ecosystem and the genre modules in the
- registry (88 modules, 84 integrated).
+ registry (89 modules, 85 integrated).
 - GPU wiring: `modules/tork_gpu` frame graph (passes, barriers,
  lifetimes, dispatch sizing, PSO prewarm plan; 20 tests + doctest)
- plus `gpu/` CompositorEffect harness with Hi-Z, foliage-bend and
- particle-integrate compute shaders (SPIR-V compile-verified).
- FSR compositor example exists; FSR is the default upscale path.
- The FSR 3.1 SDK component + Vulkan backend are source-built in
- CI and temporal dispatch is proven on Mesa lavapipe (CPU
- Vulkan: context, pipelines, two frames, readback), which is
- not a real-GPU visual or performance proof.
+ plus `gpu/` CompositorEffect harness with the full compute pass
+ set (SPIR-V compile-verified). The GPU phone-test scene runs
+ these passes on a real Redmi 15C through Godot's Mobile renderer
+ at **60 FPS on the mobile and balanced scalability tiers** in
+ device playtesting. FSR is the default upscale path; the FSR 3.1
+ SDK component + Vulkan backend are source-built in CI and
+ in-engine temporal dispatch is proven on Mesa lavapipe (CPU
+ Vulkan: context, pipelines, two frames, readback) — the SDK
+ dispatch path itself is not yet real-GPU proven; the phone test
+ uses the shader upscale pass.
+- Distribution: Tork Module Hub (`tork_hub`) — module manifests,
+ dependency resolver, `tork.lock` lockfile, content-addressed
+ offline cache with SHA-256 pin verification, editor dock; and a
+ prebuilt system shipping the branded editor plus a heavy-backend
+ pack with releases (see `docs/module-hub.md` and
+ `docs/prebuilt.md`), so enabling a heavy backend needs no local
+ engine rebuild. TorkEngine's own work is MIT licensed
+ (`LICENSE`); Godot attribution lives in `NOTICE.md`.
 - Playable slice: `examples/playable_slice` runs headless with a
  deterministic self-test (`PLAYABLE_SLICE_OK collected=5/5...`)
  through real Jolt physics.
@@ -40,13 +51,14 @@ RenderingDevice); FleX and XeSS are never default.
  core + GLSL (39 tests, FSR default, XeSS opt-in only); SSGI
  solver with temporal accumulation + denoise (23 tests);
  multithreaded flow (11 tests); particle collision/sorting/GPU
- packing (19 tests). CPU-verified; GPU visual proof still needs
- a real device.
+ packing (19 tests). CPU-verified; the GPU pass set itself is
+ real-device verified in the phone test above.
 
 ## Still needs real-device verification (not claimed)
 
-- GPU dispatch of the compute passes and FSR SDK dispatch on a real
- GPU (phone or Kaggle batch); this build environment has no GPU.
+- FSR 3.1 SDK temporal dispatch on a real GPU (the shader upscale
+ pass is phone-verified; SDK dispatch is lavapipe-proven in-engine).
+ Broader device coverage beyond the Redmi 15C test phone.
 - Steam Audio native IPP-off build + link test: CI success at
  ebd8ff4 (minimal deps only, AVX off for GCC 13).
 - Branded-binary re-run of addon smokes (Terrain3D/LimboAI/Yarn);
