@@ -24,7 +24,7 @@ impl std::fmt::Display for SoloudError {
 impl std::error::Error for SoloudError {}
 pub type Result<T> = std::result::Result<T, SoloudError>;
 
-pub const fn available -> bool {
+pub const fn available() -> bool {
  cfg!(feature = "soloud-ffi")
 }
 
@@ -34,7 +34,7 @@ mod native {
  pub enum Soloud {}
  pub enum Wav {}
  extern "C" {
- pub fn Soloud_create -> *mut Soloud;
+ pub fn Soloud_create() -> *mut Soloud;
  pub fn Soloud_destroy(s: *mut Soloud);
  pub fn Soloud_initEx(s: *mut Soloud,
  flags: c_uint,
@@ -45,7 +45,7 @@ mod native {
  pub fn Soloud_deinit(s: *mut Soloud);
  pub fn Soloud_play(s: *mut Soloud, sound: *mut c_void) -> c_uint;
  pub fn Soloud_mix(s: *mut Soloud, buffer: *mut c_float, samples: c_uint);
- pub fn Wav_create -> *mut Wav;
+ pub fn Wav_create() -> *mut Wav;
  pub fn Wav_destroy(w: *mut Wav);
 pub fn Wav_loadMem(w: *mut Wav, mem: *const u8, length: c_uint) -> c_int;
  }
@@ -77,7 +77,7 @@ impl SoloudEngine {
  #[cfg(feature = "soloud-ffi")]
  {
  let ptr = unsafe { native::Soloud_create };
- if ptr.is_null {
+ if ptr.is_null() {
  return Err(SoloudError::InitFailed);
  }
  let rc = unsafe {
@@ -145,7 +145,7 @@ impl Drop for SoloudEngine {
  // Soloud_destroy segfaults at the pin after null-driver
  // mixing in CI; the engine is process-lifetime in
  // practice (documented limit).
- if !self.ptr.is_null {
+ if !self.ptr.is_null() {
  self.ptr = std::ptr::null_mut;
  }
  }
@@ -156,11 +156,11 @@ impl Sample {
  #[cfg(feature = "soloud-ffi")]
  {
  let ptr = unsafe { native::Wav_create };
- if ptr.is_null {
+ if ptr.is_null() {
  return Err(SoloudError::LoadFailed);
  }
  let rc = unsafe {
- native::Wav_loadMem(ptr, bytes.as_ptr, bytes.len as u32)
+ native::Wav_loadMem(ptr, bytes.as_ptr(), bytes.len as u32)
  };
  if rc != 0 {
  unsafe { native::Wav_destroy(ptr) };
