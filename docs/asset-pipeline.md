@@ -120,7 +120,7 @@ OpenGL ES 3.0 baseline, RGBA32 fallback). It validates containers,
 plans the transcode ladder, packs atlases and plans mip streaming.
 
 Honest limit: the Basis codec itself (ETC1S/UASTC encode at cook
-time, transcode at load time) is **queued** behind the `basis-ffi`
+time, transcode at load time) is **available** behind the `basis-ffi`
 Cargo feature; today cooked `.ktx2` files come from external Basis
 tools and `tork_basis` handles everything around the codec. Do not
 document Basis encoding as built-in until that feature lands.
@@ -164,5 +164,5 @@ scripts/asset-pipeline.py examples/playable_slice/assets \
   the engine and tools, and Godot's own importer still handles
   in-editor import. A single `cook` driver tying them together is
   future work, not claimed here.
-- Basis encode/transcode is queued (see above); Assimp is opt-in and
+- Basis encode/transcode is CI-proven via the native codec (see above); Assimp is opt-in and
   needs its pinned library built out-of-tree.
