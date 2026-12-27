@@ -1,8 +1,12 @@
 ; TorkEngine phone GPU test: playable slice scene with every GPU
 ; compute pass enabled (Hi-Z, foliage, particles, ocean FFT, deform,
 ; GI, postfx, FSR upscale) plus an FPS counter, for real-device
-; GPU verification. Forward+ (Vulkan RenderingDevice) is required:
-; CompositorEffect compute passes do not exist on Compatibility.
+; GPU verification. Android uses the Mobile renderer (Forward
+; Mobile, Vulkan RenderingDevice): Forward+ is desktop-class and
+; poorly optimised for phone GPUs (v4 test: 20-22 FPS mobile tier
+; on a budget phone). CompositorEffect compute passes run on both
+; Forward+ and Mobile; they do not exist on Compatibility.
+; Desktop keeps Forward+ for comparison.
 ; One renderer (Godot RenderingDevice), FSR default upscale,
 ; XeSS/FleX never default, Jolt default physics.
 
@@ -12,7 +16,7 @@ config_version=5
 
 config/name="TorkEngine GPU Test"
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.8", "Forward Plus")
+config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.043, 0.114, 0.227, 1)
 boot_splash/image="res://splash.png"
@@ -35,14 +39,14 @@ common/physics_ticks_per_second=30
 [rendering]
 
 renderer/rendering_method="forward_plus"
-renderer/rendering_method.mobile="forward_plus"
+renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 scaling_3d/scale=0.5
 scaling_3d/mode=1
 anti_aliasing/quality/msaa_3d=0
 anti_aliasing/quality/screen_space_aa=0
 lights_and_shadows/directional_shadow/size=1024
-lights_and_shadows/directional_shadow/16_bits=false
-lights_and_shadows/positional_shadow/atlas_size=1024
-lights_and_shadows/positional_shadow/atlas_16_bits=false
+lights_and_shadows/directional_shadow/16_bits=true
+lights_and_shadows/positional_shadow/atlas_size=256
+lights_and_shadows/positional_shadow/atlas_16_bits=true
 environment/defaults/default_clear_color=Color(0.35, 0.55, 0.75, 1)
