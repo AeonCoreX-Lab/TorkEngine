@@ -6,7 +6,7 @@ scene tree, inspector, script editor, and the Tork editor plugin docks —
 running natively on Android phones, tablets, and Googlebook OS devices
 (see [googlebook.md](googlebook.md)).
 
-## Branding
+## Branding and Tork UI
 
 The Android editor is branded as TorkEngine, not as the upstream editor:
 
@@ -21,6 +21,22 @@ The Android editor is branded as TorkEngine, not as the upstream editor:
   silently.
 - The in-editor splash and logo come from the same `branding/` overlay the
   desktop editor uses (`scripts/apply-patches.sh`).
+- **Tork theme by default:** the editor's default colour preset is
+  **Tork** — dark navy surfaces with the orange torque-arc accent from
+  `branding/logo.svg` (`patches/0004-tork-editor-theme-and-plugin.patch`).
+  It is a normal editor colour preset: pick another preset in Editor
+  Settings and it stays picked.
+- **Tork plugin docks built in:** the Tork editor plugin (Tork Modules
+  panel, Tork ECS inspector, Tork PCG canvas, Tork Sequencer, Tork Hub)
+  is embedded in the editor binary at build time
+  (`scripts/embed-editor-plugin.py`). The first time a project is opened,
+  the editor installs it into the project's `addons/tork_editor/` and
+  enables it, so the docks appear without a manual copy step — on
+  Android and desktop alike. This happens once per project (recorded by
+  the project setting `tork/editor/plugin_auto_installed`); deleting
+  `addons/tork_editor/` afterwards is respected and it is not silently
+  reinstalled. The plugin itself is documented in
+  `editor/tork_editor_plugin/README.md`.
 
 ## Getting it
 
@@ -57,7 +73,9 @@ device and open it (allow installs from that source when Android asks).
   a debug-signed APK installs fine for development but is not a store
   build.
 - A keyboard and mouse (or a large tablet/Googlebook screen) are strongly
-  recommended; the editor UI is the desktop layout, touch-first layout
-  work is queued.
-- The branded APK is CI-built; a full human editing session on a phone is
-  still to be verified and recorded here.
+  recommended; the editor UI is the desktop layout (kept deliberately —
+  it is professional and familiar, and Godot plugin compatibility depends
+  on it), touch-first layout work is queued.
+- The branded APK is CI-built; a full human editing session on a phone,
+  including the Tork docks and theme on a real device, is still to be
+  verified and recorded here.
