@@ -1,0 +1,30 @@
+diff --git a/platform/android/java/editor/build.gradle b/platform/android/java/editor/build.gradle
+--- a/platform/android/java/editor/build.gradle
++++ b/platform/android/java/editor/build.gradle
+@@ -78,7 +78,7 @@ android {
+ 
+     defaultConfig {
+         // The 'applicationId' suffix allows to install Godot 3.x(v3) and 4.x(v4) on the same device
+-        applicationId "org.godotengine.editor.v4"
++        applicationId "org.aeoncorex.torkengine.editor"
+         versionCode generateVersionCode()
+         versionName generateVersionName()
+         minSdkVersion versions.minSdk
+@@ -86,7 +86,7 @@ android {
+ 
+         missingDimensionStrategy 'products', 'editor'
+         manifestPlaceholders += [
+-            editorAppName: "Godot Engine 4",
++            editorAppName: "TorkEngine",
+             editorBuildSuffix: ""
+         ]
+ 
+diff --git a/platform/android/java/editor/src/main/res/values/strings.xml b/platform/android/java/editor/src/main/res/values/strings.xml
+--- a/platform/android/java/editor/src/main/res/values/strings.xml
++++ b/platform/android/java/editor/src/main/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-	<string name="godot_game_activity_name">Godot Play window</string>
++	<string name="godot_game_activity_name">TorkEngine Play window</string>
+ 	<string name="denied_storage_permission_error_msg">Missing storage access permission!</string>
