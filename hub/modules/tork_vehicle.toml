@@ -1,0 +1,24 @@
+# Example index manifest. Artifact URL/checksum are format
+# placeholders; real pack checksums ship with each release
+# (SHA256SUMS.txt) and are pinned into tork.lock at resolve time.
+[module]
+name = "tork_vehicle"
+version = "0.1.0"
+description = "Vehicle and tire physics Gem"
+licence = "MIT"
+tier = "runtime"
+default_enabled = false
+never_default = false
+
+[compatibility]
+engine = "0.1.x"
+platforms = ["linux-x86_64", "windows-x86_64", "android-arm64"]
+
+[dependencies]
+tork_physics = ">=0.1.0"
+
+[build]
+distribution = "prebuilt"
+artifact = "tork_vehicle-linux-x64.tar.gz"
+url = "https://example.invalid/tork_vehicle-linux-x64.tar.gz"
+sha256 = "ad62b8c2d14d7a96a7c2632d81390b69370aacad628a5ae0c249d3bb1d9d7a60"
