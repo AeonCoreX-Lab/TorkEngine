@@ -4,6 +4,6 @@
 set -eu
 cd "$(dirname "$0")/../upstream"
 JOBS=${JOBS:-$(sysctl -n hw.ncpu)}
-scons platform=macos target=editor arch=arm64 -j"$JOBS" "$@"
-scons platform=macos target=template_release arch=arm64 -j"$JOBS" "$@"
+scons platform=macos target=editor arch=arm64 accesskit=no -j"$JOBS" "$@"
+scons platform=macos target=template_release arch=arm64 accesskit=no -j"$JOBS" "$@"
 ls -la bin/
