@@ -40,9 +40,9 @@ The Android editor is branded as TorkEngine, not as the upstream editor:
 
   Prerequisites: JDK 17, Android SDK with `ANDROID_HOME` set (the NDK
   version pinned by upstream is installed on demand), SCons, and
-  Python 3 with Pillow. Output: `upstream/bin/android_editor.apk`.
+  Python 3 with Pillow. Output: APK under `upstream/bin/android_editor_builds/`.
 
-Install with `adb install -r android_editor.apk`, or copy the APK to the
+Install with `adb install -r <editor>.apk`, or copy the APK to the
 device and open it (allow installs from that source when Android asks).
 
 ## Honest limits
