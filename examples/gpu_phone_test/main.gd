@@ -23,6 +23,8 @@ var _time := 0.0
 var _status: Label
 var _hud
 var _sun: DirectionalLight3D
+var _boxes: Array[MeshInstance3D] = []
+var _last_interactor_pos := Vector2(1e9, 1e9)
 
 
 func _ready() -> void:
@@ -55,6 +57,8 @@ func _build_world() -> void:
 	environment.background_color = Color(0.35, 0.55, 0.75)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.6, 0.65, 0.75)
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.glow_enabled = false
 	_camera.environment = environment
 	_effect = Harness.new()
 	_effect.enable_hiz = true
@@ -81,8 +85,12 @@ func _build_world() -> void:
 	# area instead of the default 4-split PSSM (Forward+ shadow
 	# rendering was a top cost at 12-16 FPS on the test phone).
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 70.0
-	sun.directional_shadow_orthogonal_size = 45.0
+	sun.directional_shadow_max_distance = 55.0
+	sun.directional_shadow_orthogonal_size = 38.0
+	sun.directional_shadow_blend_splits = false
+	# Mobile tier shadow atlas: 512px 16-bit instead of the
+	# 4096px default; tier cycling raises it again.
+	RenderingServer.directional_shadow_atlas_set_size(512, true)
 	add_child(sun)
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -92,6 +100,7 @@ func _build_world() -> void:
 	ground_mat.albedo_color = Color(0.25, 0.55, 0.3)
 	ground_mat.shading_mode = StandardMaterial3D.SHADING_MODE_PER_VERTEX
 	ground.material_override = ground_mat
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
 	var ground_body := StaticBody3D.new()
 	var ground_shape := CollisionShape3D.new()
@@ -115,6 +124,13 @@ func _build_world() -> void:
 		mesh_instance.position = Vector3(
 				-30.0 + float(i % 8) * 8.0, height * 0.5,
 				-24.0 + float(i / 8) * 12.0)
+		# Mobile tier: only the front row casts shadows (the
+		# shadow pass re-renders every caster); tier cycling
+		# re-enables the rest.
+		if i >= 8:
+			mesh_instance.cast_shadow = \
+					GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_boxes.append(mesh_instance)
 		add_child(mesh_instance)
 		# Collision body matching the mesh: without it the player
 		# falls/runs through boxes (phone test bug 2026-12-27).
@@ -146,9 +162,12 @@ func _build_player() -> void:
 	var capsule_mesh := CapsuleMesh.new()
 	capsule_mesh.radius = 0.45
 	capsule_mesh.height = 1.6
+	capsule_mesh.radial_segments = 16
+	capsule_mesh.rings = 8
 	body.mesh = capsule_mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 0.55, 0.1)
+	mat.shading_mode = StandardMaterial3D.SHADING_MODE_PER_VERTEX
 	body.material_override = mat
 	body.position.y = 0.8
 	_player.add_child(body)
@@ -172,12 +191,17 @@ func _build_orbs() -> void:
 		var mesh := SphereMesh.new()
 		mesh.radius = 0.55
 		mesh.height = 1.1
+		mesh.radial_segments = 16
+		mesh.rings = 8
 		mesh_instance.mesh = mesh
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(1.0, 0.85, 0.2)
 		mat.emission_enabled = true
 		mat.emission = Color(1.0, 0.75, 0.1)
+		mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
 		mesh_instance.material_override = mat
+		mesh_instance.cast_shadow = \
+				GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		area.add_child(mesh_instance)
 		area.position = spot
 		area.body_entered.connect(_on_orb_touched.bind(area))
@@ -219,7 +243,10 @@ func _process(delta: float) -> void:
 	_time += delta
 	# Player position drives the foliage bend field interactor.
 	var pos := Vector2(_player.position.x, _player.position.z)
-	_effect.interactors = PackedVector4Array([Vector4(pos.x, pos.y, 3.0, 25.0)])
+	if pos.distance_squared_to(_last_interactor_pos) > 0.0025:
+		_last_interactor_pos = pos
+		_effect.interactors = PackedVector4Array(
+				[Vector4(pos.x, pos.y, 3.0, 25.0)])
 
 
 var _tier_index := 0
@@ -241,12 +268,19 @@ func _cycle_tier() -> void:
 		"mobile":
 			get_viewport().scaling_3d_scale = 0.5
 			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			RenderingServer.directional_shadow_atlas_set_size(512, true)
 		"balanced":
-			get_viewport().scaling_3d_scale = 0.75
+			get_viewport().scaling_3d_scale = 0.65
 			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			RenderingServer.directional_shadow_atlas_set_size(1024, true)
 		_:
 			get_viewport().scaling_3d_scale = 1.0
 			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			RenderingServer.directional_shadow_atlas_set_size(4096, false)
+	for i in _boxes.size():
+		_boxes[i].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
+				if tier != "mobile" or i < 8 \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_hud.set_tier(tier)
 	_status.text = "Tier: %s" % tier
 
