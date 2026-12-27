@@ -1,0 +1,52 @@
+name: gpu-shaders
+# Compile-verify every TorkEngine GPU compute shader to SPIR-V and
+# parse-check the RenderingDevice harness. No GPU on the runner:
+# this proves shader/pipeline wiring compiles, not device dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "gpu/**"
+      - "modules/tork_gpu/**"
+jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install glslang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
+      - name: Compile all gpu shaders to SPIR-V
+        run: |
+          fail=0
+          for f in gpu/shaders/*.glsl; do
+            # Strip Godot #[compute] marker; inject samplerless
+            # extension Godot's compiler supplies (see gpu/README).
+            sed 's/#\[compute\]//' "$f" > /tmp/check.glsl
+            if grep -q "texture2D" /tmp/check.glsl; then
+              sed -i 's/#version 450/#version 450\n#extension GL_EXT_samplerless_texture_functions : enable/' /tmp/check.glsl
+            fi
+            if glslangValidator -V -S comp /tmp/check.glsl -o /tmp/check.spv; then
+              echo "OK $f $(stat -c%s /tmp/check.spv) bytes"
+            else
+              echo "::error::shader failed $f"; fail=1
+            fi
+          done
+          exit $fail
+      - name: Harness wiring assertions
+        run: |
+          for pass in ocean_evolve ocean_ifft ocean_assemble deform_stamp \
+              gi_update postfx upscale_fsr upscale_blit hiz_downsample \
+              foliage_bend particle_integrate; do
+            grep -q "$pass" gpu/tork_gpu_harness.gd || { echo "::error::pass $pass not wired"; exit 1; }
+            test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
+          done
+          echo "GPU WIRING OK"
+      - name: Godot headless import (script parse check)
+        run: |
+          curl -L -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -o -q /tmp/godot.zip -d /tmp/godot
+          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --import --path gpu 2>&1 | tee /tmp/import.log || true
+          if grep -qiE "SCRIPT ERROR|Parse Error" /tmp/import.log; then
+            echo "::error::GDScript parse error in gpu harness"; exit 1
+          fi
+          echo "HARNESS PARSE OK"
