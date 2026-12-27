@@ -26,6 +26,12 @@ func _ready() -> void:
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color(0.08, 0.1, 0.14)
 	_effect = Harness.new()
+	_effect.enable_ocean = true
+	_effect.enable_deform = true
+	_effect.enable_gi = true
+	_effect.enable_postfx = true
+	_effect.enable_upscale_fsr = true
+	_effect.queue_deform_stamp(Vector2(256, 256), 40.0, -0.2, 0.6)
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [_effect]
 	camera.compositor = compositor
