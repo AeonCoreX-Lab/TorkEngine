@@ -30,6 +30,7 @@ const ModulePanel := preload("res://addons/tork_editor/src/module_panel.gd")
 const EcsInspector := preload("res://addons/tork_editor/src/ecs_inspector.gd")
 const PcgDock := preload("res://addons/tork_editor/src/pcg_dock.gd")
 const SequencerDock := preload("res://addons/tork_editor/src/sequencer_dock.gd")
+const HubDock := preload("res://addons/tork_editor/src/hub_dock.gd")
 const TorkTheme := preload("res://addons/tork_editor/src/tork_theme.gd")
 
 const SETTING_APPLY_TO_EDITOR := "tork/editor/apply_theme_to_editor"
@@ -41,6 +42,7 @@ var _module_panel: Control
 var _ecs_inspector: Control
 var _pcg_dock: Control
 var _sequencer_dock: Control
+var _hub_dock: Control
 var _previous_editor_theme: Theme
 var _applied_to_editor := false
 
@@ -65,13 +67,17 @@ func _enter_tree() -> void:
 	_sequencer_dock.theme = theme
 	add_control_to_dock(DOCK_SLOT_RIGHT_BL, _sequencer_dock)
 
+	_hub_dock = HubDock.new()
+	_hub_dock.theme = theme
+	add_control_to_dock(DOCK_SLOT_LEFT_UL, _hub_dock)
+
 	if bool(ProjectSettings.get_setting(SETTING_APPLY_TO_EDITOR, false)):
 		var base := EditorInterface.get_base_control()
 		_previous_editor_theme = base.theme
 		base.theme = theme
 		_applied_to_editor = true
 
-	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS + Tork PCG + Tork Sequencer docks.")
+	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS + Tork PCG + Tork Sequencer + Tork Hub docks.")
 
 
 func _exit_tree() -> void:
@@ -95,6 +101,10 @@ func _exit_tree() -> void:
 		remove_control_from_docks(_sequencer_dock)
 		_sequencer_dock.queue_free()
 		_sequencer_dock = null
+	if _hub_dock != null:
+		remove_control_from_docks(_hub_dock)
+		_hub_dock.queue_free()
+		_hub_dock = null
 
 
 func _get_plugin_name() -> String:
