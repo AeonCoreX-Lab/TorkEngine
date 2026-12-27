@@ -1,0 +1,21 @@
+# Example index manifest. Artifact URL/checksum are format
+# placeholders; real pack checksums ship with each release
+# (SHA256SUMS.txt) and are pinned into tork.lock at resolve time.
+[module]
+name = "tork_daslang"
+version = "0.1.0"
+description = "daslang scripting, default enabled with GDScript alongside"
+licence = "BSD-3-Clause"
+tier = "compile-time"
+default_enabled = true
+never_default = false
+
+[compatibility]
+engine = "0.1.x"
+platforms = ["linux-x86_64", "windows-x86_64", "android-arm64"]
+
+[build]
+distribution = "prebuilt"
+artifact = "tork_daslang-linux-x64.tar.gz"
+url = "https://example.invalid/tork_daslang-linux-x64.tar.gz"
+sha256 = "5d6975ad311eee0fc402736b43106511b554b494cccca0a619718bb06f61822d"
