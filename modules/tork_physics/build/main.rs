@@ -23,16 +23,16 @@ use pins::{feature_enabled, Pin, PINS};
 use std::path::PathBuf;
 
 fn pin(name: &str) -> &'static Pin {
- PINS.iter.find(|p| p.name == name).unwrap
+ PINS.iter().find(|p| p.name == name).unwrap()
 }
 
 fn bridge(name: &str) -> PathBuf {
- fetch::manifest_dir
+ fetch::manifest_dir()
 .join("native")
 .join(format!("{name}_bridge.cpp"))
 }
 
-fn build_bullet {
+fn build_bullet() {
  let pin = pin("bullet");
  let src = fetch::resolve_source(pin);
  // Only the zlib-licensed core: BulletCollision,
@@ -43,45 +43,45 @@ fn build_bullet {
  for dir in ["BulletCollision", "BulletDynamics", "LinearMath"] {
  compile::collect_cpp(&src.join("src").join(dir), &mut sources);
  }
- assert!(!sources.is_empty, "no Bullet sources under {}", src.display);
+ assert!(!sources.is_empty(), "no Bullet sources under {}", src.display());
  compile::build_static_lib("bullet",
  pin.tag,
  &bridge("bullet"),
- &[src.join("src"), fetch::manifest_dir.join("native")],
+ &[src.join("src"), fetch::manifest_dir().join("native")],
  &[],
  &[],
  &sources,);
 }
 
-fn build_reactphysics3d {
+fn build_reactphysics3d() {
  let pin = pin("reactphysics3d");
  let src = fetch::resolve_source(pin);
  let mut sources = Vec::new();
  compile::collect_cpp(&src.join("src"), &mut sources);
- assert!(!sources.is_empty,
+ assert!(!sources.is_empty(),
  "no ReactPhysics3D sources under {}",
- src.display);
+ src.display());
  compile::build_static_lib("reactphysics3d",
  pin.tag,
  &bridge("reactphysics3d"),
- &[src.join("include"), fetch::manifest_dir.join("native")],
+ &[src.join("include"), fetch::manifest_dir().join("native")],
  &[],
  &[],
  &sources,);
 }
 
-fn build_newton {
+fn build_newton() {
  let pin = pin("newton");
  let src = fetch::resolve_source(pin);
  // Newton 4.02 layout is resolved in build_newton_sources;
  // see docs/upstream-backends.md for the verified tree.
  let (include_dirs, sources, defines, flags) = newton_layout(&src);
- assert!(!sources.is_empty,
+ assert!(!sources.is_empty(),
  "no Newton sources under {} (tag {})",
- src.display,
+ src.display(),
  pin.tag);
  let mut includes = include_dirs;
- includes.push(fetch::manifest_dir.join("native"));
+ includes.push(fetch::manifest_dir().join("native"));
  compile::build_static_lib("newton",
  pin.tag,
  &bridge("newton"),
@@ -90,7 +90,7 @@ fn build_newton {
  &flags,
  &sources,);
  // Newton uses std::thread internally.
- let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default;
+ let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
  if target_os == "linux" {
  println!("cargo:rustc-link-lib=pthread");
  }
@@ -122,7 +122,7 @@ fn newton_layout(src: &std::path::Path,) -> (Vec<PathBuf>,
  "dNewton/dModels/dCharacter",
  ];
  let include_dirs: Vec<PathBuf> =
- dirs.iter.map(|d| sdk.join(d)).collect;
+ dirs.iter().map(|d| sdk.join(d)).collect();
  // Top-level.cpp per directory only (upstream CMake globs
  // non-recursively); recursive collection would pull in the
  // dExtensions solver variants.
@@ -130,13 +130,13 @@ fn newton_layout(src: &std::path::Path,) -> (Vec<PathBuf>,
  for dir in &include_dirs {
  if let Ok(entries) = std::fs::read_dir(dir) {
  let mut paths: Vec<PathBuf> = entries
-.flatten
-.map(|e| e.path)
+.flatten()
+.map(|e| e.path())
 .filter(|p| {
- p.extension.is_some_and(|e| e == "cpp")
+ p.extension().is_some_and(|e| e == "cpp")
  })
-.collect;
- paths.sort;
+.collect();
+ paths.sort();
  sources.extend(paths);
  }
  }
@@ -146,7 +146,7 @@ fn newton_layout(src: &std::path::Path,) -> (Vec<PathBuf>,
  vec!["-fms-extensions"],)
 }
 
-fn build_physx {
+fn build_physx() {
  let pin = pin("physx");
  println!("cargo:rerun-if-env-changed={}", pin.env_dir);
  let dir = std::env::var(pin.env_dir).unwrap_or_else(|_| {
@@ -160,20 +160,20 @@ fn build_physx {
  // Accept either a source checkout with built libraries under
  // physx/bin/<platform>/checked (or release), or an install
  // tree with include/ + lib/.
- let (include_dir, lib_dir) = if dir.join("physx/include").is_dir {
+ let (include_dir, lib_dir) = if dir.join("physx/include").is_dir() {
  let mut found = None;
  for cfg in ["release", "checked", "profile", "debug"] {
  let bin = dir.join("physx/bin");
  if let Ok(entries) = std::fs::read_dir(&bin) {
- for entry in entries.flatten {
- let candidate = entry.path.join(cfg);
+ for entry in entries.flatten() {
+ let candidate = entry.path().join(cfg);
  // A generated-but-unbuilt config directory is
  // empty; only accept one holding real libraries.
  let has_libs = std::fs::read_dir(&candidate)
 .map(|mut it| {
  it.any(|e| {
  e.map(|e| {
- let n = e.file_name.to_string_lossy.to_string;
+ let n = e.file_name().to_string_lossy().to_string();
  n.starts_with("libPhysX") && n.ends_with(".a")
  })
 .unwrap_or(false)
@@ -185,7 +185,7 @@ fn build_physx {
  }
  }
  }
- if found.is_some {
+ if found.is_some() {
  break;
  }
  }
@@ -194,42 +194,42 @@ fn build_physx {
  panic!("no built PhysX libraries under {}/physx/bin/*/<config>; \
  build the SDK from the pinned source first \
  (docs/upstream-backends.md)",
- dir.display)
+ dir.display())
  }),)
- } else if dir.join("include").is_dir && dir.join("lib").is_dir {
+ } else if dir.join("include").is_dir() && dir.join("lib").is_dir() {
  (dir.join("include"), dir.join("lib"))
  } else {
  panic!("{}={} is neither a PhysX source checkout (physx/include) \
  nor an install tree (include/ + lib/)",
  pin.env_dir,
- dir.display);
+ dir.display());
  };
 
  // Link every PhysX static library present, in a stable
  // order, plus our bridge archive.
- println!("cargo:rustc-link-search=native={}", lib_dir.display);
+ println!("cargo:rustc-link-search=native={}", lib_dir.display());
  let mut libs: Vec<String> = Vec::new();
  if let Ok(entries) = std::fs::read_dir(&lib_dir) {
- for entry in entries.flatten {
- let name = entry.file_name.to_string_lossy.to_string;
+ for entry in entries.flatten() {
+ let name = entry.file_name().to_string_lossy().to_string();
  if let Some(stripped) = name
 .strip_prefix("lib")
 .and_then(|n| n.strip_suffix(".a"))
  {
  if stripped.starts_with("PhysX") {
- libs.push(stripped.to_string);
+ libs.push(stripped.to_string());
  }
  }
  }
  }
- libs.sort;
- assert!(!libs.is_empty,
+ libs.sort();
+ assert!(!libs.is_empty(),
  "no libPhysX*.a in {}; build the SDK from source first",
- lib_dir.display);
+ lib_dir.display());
  compile::build_static_lib("physx",
  pin.tag,
  &bridge("physx"),
- &[include_dir, fetch::manifest_dir.join("native")],
+ &[include_dir, fetch::manifest_dir().join("native")],
  &["NDEBUG"],
  &[],
  &[],);
@@ -237,32 +237,32 @@ fn build_physx {
  println!("cargo:rustc-link-lib=static={lib}");
  }
  // PhysX needs pthread/dl on Linux.
- let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default;
+ let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
  if target_os == "linux" {
  println!("cargo:rustc-link-lib=pthread");
  println!("cargo:rustc-link-lib=dl");
  }
 }
 
-fn main {
+fn main() {
  // Re-run when the bridge headers change; per-engine source
  // resolution adds its own rerun-if-env-changed lines.
  println!("cargo:rerun-if-changed={}",
- fetch::manifest_dir
+ fetch::manifest_dir()
 .join("native/tork_upstream_capi.h")
-.display);
+.display());
 
  if feature_enabled("bullet-upstream") {
- build_bullet;
+ build_bullet();
  }
  if feature_enabled("reactphysics3d-upstream") {
- build_reactphysics3d;
+ build_reactphysics3d();
  }
  if feature_enabled("newton-upstream") {
- build_newton;
+ build_newton();
  }
  if feature_enabled("physx-upstream") {
- build_physx;
+ build_physx();
  }
  // avian-upstream is a plain Cargo dependency (avian3d);
  // nothing to do here.
