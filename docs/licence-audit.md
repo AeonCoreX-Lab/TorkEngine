@@ -166,3 +166,10 @@ acceptance needed for TorkEngine.
 - OpenAL Soft: LGPL-2.0-or-later (verified,
  kcat/openal-soft; HRTF dataset Apache-2.0). Optional
  backend, dynamic link only.
+
+## RustCrypto ml-kem / ml-dsa — Apache-2.0 OR MIT
+
+- ml-kem 0.3.x used only behind opt-in `pqc` features in
+  tork_net/tork_vfs; ml-dsa 0.1.x not yet a dependency (sizes
+  verified for planning). Both pre-1.0, never independently
+  audited; notices retained via crate licence files.
