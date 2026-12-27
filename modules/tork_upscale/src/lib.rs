@@ -31,6 +31,11 @@
 //!   (layout-verified against the upstream headers), context and
 //!   dispatch builders from a validated descriptor, FFI
 //!   declarations behind the off-by-default `fsr-sdk` feature.
+//! - [`policy`]: platform policy — desktop/console prefer the
+//!   FSR 3.1 SDK temporal dispatch; Android/other mobile default
+//!   to the phone-verified shader upscale pass, with the SDK path
+//!   there explicit opt-in only (rejected without the
+//!   acknowledgement, never silently downgraded).
 //! - [`xess`]: Intel XeSS opt-in-only descriptor and dynamic-load
 //!   symbol boundary. Binary-only under the Intel Simplified
 //!   Software License; never a default, never required, no Intel
@@ -76,6 +81,7 @@ pub mod drs;
 pub mod fsr_sdk;
 pub mod jitter;
 pub mod params;
+pub mod policy;
 pub mod quality;
 pub mod temporal;
 pub mod xess;
@@ -84,4 +90,8 @@ pub use descriptor::{Backend, CallbackStage, CompositorPassDescriptor, Descripto
 pub use drs::{DrsConfig, DrsConfigError, DrsDecision, DynamicResolution};
 pub use jitter::{phase_count, radical_inverse, JitterSequence};
 pub use params::{DepthConfig, Exposure, ParamError, UpscaleParams};
+pub use policy::{
+    check_selection, current_platform, decide, preferred_path, PlatformClass, PolicyError,
+    UpscaleDecision, UpscalePath,
+};
 pub use quality::QualityMode;
