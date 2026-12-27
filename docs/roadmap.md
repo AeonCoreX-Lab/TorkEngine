@@ -9,7 +9,7 @@ pipeline kept working from the start, performance budgets measured).
 ## Phase 0 — bootstrap (done)
 - [x] Repo, upstream pin (Godot 4.8-stable), branding patch + assets
 - [x] Fetch/apply/build/smoke scripts, headless smoke project
-- [x] MIT licence + Godot attribution (LICENSE.md, NOTICE.md)
+- [x] MIT licence + Godot attribution (LICENSE, NOTICE.md)
 - [x] Licence audit: Godot MIT, Bevy MIT/Apache, Dagor BSD-3,
  EdenSpark proprietary Terms (`docs/licence-audit.md`)
 - [x] Brave model verified: patch layer + pinned fetch, no vendoring
