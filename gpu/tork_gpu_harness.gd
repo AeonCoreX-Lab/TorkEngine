@@ -71,6 +71,14 @@ extends CompositorEffect
 @export var postfx_sharpness: float = 0.5
 @export var postfx_contact_strength: float = 0.35
 @export var fsr_sharpness: float = 0.8
+## Hi-Z pyramid level cap. Occlusion tests read coarse levels;
+## building down to 1x1 costs a dispatch + barrier per level for
+## levels nobody samples. Mobile tier caps at 4.
+@export var hiz_max_levels: int = 99
+## Simulation pass interval: 2 = foliage/particles/ocean/GI run
+## every second frame with doubled dt (they are low-frequency;
+## postfx/Hi-Z still run every frame). Mobile tier uses 2.
+@export var sim_interval: int = 1
 @export var camera_near: float = 0.1
 @export var camera_far: float = 400.0
 
@@ -137,6 +145,8 @@ var _ocean_normal: RID
 var _ocean_built_size: int = 0
 
 var _time: float = 0.0
+var _frame_index: int = 0
+var _last_interactors: PackedVector4Array = PackedVector4Array()
 var _last_ticks_msec: int = 0
 
 
@@ -145,7 +155,12 @@ func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
 	access_resolved_depth = true
 	access_resolved_color = true
-	needs_motion_vectors = true
+	# Motion vectors force a velocity buffer + previous-frame
+	# vertex work every frame. Only the FSR passes read it, so
+	# apply_tier enables it only when an FSR pass is on (the
+	# mobile tier runs neither: v4 phone test paid for a buffer
+	# nobody sampled).
+	needs_motion_vectors = false
 
 
 func _notification(what: int) -> void:
@@ -311,6 +326,24 @@ func _uniform(binding: int, type: RenderingDevice.UniformType, rid: RID) -> RDUn
 	return uniform
 
 
+## Colour-buffer format differs per renderer: Forward+ renders
+## RGBA16F, the Mobile renderer R10G10B10A2 (Godot internal
+## rendering architecture docs). A storage-image shader must
+## declare the matching format, so the blit-back pass picks its
+## shader variant from the actual texture format instead of
+## assuming Forward+. Returns [pass_name, shader_file].
+func _blit_variant(color: RID) -> Array:
+	var format := _rd.texture_get_format(color).format
+	match format:
+		RenderingDevice.DATA_FORMAT_R10G10B10A2_UNORM:
+			return ["upscale_blit_rgb10a2", "upscale_blit_rgb10a2.glsl"]
+		RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM, \
+				RenderingDevice.DATA_FORMAT_B8G8R8A8_UNORM:
+			return ["upscale_blit_rgba8", "upscale_blit_rgba8.glsl"]
+		_:
+			return ["upscale_blit", "upscale_blit.glsl"]
+
+
 func _ensure_simulation_buffers() -> bool:
 	var cells := foliage_grid.x * foliage_grid.y
 	if (enable_foliage or enable_particles) and not _bend_buffer.is_valid():
@@ -362,7 +395,7 @@ func _ensure_hiz(depth: RID, internal_size: Vector2i) -> bool:
 		_hiz_textures.clear()
 		_hiz_sizes.clear()
 		var size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
-		while true:
+		while _hiz_textures.size() < maxi(hiz_max_levels, 1):
 			var format := RDTextureFormat.new()
 			format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
 			format.width = size.x
@@ -475,18 +508,22 @@ func apply_tier(tier: String) -> void:
 			# Halve every simulation field again; the visible
 			# cost is Forward+ + full-res postfx, handled by
 			# render scale/shadow settings in the test scene.
-			particle_count = 16384
+			particle_count = 8192
 			ocean_size = 32
 			deform_size = 128
-			foliage_grid = Vector2i(32, 32)
-			gi_divisor = 6
+			foliage_grid = Vector2i(24, 24)
+			gi_divisor = 8
+			hiz_max_levels = 4
+			sim_interval = 2
 			enable_upscale_fsr = false
 		"balanced":
-			particle_count = 131072
-			ocean_size = 128
-			deform_size = 512
-			foliage_grid = Vector2i(128, 128)
-			gi_divisor = 2
+			particle_count = 65536
+			ocean_size = 64
+			deform_size = 256
+			foliage_grid = Vector2i(64, 64)
+			gi_divisor = 4
+			hiz_max_levels = 6
+			sim_interval = 1
 			enable_upscale_fsr = false
 		_:
 			particle_count = 262144
@@ -494,10 +531,16 @@ func apply_tier(tier: String) -> void:
 			deform_size = 512
 			foliage_grid = Vector2i(128, 128)
 			gi_divisor = 2
+			hiz_max_levels = 99
+			sim_interval = 1
 			enable_upscale_fsr = true
+	# Motion vectors only when an FSR pass will sample them.
+	needs_motion_vectors = enable_upscale_fsr or enable_fsr_sdk
 	# Force resource rebuild at the new sizes next frame.
 	_ocean_built_size = 0
 	_gi_size = Vector2i.ZERO
+	_hiz_source_size = Vector2i.ZERO
+	_cached_depth = RID()
 	if _rd != null:
 		for rid in [_bend_buffer, _particle_buffer,
 				_foliage_uniform_set, _particle_uniform_set]:
@@ -615,7 +658,11 @@ func _ocean_steps() -> Array:
 ## Build this frame's pass list in tork_gpu schedule order.
 func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
 	var steps: Array = []
-	if enable_ocean and _ensure_ocean():
+	# Low-frequency simulation passes may run at half rate on
+	# the mobile tier; dt scales so motion speed is unchanged.
+	var sim_due := sim_interval <= 1 or _frame_index % sim_interval == 0
+	var sim_dt := dt * float(maxi(sim_interval, 1))
+	if sim_due and enable_ocean and _ensure_ocean():
 		steps.append_array(_ocean_steps())
 	if enable_deform and _ensure_deform() and not _deform_stamps.is_empty():
 		var deform_set := _cached_set("deform_stamp", [
@@ -646,19 +693,19 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 			steps.append(_step("hiz_downsample", _hiz_uniform_sets[level], push,
 					_groups(Vector3i(dst_size.x, dst_size.y, 1), Vector3i(8, 8, 1)),
 					level > 0))
-	if enable_foliage:
+	if sim_due and enable_foliage:
 		var cells := foliage_grid.x * foliage_grid.y
 		var push := PackedFloat32Array([
-			dt, float(cells), float(foliage_grid.x),
+			sim_dt, float(cells), float(foliage_grid.x),
 			foliage_origin.x, foliage_origin.y, foliage_cell_size,
 			foliage_spring_k, foliage_damping,
 			float(mini(interactors.size(), 8)), foliage_max_displacement,
 		]).to_byte_array()
 		steps.append(_step("foliage_bend", _foliage_uniform_set, push,
 				_groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
-	if enable_particles:
+	if sim_due and enable_particles:
 		var push := PackedFloat32Array([
-			dt, float(particle_count), particle_gravity, particle_drag, _time,
+			sim_dt, float(particle_count), particle_gravity, particle_drag, _time,
 			float(foliage_grid.x), float(foliage_grid.y),
 			foliage_origin.x, foliage_origin.y, foliage_cell_size,
 			particle_sway, emitter_radius, emitter_y,
@@ -667,12 +714,14 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 		# as the frame graph schedules it.
 		steps.append(_step("particle_integrate", _particle_uniform_set, push,
 				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
-				enable_foliage))
+				sim_due and enable_foliage))
 	if (enable_gi or enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
 			and color.is_valid() and _ensure_screen_textures(internal_size):
 		var screen_groups := _groups(
 				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
-		if enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
+		var gi_ran := false
+		if sim_due and enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
+			gi_ran = true
 			var gi_set := _cached_set("gi_update", [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
@@ -686,9 +735,10 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 			steps.append(_step("gi_update", gi_set, gi_push,
 					_groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
 					false))
+		var blit := _blit_variant(color)
 		if enable_postfx and enable_gi \
 				and _ensure_pipeline("postfx", "postfx.glsl") \
-				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+				and _ensure_pipeline(blit[0], blit[1]):
 			var postfx_set := _cached_set("postfx", [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _gi_texture),
@@ -701,17 +751,17 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 				postfx_contact_strength, 0.0, 0.0, 0.0,
 			]).to_byte_array()
 			steps.append(_step("postfx", postfx_set, postfx_push,
-					screen_groups, enable_gi))
-			var blit_set := _cached_set("upscale_blit", [
+					screen_groups, gi_ran))
+			var blit_set := _cached_set(blit[0], [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _postfx_work),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
 			])
-			steps.append(_step("upscale_blit", blit_set, PackedByteArray(),
+			steps.append(_step(blit[0], blit_set, PackedByteArray(),
 					screen_groups, true))
 		if enable_upscale_fsr and not _fsr_sdk_active() \
 				and velocity.is_valid() \
 				and _ensure_pipeline("upscale_fsr", "upscale_fsr.glsl") \
-				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+				and _ensure_pipeline(blit[0], blit[1]):
 			var fsr_set := _cached_set("upscale_fsr", [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
@@ -727,11 +777,11 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 			]).to_byte_array()
 			steps.append(_step("upscale_fsr", fsr_set, fsr_push,
 					screen_groups, enable_postfx))
-			var fsr_blit_set := _cached_set("upscale_blit", [
+			var fsr_blit_set := _cached_set(blit[0], [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
 			])
-			steps.append(_step("upscale_blit", fsr_blit_set, PackedByteArray(),
+			steps.append(_step(blit[0], fsr_blit_set, PackedByteArray(),
 					screen_groups, true))
 	return steps
 
@@ -739,6 +789,9 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 func _upload_interactors() -> void:
 	if not _interactor_buffer.is_valid():
 		return
+	if interactors == _last_interactors:
+		return # unchanged: skip the per-frame buffer upload
+	_last_interactors = interactors.duplicate()
 	var data := PackedFloat32Array()
 	data.resize(8 * 4)
 	for i in mini(interactors.size(), 8):
@@ -873,14 +926,17 @@ func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
 		push_error("TorkGpu: driver_callback_add_callable failed (%d)" % err)
 		return
 
-	var blit_set := _cached_set("upscale_blit", [
+	var blit := _blit_variant(color)
+	if not _ensure_pipeline(blit[0], blit[1]):
+		return
+	var blit_set := _cached_set(blit[0], [
 		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
 		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
 	])
 	var compute_list := _rd.compute_list_begin()
 	_rd.compute_list_add_barrier(compute_list)
 	_rd.compute_list_bind_compute_pipeline(
-			compute_list, _pipelines["upscale_blit"])
+			compute_list, _pipelines[blit[0]])
 	_rd.compute_list_bind_uniform_set(compute_list, blit_set, 0)
 	var groups := _groups(
 			Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
@@ -914,6 +970,7 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 		dt = clampf(float(now - _last_ticks_msec) / 1000.0, 1.0 / 240.0, 1.0 / 20.0)
 	_last_ticks_msec = now
 	_time += dt
+	_frame_index += 1
 
 	_upload_interactors()
 	var steps := _build_pass_list(depth, color, velocity, internal_size, dt)
