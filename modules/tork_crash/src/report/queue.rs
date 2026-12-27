@@ -1,4 +1,5 @@
-//! On-disk report queue: one JSON file per report, written
+//! On-disk report queue: one JSON file per report (plus an
+//! optional `.dmp` Tork minidump container beside it), written
 //! atomically (temp file + rename) so a crash mid-write never
 //! leaves a half-written report that looks complete.
 
@@ -51,6 +52,12 @@ impl ReportQueue {
 
     /// Atomically enqueue pre-serialised JSON under a file name.
     pub fn enqueue_json(&self, file_name: &str, json: &str) -> std::io::Result<PathBuf> {
+        self.enqueue_bytes(file_name, json.as_bytes())
+    }
+
+    /// Atomically enqueue raw bytes under a file name (used for
+    /// the `.dmp` Tork minidump container beside the JSON report).
+    pub fn enqueue_bytes(&self, file_name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
         if file_name.contains('/') || file_name.contains('\\') || file_name.contains("..") {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unsafe file name"));
         }
@@ -59,7 +66,7 @@ impl ReportQueue {
         let final_path = self.dir.join(file_name);
         {
             let mut f = fs::File::create(&tmp)?;
-            f.write_all(json.as_bytes())?;
+            f.write_all(bytes)?;
             f.sync_all()?;
         }
         fs::rename(&tmp, &final_path)?;
@@ -75,6 +82,20 @@ impl ReportQueue {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_string();
             if name.ends_with(".json") && !name.starts_with('.') {
+                out.push(entry.path());
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// Pending Tork minidump (`.dmp`) files, oldest first.
+    pub fn pending_dumps(&self) -> std::io::Result<Vec<PathBuf>> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".dmp") && !name.starts_with('.') {
                 out.push(entry.path());
             }
         }
@@ -104,7 +125,11 @@ impl ReportQueue {
     /// Returns how many were removed. Keeps a crash loop from
     /// filling the disk.
     pub fn prune(&self, max_count: usize, max_bytes: u64) -> std::io::Result<usize> {
+        // Dumps count too, so a crash loop cannot fill the disk
+        // with `.dmp` files while JSON reports are pruned.
         let mut files = self.pending()?;
+        files.extend(self.pending_dumps()?);
+        files.sort();
         let mut removed = 0;
         while files.len() > max_count {
             let oldest = files.remove(0);
