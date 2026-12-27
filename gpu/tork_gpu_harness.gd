@@ -335,7 +335,8 @@ func _uniform(binding: int, type: RenderingDevice.UniformType, rid: RID) -> RDUn
 func _blit_variant(color: RID) -> Array:
 	var format := _rd.texture_get_format(color).format
 	match format:
-		RenderingDevice.DATA_FORMAT_R10G10B10A2_UNORM:
+		RenderingDevice.DATA_FORMAT_A2B10G10R10_UNORM_PACK32, \
+				RenderingDevice.DATA_FORMAT_A2R10G10B10_UNORM_PACK32:
 			return ["upscale_blit_rgb10a2", "upscale_blit_rgb10a2.glsl"]
 		RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM, \
 				RenderingDevice.DATA_FORMAT_B8G8R8A8_UNORM:
