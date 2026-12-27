@@ -15,7 +15,8 @@
 
 > **Status: under active construction.** The editor build,
 > module test suite, and Linux/Windows/Android export pipeline have been
-> verified in CI; macOS arm64 (Apple Silicon) editor + export template
+> verified in CI; the official Android editor app
+> (branded TorkEngine, arm64 + x86_64) builds in CI, macOS arm64 (Apple Silicon) editor + export template
 > build in CI on the `macos-15` arm64 runner, and a headless playable slice runs through real Jolt
 > physics, and the GPU phone-test scene holds 60 FPS on a real Redmi
 > 15C (mobile and balanced tiers, Mobile renderer). This is a
@@ -126,7 +127,8 @@ conflicts stay small. See
  verified as produced artifacts in CI. Native first; web is for
  light demos only. Googlebook development paths (native Android
  editor app and the Linux editor in the pKVM Linux environment) are
- documented in [`docs/googlebook.md`](docs/googlebook.md).
+ documented in [`docs/googlebook.md`](docs/googlebook.md); the official
+  Android editor is documented in [`docs/android-editor.md`](docs/android-editor.md).
 
 ## Module registry
 
@@ -229,6 +231,7 @@ needs your own). Details: [`docs/export.md`](docs/export.md).
 | `.github/workflows/steam-audio.yml` | push + manual | Steam Audio v4.8.1 native build from source, IPP off, symbol/linkage checks |
 | `.github/workflows/gpu-shaders.yml` | push + manual | SPIR-V compile + wiring assertions for the GPU compute passes |
 | `.github/workflows/playable-android.yml` | manual dispatch | Playable slice Android APK (branding assertions included) |
+| `.github/workflows/build-android-editor.yml` | manual dispatch | Official branded Android editor APK (arm64 + x86_64, branding assertions included) |
 | `.github/workflows/native-*.yml` | manual dispatch | Pinned native SDK/VM source builds + link/run proofs (daslang, Quirrel, PhysX, Basis, Manifold, libpd/SoLoud, FSR) |
 | `.github/workflows/release.yml` | tag push | Release audit + GitHub Release from the changelog section |
 
@@ -286,7 +289,9 @@ What is **not** done or not yet verified, stated plainly (detail:
  needed) and the heavy-backend prebuilt pack is Linux x64 only.
   Googlebook OS support is documented and CI-built (Linux x64/arm64
   editor for its Linux environment, Android export for native apps)
-  but not yet verified on Googlebook hardware.
+  but not yet verified on Googlebook hardware. The Android editor APK
+  is CI-built and debug-signed; a full human phone editing session is
+  still to be verified (see `docs/android-editor.md`).
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
  test vectors); key management is queued. Do not treat it as
  production-grade security yet.
@@ -354,6 +359,7 @@ licences from source before relying on it for a release.
 - [`docs/asset-pipeline.md`](docs/asset-pipeline.md) — asset validation and manifesting
 - [`docs/gpu-wiring.md`](docs/gpu-wiring.md) — RenderingDevice compute passes and their proof level
 - [`docs/releasing.md`](docs/releasing.md) — version policy and pre-tag checklist
+- [`docs/android-editor.md`](docs/android-editor.md) — official Android editor app: branding, build, limits
 - [`docs/prebuilt.md`](docs/prebuilt.md) — prebuilt editor and heavy-backend pack: download, unpack, enable
 - [`docs/module-hub.md`](docs/module-hub.md) — Tork Module Hub: manifests, resolver, `tork.lock`, offline cache, download-on-demand
 - [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
