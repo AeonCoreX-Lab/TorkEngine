@@ -26,5 +26,5 @@ done
 
 cd platform/android/java
 ./gradlew generateGodotEditor
-ls -la ../../bin/
+ls -la ../../../bin/
 echo "ANDROID EDITOR BUILD OK"
