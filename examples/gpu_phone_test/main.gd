@@ -107,9 +107,14 @@ func _build_world() -> void:
 		# falls/runs through boxes (phone test bug 2026-12-27).
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = mesh.size
-		shape.shape = box
+		# Named collision_box, not box: GDScript forbids redeclaring
+		# a local in a nested block, and the ground body above
+		# already declares `box` in this function. The duplicate
+		# was a parse error, so the whole scene script failed to
+		# load on the phone (blue clear-colour screen, v2).
+		var collision_box := BoxShape3D.new()
+		collision_box.size = mesh.size
+		shape.shape = collision_box
 		body.add_child(shape)
 		body.position = mesh_instance.position
 		add_child(body)
