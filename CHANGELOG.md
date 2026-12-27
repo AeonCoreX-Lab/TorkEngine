@@ -14,6 +14,10 @@ process.
 
 ### Added
 
+- Opt-in post-quantum hybrid key exchange (X25519+ML-KEM-768)
+  and ML-KEM-768 pack-key wrapping behind `pqc` features, off by
+  default; see docs/pqc.md.
+
 - Tork Store: decentralised plugin/asset store in its own index
   repository (AeonCoreX-Lab/tork-store) with PR publishing,
   automated entry validation, maintainer manual approval, an
