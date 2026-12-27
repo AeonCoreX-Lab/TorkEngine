@@ -30,6 +30,8 @@ func _ready() -> void:
 	var hud = FpsHud.new()
 	hud.move_input.connect(func(dir: Vector2) -> void: _move_dir = dir)
 	hud.jump_pressed.connect(_jump)
+	hud.tier_pressed.connect(_cycle_tier)
+	hud.pass_pressed.connect(_cycle_pass)
 	add_child(hud)
 	_status = Label.new()
 	_status.position = Vector2(16, 92)
@@ -59,6 +61,9 @@ func _build_world() -> void:
 	_effect.enable_gi = true
 	_effect.enable_postfx = true
 	_effect.enable_upscale_fsr = true
+	# Mobile tier default: all passes, phone sizes (8-9 FPS at
+	# desktop sizes on the budget test phone, 2026-12-27).
+	_effect.apply_tier("mobile")
 	_effect.queue_deform_stamp(Vector2(256, 256), 40.0, -0.2, 0.6)
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [_effect]
@@ -185,3 +190,31 @@ func _process(delta: float) -> void:
 	# Player position drives the foliage bend field interactor.
 	var pos := Vector2(_player.position.x, _player.position.z)
 	_effect.interactors = PackedVector4Array([Vector4(pos.x, pos.y, 3.0, 25.0)])
+
+
+var _tier_index := 0
+var _pass_index := -1
+const TIERS := ["mobile", "balanced", "allon"]
+const PASS_FLAGS := ["enable_hiz", "enable_foliage", "enable_particles",
+		"enable_ocean", "enable_deform", "enable_gi", "enable_postfx",
+		"enable_upscale_fsr"]
+
+
+func _cycle_tier() -> void:
+	_tier_index = (_tier_index + 1) % TIERS.size()
+	_effect.apply_tier(TIERS[_tier_index])
+	_status.text = "Tier: %s" % TIERS[_tier_index]
+
+
+## Per-pass cost probe: each tap disables one more pass (restoring
+## the previous), so the FPS delta shows that pass's cost.
+func _cycle_pass() -> void:
+	if _pass_index >= 0:
+		_effect.set(PASS_FLAGS[_pass_index], true)
+	_pass_index += 1
+	if _pass_index >= PASS_FLAGS.size():
+		_pass_index = -1
+		_status.text = "All passes on (tier sizes)"
+		return
+	_effect.set(PASS_FLAGS[_pass_index], false)
+	_status.text = "Disabled: %s - FPS delta = its cost" % PASS_FLAGS[_pass_index]
