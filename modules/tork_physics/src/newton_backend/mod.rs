@@ -28,7 +28,7 @@ impl NewtonStyleWorld {
  pub fn new(gravity: Vec3) -> Self {
  Self {
  gravity,
- bodies: Bodies::new,
+ bodies: Bodies::new(),
  }
  }
 
