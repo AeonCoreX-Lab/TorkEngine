@@ -24,6 +24,8 @@ pub mod delta;
 pub mod hmac;
 pub mod pack;
 pub mod sha256;
+#[cfg(feature = "pqc")]
+pub mod pqc;
 
 pub use delta::{apply as apply_patch, decode as decode_patch, diff, encode as encode_patch, DeltaError, Op, Patch};
 pub use hmac::hmac_sha256;
