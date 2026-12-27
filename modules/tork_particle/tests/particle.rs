@@ -165,3 +165,270 @@ fn compute_descriptor_contract() {
     assert_eq!(desc.total_buffer_bytes(), 3 * 16 * 10_000);
     assert!(!desc.uniform_layout().is_empty());
 }
+
+// ---- collision / sorting / GPU packing ---------------------------
+
+fn single_particle(pos: [f32; 3], vel: [f32; 3]) -> ParticleSystem {
+    let emitter = Emitter {
+        rate_per_second: 0.0,
+        lifetime: 100.0,
+        lifetime_jitter: 0.0,
+        start_size: 0.2, // collision radius 0.1 at default scale
+        ..Emitter::default()
+    };
+    let forces = Forces { gravity: [0.0; 3], drag: 0.0, ..Forces::default() };
+    let mut ps = ParticleSystem::new(16, emitter, forces, 7);
+    ps.burst(1);
+    ps.pos[0] = pos;
+    ps.vel[0] = vel;
+    ps
+}
+
+#[test]
+fn plane_bounce_restitution_and_coulomb_friction() {
+    let mut ps = single_particle([0.0, 0.11, 0.0], [2.0, -4.0, 0.0]);
+    ps.colliders.push(Collider::ground(0.0, 0.5, 0.25));
+    ps.update(0.01);
+    // Contact at y = radius, a quarter into the step.
+    assert!((ps.pos[0][1] - 0.1).abs() < 1e-6, "y {}", ps.pos[0][1]);
+    assert!((ps.pos[0][0] - 0.005).abs() < 1e-6, "x {}", ps.pos[0][0]);
+    // vy: -4 mirrored at e=0.5. vx: Coulomb reduction
+    // min(2, mu(1+e)|vn|) = min(2, 0.25*1.5*4) = 1.5.
+    assert!((ps.vel[0][1] - 2.0).abs() < 1e-6, "vy {}", ps.vel[0][1]);
+    assert!((ps.vel[0][0] - 0.5).abs() < 1e-6, "vx {}", ps.vel[0][0]);
+}
+
+#[test]
+fn resting_contact_does_not_jitter_or_sink() {
+    let mut ps = single_particle([0.0, 0.5, 0.0], [0.0; 3]);
+    ps.forces.gravity = [0.0, -9.8, 0.0];
+    ps.colliders.push(Collider::ground(0.0, 0.3, 0.5));
+    for _ in 0..180 {
+        ps.update(1.0 / 60.0);
+    }
+    assert!((ps.pos[0][1] - 0.1).abs() < 1e-4, "resting y {}", ps.pos[0][1]);
+    assert!(ps.vel[0][1].abs() < 1e-6, "resting vy {}", ps.vel[0][1]);
+}
+
+#[test]
+fn sphere_bounce_and_containment() {
+    let bounce = CollisionResponse::Bounce {
+        restitution: 1.0,
+        friction: 0.0,
+        rest_speed: 0.0,
+    };
+    let mut ps = single_particle([1.13, 0.0, 0.0], [-4.0, 0.0, 0.0]);
+    ps.colliders.push(Collider::sphere([0.0; 3], 1.0, bounce));
+    ps.update(0.01);
+    assert!((ps.pos[0][0] - 1.1).abs() < 1e-6, "x {}", ps.pos[0][0]);
+    assert!((ps.vel[0][0] - 4.0).abs() < 1e-6, "elastic vx {}", ps.vel[0][0]);
+
+    // Container: kept inside r - particle_radius, reflected.
+    let mut ps = single_particle([0.85, 0.0, 0.0], [4.0, 0.0, 0.0]);
+    ps.colliders.push(Collider::sphere_container(
+        [0.0; 3],
+        1.0,
+        CollisionResponse::Bounce { restitution: 0.5, friction: 0.0, rest_speed: 0.0 },
+    ));
+    ps.update(0.02);
+    assert!((ps.pos[0][0] - 0.9).abs() < 1e-6, "contained x {}", ps.pos[0][0]);
+    assert!((ps.vel[0][0] + 2.0).abs() < 1e-6, "contained vx {}", ps.vel[0][0]);
+}
+
+#[test]
+fn continuous_collision_prevents_tunnelling() {
+    // 100 m/s through the ground plane in one 50 ms step.
+    let mut ps = single_particle([0.0, 1.0, 0.0], [0.0, -100.0, 0.0]);
+    ps.colliders.push(Collider::ground(0.0, 0.5, 0.0));
+    ps.update(0.05);
+    assert!((ps.pos[0][1] - 0.1).abs() < 1e-5, "y {}", ps.pos[0][1]);
+    assert!((ps.vel[0][1] - 50.0).abs() < 1e-4, "vy {}", ps.vel[0][1]);
+
+    // 100 m/s straight through a sphere: segment test catches it.
+    let mut ps = single_particle([2.0, 0.0, 0.0], [-100.0, 0.0, 0.0]);
+    ps.colliders.push(Collider::sphere(
+        [0.0; 3],
+        1.0,
+        CollisionResponse::Bounce { restitution: 0.5, friction: 0.0, rest_speed: 0.0 },
+    ));
+    ps.update(0.05);
+    assert!((ps.pos[0][0] - 1.1).abs() < 1e-5, "x {}", ps.pos[0][0]);
+    assert!((ps.vel[0][0] - 50.0).abs() < 1e-4, "vx {}", ps.vel[0][0]);
+
+    // Same speed, offset path misses the sphere entirely.
+    let mut ps = single_particle([2.0, 2.0, 0.0], [-100.0, 0.0, 0.0]);
+    ps.colliders.push(Collider::sphere(
+        [0.0; 3],
+        1.0,
+        CollisionResponse::Bounce { restitution: 0.5, friction: 0.0, rest_speed: 0.0 },
+    ));
+    ps.update(0.05);
+    assert!((ps.pos[0][0] + 3.0).abs() < 1e-5, "missed x {}", ps.pos[0][0]);
+    assert!((ps.vel[0][0] + 100.0).abs() < 1e-4);
+}
+
+#[test]
+fn kill_and_stick_responses() {
+    let mut ps = single_particle([0.0, 0.11, 0.0], [0.0, -4.0, 0.0]);
+    ps.colliders.push(Collider::plane(
+        [0.0, 1.0, 0.0],
+        [0.0; 3],
+        CollisionResponse::Kill,
+    ));
+    ps.update(0.01);
+    assert_eq!(ps.alive(), 0, "kill plane removes the particle");
+
+    let mut ps = single_particle([0.0, 0.11, 0.0], [1.0, -4.0, 0.0]);
+    ps.colliders.push(Collider::plane(
+        [0.0, 1.0, 0.0],
+        [0.0; 3],
+        CollisionResponse::Stick,
+    ));
+    ps.update(0.01);
+    assert_eq!(ps.alive(), 1);
+    assert_eq!(ps.vel[0], [0.0; 3]);
+    assert!((ps.pos[0][1] - 0.1).abs() < 1e-6);
+}
+
+#[test]
+fn depth_sorting_back_to_front() {
+    let emitter = Emitter { rate_per_second: 0.0, lifetime: 100.0, ..Emitter::default() };
+    let mut ps = ParticleSystem::new(16, emitter, Forces::default(), 3);
+    ps.burst(5);
+    for (i, x) in [0.0f32, 5.0, 2.0, 5.0, -3.0].iter().enumerate() {
+        ps.pos[i] = [*x, 0.0, 0.0];
+        ps.age[i] = i as f32; // tag to verify SoA consistency
+    }
+    let mut order = vec![999u32; 3]; // reused buffer, junk cleared
+    ps.sorted_indices([0.0; 3], &mut order);
+    // Farthest first; the two at distance 5 tie-break by index.
+    assert_eq!(order, vec![1, 3, 4, 2, 0]);
+    // Simulation order untouched by index sorting.
+    assert_eq!(ps.pos[0][0], 0.0);
+
+    ps.sort_back_to_front([0.0; 3]);
+    let xs: Vec<f32> = ps.pos.iter().map(|p| p[0]).collect();
+    assert_eq!(xs, vec![5.0, 5.0, -3.0, 2.0, 0.0]);
+    assert_eq!(ps.age, vec![1.0, 3.0, 4.0, 2.0, 0.0], "all SoA arrays permuted together");
+}
+
+fn decode_f32(bytes: &[u8], float_index: usize) -> f32 {
+    let offset = float_index * 4;
+    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+}
+
+#[test]
+fn gpu_buffer_packing_contract() {
+    let emitter = Emitter { rate_per_second: 0.0, lifetime: 100.0, ..Emitter::default() };
+    let mut ps = ParticleSystem::new(4, emitter, Forces::default(), 11);
+    ps.burst(2);
+    ps.pos[0] = [1.0, 2.0, 3.0];
+    ps.size[0] = 0.5;
+    ps.vel[0] = [4.0, 5.0, 6.0];
+    ps.age[0] = 0.25;
+    ps.lifetime[0] = 2.0;
+    ps.alpha[0] = 0.75;
+    ps.seed[0] = 0.125;
+    ps.pos[1] = [7.0, 8.0, 9.0];
+
+    let desc = ComputeDescriptor::for_system(4, &emitter, &Forces::default());
+    assert_eq!(desc.total_buffer_bytes(), 3 * 16 * 4);
+    let mut staging = vec![0u8; desc.total_buffer_bytes()];
+    assert_eq!(pack_all(&desc, &ps, None, &mut staging), 2);
+    // PositionSize region (binding 0): slot 0 then slot 1.
+    assert_eq!(decode_f32(&staging, 0), 1.0);
+    assert_eq!(decode_f32(&staging, 3), 0.5);
+    assert_eq!(decode_f32(&staging, 4), 7.0);
+    // VelocityAge region starts at capacity*16 = 64 bytes = float 16.
+    assert_eq!(desc.staging_offset(BufferKind::VelocityAge), 64);
+    assert_eq!(decode_f32(&staging, 16), 4.0);
+    assert_eq!(decode_f32(&staging, 19), 0.25);
+    // Meta region: lifetime, alpha, seed, pad.
+    assert_eq!(desc.staging_offset(BufferKind::Meta), 128);
+    assert_eq!(decode_f32(&staging, 32), 2.0);
+    assert_eq!(decode_f32(&staging, 33), 0.75);
+    assert_eq!(decode_f32(&staging, 34), 0.125);
+    assert_eq!(decode_f32(&staging, 35), 0.0);
+
+    // Sorted order packs farthest first; short buffer truncates.
+    let mut order = Vec::new();
+    ps.sorted_indices([0.0; 3], &mut order);
+    let mut one = [0u8; 16];
+    assert_eq!(
+        pack_buffer(BufferKind::PositionSize, &ps, Some(&order), &mut one),
+        1
+    );
+    assert_eq!(decode_f32(&one, 0), 7.0, "farthest particle packed first");
+}
+
+#[test]
+fn gpu_uniform_packing_contract() {
+    let emitter = Emitter {
+        pos: [1.0, 2.0, 3.0],
+        direction: [0.0, 1.0, 0.0],
+        speed: 3.0,
+        spread: 0.3,
+        rate_per_second: 10.0,
+        lifetime: 2.0,
+        lifetime_jitter: 0.5,
+        start_size: 0.2,
+    };
+    let forces = Forces {
+        gravity: [0.0, -9.8, 0.0],
+        drag: 0.1,
+        wind: [1.0, 0.0, 0.0],
+        curl_strength: 2.0,
+        curl_scale: 0.5,
+        attractor: Some(([4.0, 5.0, 6.0], 7.0)),
+    };
+    let bytes = pack_uniforms(&emitter, &forces, 0.016, 1.5, 0x123_4567, 1000);
+    assert_eq!(bytes.len(), 128);
+    assert_eq!(decode_f32(&bytes, 0), 1.0); // emitter pos x
+    assert_eq!(decode_f32(&bytes, 3), 10.0); // rate
+    assert_eq!(decode_f32(&bytes, 7), 3.0); // speed
+    assert_eq!(decode_f32(&bytes, 11), 0.1); // drag
+    assert_eq!(decode_f32(&bytes, 15), 2.0); // curl strength
+    assert_eq!(decode_f32(&bytes, 19), 7.0); // attractor strength
+    assert_eq!(decode_f32(&bytes, 23), 0.3); // spread
+    assert_eq!(decode_f32(&bytes, 24), 0.016); // dt
+    assert_eq!(decode_f32(&bytes, 26), (0x23_4567) as f32); // seed low 24 bits
+    assert_eq!(decode_f32(&bytes, 27), 1000.0); // capacity
+    assert_eq!(decode_f32(&bytes, 28), 0.5); // curl scale
+    assert_eq!(decode_f32(&bytes, 29), 1.0); // attractor on
+
+    let no_attractor = Forces { attractor: None, ..forces };
+    let bytes = pack_uniforms(&emitter, &no_attractor, 0.016, 0.0, 0, 1);
+    assert_eq!(decode_f32(&bytes, 16), 0.0);
+    assert_eq!(decode_f32(&bytes, 29), 0.0, "attractor flag off");
+}
+
+#[test]
+fn collision_sim_is_deterministic_and_grounded() {
+    let run = || {
+        let forces = Forces { curl_strength: 3.0, ..Forces::default() };
+        let mut ps = ParticleSystem::new(500, Emitter::default(), forces, 99);
+        ps.colliders.push(Collider::ground(0.0, 0.4, 0.3));
+        ps.colliders.push(Collider::sphere(
+            [0.5, 0.5, 0.0],
+            0.4,
+            CollisionResponse::Bounce { restitution: 0.6, friction: 0.2, rest_speed: 0.5 },
+        ));
+        for _ in 0..120 {
+            ps.update(1.0 / 60.0);
+        }
+        ps
+    };
+    let a = run();
+    let b = run();
+    assert!(a.alive() > 0);
+    let bits = |ps: &ParticleSystem| {
+        ps.pos.iter().flat_map(|p| p.iter().map(|v| v.to_bits())).collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&a), bits(&b));
+    // Nobody ends a step below the ground contact surface.
+    assert!(
+        a.pos.iter().all(|p| p[1] >= 0.09),
+        "min y {:?}",
+        a.pos.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min)
+    );
+}
