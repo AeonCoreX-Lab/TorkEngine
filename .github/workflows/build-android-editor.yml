@@ -32,11 +32,21 @@ jobs:
           grep -q 'editorAppName: "TorkEngine"' upstream/platform/android/java/editor/build.gradle
           grep -q 'applicationId "org.aeoncorex.torkengine.editor"' upstream/platform/android/java/editor/build.gradle
           echo "BRANDING OK"
+      - name: Verify Tork theme and embedded editor plugin
+        run: |
+          grep -q '"interface/theme/color_preset", "Tork"' upstream/editor/settings/editor_settings.cpp
+          grep -q 'config.preset == "Tork"' upstream/editor/themes/editor_theme_manager.cpp
+          grep -q 'tork_install_editor_plugin();' upstream/editor/editor_node.cpp
+          grep -q 'kTorkEditorPluginFiles' upstream/editor/tork_editor_plugin_embedded.gen.h
+          grep -q 'plugin.cfg' upstream/editor/tork_editor_plugin_embedded.gen.h
+          grep -q 'module_panel.gd' upstream/editor/tork_editor_plugin_embedded.gen.h
+          grep -q 'hub_dock.gd' upstream/editor/tork_editor_plugin_embedded.gen.h
+          echo "TORK EDITOR UI OK"
       - name: Cache scons build
         uses: actions/cache@v4
         with:
           path: upstream/.scons_cache
-          key: scons-android-editor-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+          key: scons-android-editor-${{ hashFiles('upstream.json', 'patches/*.patch', 'editor/tork_editor_plugin/addons/tork_editor/**') }}
       - name: Build branded Android editor APK
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
