@@ -192,6 +192,6 @@ impl Drop for Pd {
  // teardown at process exit double-frees against the
  // runtime's own cleanup in CI; the patch intentionally
  // lives for the process lifetime (documented limit).
- self.patch = std::ptr::null_mut;
+ self.patch = std::ptr::null_mut();
  }
 }
