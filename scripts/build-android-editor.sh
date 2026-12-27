@@ -14,6 +14,9 @@ cd "$(dirname "$0")/.."
 python3 scripts/brand-android-editor.py
 
 cd upstream
+# Swappy frame pacing is required by the Android build; fetch the pinned
+# upstream copy (no-op if already installed).
+python3 misc/scripts/install_swappy_android.py || true
 for arch in arm64 x86_64; do
   echo "=== scons android editor $arch ==="
   scons platform=android target=editor arch="$arch" \
