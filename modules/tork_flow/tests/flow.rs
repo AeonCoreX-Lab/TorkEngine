@@ -233,3 +233,97 @@ fn deterministic_step() {
     assert_eq!(a.center_of_mass.y.to_bits(), b.center_of_mass.y.to_bits());
     assert!(a.total_density > 0.0 && a.max_speed.is_finite());
 }
+
+#[test]
+fn parallel_matches_serial_bitwise() {
+    // Every kernel (emitters, buoyancy, vorticity confinement,
+    // advection, Jacobi projection, dissipation, boundaries) is
+    // slab-parallel; the full field must be bitwise identical at
+    // any thread count, including uneven slab splits (nz=32 over
+    // 3 threads) and auto.
+    let run = |threads: usize| {
+        let settings = FlowSettings {
+            threads,
+            ..FlowSettings::default()
+        };
+        let mut grid = FlowGrid::new([32, 40, 32], 0.1, settings);
+        grid.set_obstacle_sphere(Vec3::new(1.6, 2.2, 1.6), 0.45, true);
+        grid.add_blob(Vec3::new(1.2, 1.0, 1.6), 0.5, 1.0, 1.5);
+        grid.add_emitter(
+            Emitter::sphere(Vec3::new(1.6, 0.3, 1.6), 0.3, 5.0, 4.0)
+                .with_velocity(Vec3::new(0.0, 0.6, 0.0)),
+        );
+        // Non-uniform velocity so advection/vorticity do real work.
+        for z in 0..32 {
+            for y in 0..40 {
+                for x in 0..32 {
+                    let p = grid.cell_center(x, y, z);
+                    grid.set_velocity_cell(
+                        x,
+                        y,
+                        z,
+                        Vec3::new((p.y * 2.0).sin() * 0.3, 0.2, (p.x * 2.0).cos() * 0.3),
+                    );
+                }
+            }
+        }
+        grid.step_batch(12, 1.0 / 60.0);
+        let mut field = Vec::new();
+        for z in 0..32 {
+            for y in 0..40 {
+                for x in 0..32 {
+                    field.push(grid.density_at_cell(x, y, z).to_bits());
+                    field.push(grid.temperature_at_cell(x, y, z).to_bits());
+                    let v = grid.velocity_at_cell(x, y, z);
+                    field.push(v.x.to_bits());
+                    field.push(v.y.to_bits());
+                    field.push(v.z.to_bits());
+                }
+            }
+        }
+        (grid.effective_threads(), field)
+    };
+    let (serial_threads, serial) = run(1);
+    assert_eq!(serial_threads, 1);
+    for threads in [2, 3, 4, 0] {
+        let (effective, field) = run(threads);
+        if threads != 0 {
+            assert_eq!(effective, threads, "threads={threads}");
+        }
+        assert_eq!(field, serial, "threads={threads} diverged from serial");
+    }
+}
+
+#[test]
+fn effective_threads_caps_and_small_grid_serial() {
+    // Small grid: serial however many threads are requested
+    // (spawn cost would dominate).
+    let small = FlowGrid::new(
+        [10, 10, 10],
+        0.1,
+        FlowSettings {
+            threads: 64,
+            ..FlowSettings::default()
+        },
+    );
+    assert_eq!(small.effective_threads(), 1);
+    // Large grid: capped by z-slabs (and the hard maximum).
+    let big = FlowGrid::new(
+        [32, 40, 32],
+        0.1,
+        FlowSettings {
+            threads: 1000,
+            ..FlowSettings::default()
+        },
+    );
+    assert_eq!(big.effective_threads(), 32);
+    let two = FlowGrid::new(
+        [32, 40, 32],
+        0.1,
+        FlowSettings {
+            threads: 2,
+            ..FlowSettings::default()
+        },
+    );
+    assert_eq!(two.effective_threads(), 2);
+}
