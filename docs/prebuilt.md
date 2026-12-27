@@ -12,11 +12,14 @@ build.
 | Asset | Contents |
 |---|---|
 | `torkengine-<version>-source.tar.gz` | Full source archive |
-| `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64; also the Intel Googlebook Linux-environment editor) |
+| `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64) |
 | `torkengine-macos-arm64-editor.tar.gz` | Branded TorkEngine editor `.app` (macOS arm64 / Apple Silicon) |
 | `macos-arm64-template.zip` | macOS arm64 release export template |
 | `torkengine-windows-x64-editor.zip` | Branded TorkEngine editor (Windows x86_64) |
 | `windows-x64-template.zip` | Windows x86_64 release export template |
+| `torkengine-linux-arm64-editor` (CI artifact) | Branded editor (Linux arm64) |
+| `torkengine-windows-arm64-editor.zip` | Branded editor (Windows arm64) |
+| `windows-arm64-template.zip` | Windows arm64 release export template |
 | `tork-heavy-backends-linux-x64.tar.gz` | Heavy-backend pack (below) |
 | `SHA256SUMS.txt` | Checksums for the prebuilt assets |
 
@@ -81,7 +84,8 @@ attaches the editor and heavy-backend pack to the GitHub Release.
 
 - Prebuilt editor/template assets cover **Linux x64** and
   **macOS arm64** (Apple Silicon, built on the `macos-15` arm64
-  runner) and **Windows x86_64** (`windows-2022` runner). The
+  runner), **Windows x86_64** (`windows-2022`), **Linux arm64**
+  (`ubuntu-24.04-arm`) and **Windows arm64** (`windows-11-arm`). The
   heavy-backend pack is Linux x64 only for now;
   Windows, macOS and Android heavy backends still build from
   source. macOS builds are unsigned/not notarized yet, so
