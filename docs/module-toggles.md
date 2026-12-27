@@ -18,7 +18,10 @@ Yarn Spinner, Learned Motion Matching, Tracy Profiler.
  `terrain3d`, …; see `ModuleSet::compile_flags`).
 - Off means **not built**: no binary weight, no licence
  surface, no runtime cost.
-- Changing one needs a rebuild. The editor tick for these
+- Changing one needs a rebuild of the module, but not of the
+  backend SDK: releases ship a prebuilt heavy-backend pack
+  (see [prebuilt.md](prebuilt.md)) — download, unpack, tick on.
+  The editor tick for these
  is a project build setting, not a live switch
  (`set_runtime` returns `NeedsRebuild` for them).
 - Compile-time modules default **off**, with one exception:
