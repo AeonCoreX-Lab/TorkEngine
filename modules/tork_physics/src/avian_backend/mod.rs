@@ -50,8 +50,8 @@ impl AvianStyleWorld {
  pub fn new(gravity: Vec3) -> Self {
  Self {
  gravity: Gravity(gravity),
- stores: Stores::new,
- slots: HashMap::new,
+ stores: Stores::new(),
+ slots: HashMap::new(),
  next_id: 1,
  // Avian's default solver substep count is in this
  // range; more substeps = stiffer stacks, more cost.
