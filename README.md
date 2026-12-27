@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
- <a href="https://aeoncorex-lab.github.io/torkengine-website/"><strong>Website</strong></a>
+ <a href="https://aeoncorex-lab.github.io/torkengine-website/"><strong>Website</strong></a> ·
+ <a href="https://aeoncorex-lab.github.io/tork-store/"><strong>Tork Store</strong></a> ·
+ <a href="https://github.com/AeonCoreX-Lab/TorkForge"><strong>TorkForge</strong></a>
 </p>
 
 > **Status: under active construction.** The editor build,
@@ -129,6 +131,27 @@ conflicts stay small. See
  editor app and the Linux editor in the pKVM Linux environment) are
  documented in [`docs/googlebook.md`](docs/googlebook.md); the official
   Android editor is documented in [`docs/android-editor.md`](docs/android-editor.md).
+- **Platform support** — editor builds in CI for Linux x64, Windows
+ x86_64, macOS arm64 (Apple Silicon) and Android (official editor app,
+ arm64 + x86_64); Linux arm64 and Windows arm64 editor workflows exist
+ and are being brought to green. Game exports target Linux, Windows,
+ macOS arm64, Android arm64 and Googlebook OS. Heavy-backend prebuilt
+ packs currently ship for Linux x64; other platforms build backends
+ from source for now.
+- **Tork Store** ([website](https://aeoncorex-lab.github.io/tork-store/),
+ [index repo](https://github.com/AeonCoreX-Lab/tork-store)) — the
+ decentralised plugin/asset store: no store server, one TOML entry per
+ package in a public index, publish by pull request with automated
+ validation and maintainer manual approval (no auto-merge), mandatory
+ Ed25519 signature and verified publisher identity, Orama search, and
+ editor browsing next to the Godot Asset Library. Mirrors can be hosted
+ by anyone. See [`docs/asset-store.md`](docs/asset-store.md).
+- **TorkForge** ([repo](https://github.com/AeonCoreX-Lab/TorkForge),
+ GPL-3.0) — a separate Android build-environment app that helps build
+ and export TorkEngine games from an Android device, with rootless
+ User Mode Linux, QEMU VM and chroot engines over a Debian guest.
+ CI-built; first on-device boot test of the fork is still pending, and
+ heavy builds remain best done in CI.
 
 ## Module registry
 
