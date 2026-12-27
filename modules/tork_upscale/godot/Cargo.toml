@@ -1,0 +1,13 @@
+[package]
+name = "tork_fsr_godot"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "TorkEngine FSR 3.1 SDK Godot binding (GDExtension): records FidelityFX upscaler dispatch into the RenderingDevice frame graph command buffer exposed by patches/0002"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = "0.5"
+tork_upscale = { path = "..", features = ["fsr-sdk"] }

@@ -1,0 +1,210 @@
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+index db01f0b..2eecf74 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
++++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+@@ -5982,6 +5982,10 @@ uint64_t RenderingDeviceDriverD3D12::get_resource_native_handle(DriverResource p
+ 		case DRIVER_RESOURCE_TOPMOST_OBJECT: {
+ 			return 0;
+ 		}
++		case DRIVER_RESOURCE_COMMAND_BUFFER: {
++			// TorkEngine patch 0002: not exposed on this driver.
++			return 0;
++		}
+ 		case DRIVER_RESOURCE_COMMAND_QUEUE: {
+ 			const CommandQueueInfo *cmd_queue_info = (const CommandQueueInfo *)p_driver_id.id;
+ 			return (uint64_t)cmd_queue_info->d3d_queue.Get();
+diff --git a/drivers/metal/rendering_device_driver_metal.cpp b/drivers/metal/rendering_device_driver_metal.cpp
+index f5db66e..789505f 100644
+--- a/drivers/metal/rendering_device_driver_metal.cpp
++++ b/drivers/metal/rendering_device_driver_metal.cpp
+@@ -2551,6 +2551,10 @@ uint64_t RenderingDeviceDriverMetal::get_resource_native_handle(DriverResource p
+ 		case DRIVER_RESOURCE_TOPMOST_OBJECT: {
+ 			return 0;
+ 		}
++		case DRIVER_RESOURCE_COMMAND_BUFFER: {
++			// TorkEngine patch 0002: not exposed on this driver.
++			return 0;
++		}
+ 		case DRIVER_RESOURCE_COMMAND_QUEUE: {
+ 			return (uint64_t)(uintptr_t)get_command_queue();
+ 		}
+diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+index 138adf0..5e1c963 100644
+--- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
++++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
+@@ -7306,6 +7306,11 @@ uint64_t RenderingDeviceDriverVulkan::get_resource_native_handle(DriverResource
+ 		case DRIVER_RESOURCE_TOPMOST_OBJECT: {
+ 			return (uint64_t)context_driver->instance_get();
+ 		}
++		case DRIVER_RESOURCE_COMMAND_BUFFER: {
++			// TorkEngine patch 0002.
++			const CommandBufferInfo *cmd_info = (const CommandBufferInfo *)p_driver_id.id;
++			return cmd_info ? (uint64_t)cmd_info->vk_command_buffer : 0;
++		}
+ 		case DRIVER_RESOURCE_COMMAND_QUEUE: {
+ 			const CommandQueue *queue_info = (const CommandQueue *)p_driver_id.id;
+ 			return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].queue;
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index eceb8b7..2762e02 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -1303,6 +1303,61 @@ Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void
+ 	return OK;
+ }
+ 
++// TorkEngine patch 0002: see driver_callback_add_callable() in the
++// header. The userdata is freed by the trampoline after the graph
++// executes the callback; queueing a callback on a device whose
++// frame never executes leaks it (same contract as the C++
++// driver_callback_add() userdata).
++namespace {
++struct DriverCallbackCallableUserdata {
++	RenderingDevice *device = nullptr;
++	Callable callback;
++};
++} // namespace
++
++void RenderingDevice::_driver_callback_callable_trampoline(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_userdata) {
++	DriverCallbackCallableUserdata *userdata = static_cast<DriverCallbackCallableUserdata *>(p_userdata);
++	uint64_t native_handle = p_driver->get_resource_native_handle(DRIVER_RESOURCE_COMMAND_BUFFER, p_command_buffer);
++	userdata->device->current_driver_callback_command_buffer = p_command_buffer;
++	Variant arg = int64_t(native_handle);
++	const Variant *args[1] = { &arg };
++	Variant ret;
++	Callable::CallError error;
++	userdata->callback.call(args, 1, ret, error);
++	userdata->device->current_driver_callback_command_buffer = RDD::CommandBufferID();
++	memdelete(userdata);
++}
++
++Error RenderingDevice::driver_callback_add_callable(const Callable &p_callback, const Array &p_resources) {
++	ERR_FAIL_COND_V_MSG(!p_callback.is_valid(), ERR_INVALID_PARAMETER,
++			"Driver callback callable is not valid.");
++
++	LocalVector<CallbackResource> resources;
++	resources.resize(p_resources.size());
++	for (int i = 0; i < p_resources.size(); i++) {
++		Dictionary entry = p_resources[i];
++		ERR_FAIL_COND_V_MSG(!entry.has("rid"), ERR_INVALID_PARAMETER,
++				vformat("Driver callback resource %d has no \"rid\" key.", i));
++		resources[i].rid = entry["rid"];
++		resources[i].type = CallbackResourceType(int(entry.get("type", CALLBACK_RESOURCE_TYPE_TEXTURE)));
++		resources[i].usage = CallbackResourceUsage(int(entry.get("usage", CALLBACK_RESOURCE_USAGE_GENERAL)));
++		ERR_FAIL_COND_V_MSG(resources[i].type != CALLBACK_RESOURCE_TYPE_TEXTURE && resources[i].type != CALLBACK_RESOURCE_TYPE_BUFFER,
++				ERR_INVALID_PARAMETER, vformat("Driver callback resource %d has an invalid type.", i));
++		ERR_FAIL_COND_V_MSG(resources[i].usage < CALLBACK_RESOURCE_USAGE_NONE || resources[i].usage >= CALLBACK_RESOURCE_USAGE_MAX,
++				ERR_INVALID_PARAMETER, vformat("Driver callback resource %d has an invalid usage.", i));
++	}
++
++	DriverCallbackCallableUserdata *userdata = memnew(DriverCallbackCallableUserdata);
++	userdata->device = this;
++	userdata->callback = p_callback;
++	Error err = driver_callback_add(_driver_callback_callable_trampoline, userdata,
++			VectorView<CallbackResource>(resources.ptr(), resources.size()));
++	if (err != OK) {
++		memdelete(userdata);
++	}
++	return err;
++}
++
+ String RenderingDevice::get_perf_report() const {
+ 	String perf_report_text;
+ 	perf_report_text += " gpu:" + String::num_int64(gpu_copy_count);
+@@ -8992,6 +9047,14 @@ uint64_t RenderingDevice::get_driver_resource(DriverResource p_resource, RID p_r
+ 		case DRIVER_RESOURCE_PHYSICAL_DEVICE:
+ 		case DRIVER_RESOURCE_TOPMOST_OBJECT:
+ 			break;
++		case DRIVER_RESOURCE_COMMAND_BUFFER:
++			// TorkEngine patch 0002: only valid inside a driver
++			// callback; 0 at any other time.
++			driver_id = current_driver_callback_command_buffer.id;
++			if (driver_id == 0) {
++				return 0;
++			}
++			break;
+ 		case DRIVER_RESOURCE_COMMAND_QUEUE:
+ 			driver_id = main_queue.id;
+ 			break;
+@@ -9499,6 +9562,8 @@ void RenderingDevice::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("get_memory_usage", "type"), &RenderingDevice::get_memory_usage);
+ 
+ 	ClassDB::bind_method(D_METHOD("get_driver_resource", "resource", "rid", "index"), &RenderingDevice::get_driver_resource);
++	// TorkEngine patch 0002.
++	ClassDB::bind_method(D_METHOD("driver_callback_add_callable", "callback", "resources"), &RenderingDevice::driver_callback_add_callable);
+ 
+ 	ClassDB::bind_method(D_METHOD("get_perf_report"), &RenderingDevice::get_perf_report);
+ 
+@@ -9525,6 +9590,18 @@ void RenderingDevice::_bind_methods() {
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_PHYSICAL_DEVICE);
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_TOPMOST_OBJECT);
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_COMMAND_QUEUE);
++	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_COMMAND_BUFFER);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_TYPE_TEXTURE);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_TYPE_BUFFER);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_NONE);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_COPY_FROM);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_COPY_TO);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_STORAGE_BUFFER_READ);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_STORAGE_BUFFER_READ_WRITE);
++	BIND_ENUM_CONSTANT(CALLBACK_RESOURCE_USAGE_GENERAL);
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_QUEUE_FAMILY);
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_TEXTURE);
+ 	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_TEXTURE_VIEW);
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index f54a109..ee14007 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -84,6 +84,13 @@ private:
+ 
+ 	RenderingContextDriver *context = nullptr;
+ 	RenderingDeviceDriver *driver = nullptr;
++	// TorkEngine patch 0002: command buffer of the driver callback
++	// currently executing (invalid outside one), exposed through
++	// get_driver_resource(DRIVER_RESOURCE_COMMAND_BUFFER) so
++	// script/native passes (FSR SDK dispatch) can record into the
++	// frame graph's own command buffer.
++	RDD::CommandBufferID current_driver_callback_command_buffer;
++	static void _driver_callback_callable_trampoline(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_userdata);
+ 	RenderingContextDriver::Device device;
+ 
+ 	bool local_device_processing = false;
+@@ -323,6 +330,21 @@ public:
+ 
+ 	Error driver_callback_add(RDD::DriverCallback p_callback, void *p_userdata, VectorView<CallbackResource> p_resources);
+ 
++	// TorkEngine patch 0002: script/GDExtension form of
++	// driver_callback_add(). p_resources is an Array of
++	// Dictionaries { "rid": RID, "type": CallbackResourceType,
++	// "usage": CallbackResourceUsage } ("type" defaults to
++	// texture, "usage" to general). The callable runs on the
++	// render thread during graph execution, in recording order,
++	// with the native command buffer handle (VkCommandBuffer on
++	// Vulkan) as its only argument; the same handle is available
++	// inside the callable through
++	// get_driver_resource(DRIVER_RESOURCE_COMMAND_BUFFER). The
++	// graph owns and submits that command buffer: record into
++	// it only, never end or submit it. Declared usages drive the
++	// graph's barriers/layout transitions around the callback.
++	Error driver_callback_add_callable(const Callable &p_callback, const Array &p_resources);
++
+ 	/*****************/
+ 	/**** TEXTURE ****/
+ 	/*****************/
+diff --git a/servers/rendering/rendering_device_commons.h b/servers/rendering/rendering_device_commons.h
+index 0e40f75..5f98b7a 100644
+--- a/servers/rendering/rendering_device_commons.h
++++ b/servers/rendering/rendering_device_commons.h
+@@ -946,6 +946,10 @@ public:
+ 		DRIVER_RESOURCE_PHYSICAL_DEVICE,
+ 		DRIVER_RESOURCE_TOPMOST_OBJECT,
+ 		DRIVER_RESOURCE_COMMAND_QUEUE,
++		// TorkEngine patch 0002: native handle of the command buffer
++		// a driver callback is currently recording into (valid only
++		// inside driver_callback_add_callable's callable; 0 outside).
++		DRIVER_RESOURCE_COMMAND_BUFFER,
+ 		DRIVER_RESOURCE_QUEUE_FAMILY,
+ 		DRIVER_RESOURCE_TEXTURE,
+ 		DRIVER_RESOURCE_TEXTURE_VIEW,

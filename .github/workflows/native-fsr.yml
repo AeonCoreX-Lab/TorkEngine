@@ -23,196 +23,291 @@ name: native-fsr
 # exactly the component + Vulkan backend source sets (per the
 # pinned CMakeLists files) with g++.
 on:
- workflow_dispatch:
- push:
- paths:
- - ".github/workflows/native-fsr.yml"
- - "modules/tork_upscale/**"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/native-fsr.yml"
+      - "modules/tork_upscale/**"
+      - "patches/0002-fsr-command-buffer.patch"
+      - "examples/fsr_engine/**"
+      - "gpu/tork_gpu_harness.gd"
 permissions:
- contents: read
+  contents: read
 concurrency:
- group: native-fsr
- cancel-in-progress: false
+  group: native-fsr
+  cancel-in-progress: false
 jobs:
- build-and-link-test:
- runs-on: ubuntu-24.04
- timeout-minutes: 45
- env:
- # FidelityFX SDK pin: FSR 3.1.4, licence verified
- # from sdk/LICENSE.txt at this tag.
- FSR_TAG: v1.1.4
- steps:
- - uses: actions/checkout@v4
+  build-and-link-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # FidelityFX SDK pin: FSR 3.1.4, licence verified
+      # 2026-12-26 from sdk/LICENSE.txt at this tag.
+      FSR_TAG: v1.1.4
+    steps:
+      - uses: actions/checkout@v4
 
- - name: Fetch FidelityFX SDK source (pinned tag)
- uses: actions/checkout@v4
- with:
- repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
- ref: ${{ env.FSR_TAG }}
- path: fsr-src
+      - name: Fetch FidelityFX SDK source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: ${{ env.FSR_TAG }}
+          path: fsr-src
 
- - name: Verify licence file at the pin
- run: |
- grep -q "Advanced Micro Devices" fsr-src/sdk/LICENSE.txt
- grep -q "Permission is hereby granted" fsr-src/sdk/LICENSE.txt
- # Evidence for the documented CMake limit:
- grep -q 'Unsupported target platform' fsr-src/sdk/CMakeLists.txt
- test -f fsr-src/sdk/tools/binary_store/FidelityFX_SC.exe
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Advanced Micro Devices" fsr-src/sdk/LICENSE.txt
+          grep -q "Permission is hereby granted" fsr-src/sdk/LICENSE.txt
+          # Evidence for the documented CMake limit:
+          grep -q 'Unsupported target platform' fsr-src/sdk/CMakeLists.txt
+          test -f fsr-src/sdk/tools/binary_store/FidelityFX_SC.exe
 
- - name: Build FSR 3.1 upscaler component from source
- run: |
- set -o pipefail
- mkdir -p fsr-artifact fsr-objs
- # Our portability shim (modules/tork_upscale/native/
- # tork_fsr_compat.h, force-included): MSVC-isms plus
- # manual 2-byte wide-string functions for the SDK's
- # -fshort-wchar ABI. Changes no upstream source.
- # Component target source set: PRIVATE_SOURCES
- # (components/fsr3upscaler/*.cpp) + SHARED_SOURCES
- # (src/shared/*.cpp), include paths sdk/include +
- # sdk/src/shared, per the pinned CMakeLists.
- sources="fsr-src/sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp"
- for src in fsr-src/sdk/src/shared/*.cpp; do sources="$sources $src"; done
- echo "sources: $sources"
- i=0
- for src in $sources; do
- i=$((i+1))
- # -fshort-wchar: the SDK's private context only fits its
- # 512 KiB public context with 2-byte wchar_t (its
- # designed ABI); 4-byte wchar_t trips its static_assert.
- g++ -std=c++17 -O2 -fPIC -fshort-wchar -w -include modules/tork_upscale/native/tork_fsr_compat.h \
- -Ifsr-src/sdk/include \
- -Ifsr-src/sdk/src/shared \
- -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-build.log || {
- echo "::error::compiling $src failed"
- grep -m 20 -E 'error:' fsr-build.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- done
- ar rcs fsr-artifact/libffx_fsr3upscaler.a fsr-objs/*.o
- cp fsr-src/sdk/LICENSE.txt fsr-artifact/
- ls -la fsr-artifact
- for sym in ffxFsr3UpscalerContextCreate ffxFsr3UpscalerContextDispatch \
- ffxFsr3UpscalerGetUpscaleRatioFromQualityMode \
- ffxFsr3UpscalerGetRenderResolutionFromQualityMode \
- ffxFsr3UpscalerGetJitterPhaseCount \
- ffxFsr3UpscalerGetJitterOffset; do
- nm fsr-artifact/libffx_fsr3upscaler.a | grep -q " T $sym\$" \
- || { echo "::error::$sym missing from libffx_fsr3upscaler.a"; exit 1; }
- done
+      - name: Build FSR 3.1 upscaler component from source
+        run: |
+          set -o pipefail
+          mkdir -p fsr-artifact fsr-objs
+          # Our portability shim (modules/tork_upscale/native/
+          # tork_fsr_compat.h, force-included): MSVC-isms plus
+          # manual 2-byte wide-string functions for the SDK's
+          # -fshort-wchar ABI. Changes no upstream source.
+          # Component target source set: PRIVATE_SOURCES
+          # (components/fsr3upscaler/*.cpp) + SHARED_SOURCES
+          # (src/shared/*.cpp), include paths sdk/include +
+          # sdk/src/shared, per the pinned CMakeLists.
+          sources="fsr-src/sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp"
+          for src in fsr-src/sdk/src/shared/*.cpp; do sources="$sources $src"; done
+          echo "sources: $sources"
+          i=0
+          for src in $sources; do
+            i=$((i+1))
+            # -fshort-wchar: the SDK's private context only fits its
+            # 512 KiB public context with 2-byte wchar_t (its
+            # designed ABI); 4-byte wchar_t trips its static_assert.
+            g++ -std=c++17 -O2 -fPIC -fshort-wchar -w -include modules/tork_upscale/native/tork_fsr_compat.h \
+              -Ifsr-src/sdk/include \
+              -Ifsr-src/sdk/src/shared \
+              -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-build.log || {
+              echo "::error::compiling $src failed"
+              grep -m 20 -E 'error:' fsr-build.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
+          done
+          ar rcs fsr-artifact/libffx_fsr3upscaler.a fsr-objs/*.o
+          cp fsr-src/sdk/LICENSE.txt fsr-artifact/
+          ls -la fsr-artifact
+          for sym in ffxFsr3UpscalerContextCreate ffxFsr3UpscalerContextDispatch \
+                     ffxFsr3UpscalerGetUpscaleRatioFromQualityMode \
+                     ffxFsr3UpscalerGetRenderResolutionFromQualityMode \
+                     ffxFsr3UpscalerGetJitterPhaseCount \
+                     ffxFsr3UpscalerGetJitterOffset; do
+            nm fsr-artifact/libffx_fsr3upscaler.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing from libffx_fsr3upscaler.a"; exit 1; }
+          done
 
- - name: Install glslang, Vulkan headers and lavapipe
- run: |
- sudo apt-get update -qq
- sudo apt-get install -y -qq glslang-tools libvulkan-dev mesa-vulkan-drivers
- glslangValidator --version | head -1
- ls /usr/share/vulkan/icd.d/
+      - name: Install glslang, Vulkan headers and lavapipe
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools libvulkan-dev mesa-vulkan-drivers
+          glslangValidator --version | head -1
+          ls /usr/share/vulkan/icd.d/
 
- - name: Generate FSR shader blobs (own generator, no FidelityFX_SC)
- run: |
- set -o pipefail
- python3 modules/tork_upscale/native/gen_fsr_blobs.py \
- --sdk fsr-src --out fsr-gen --jobs "$(nproc)" 2>&1 | tee fsr-gen.log || {
- grep -m 20 -E 'error|Error|Traceback' fsr-gen.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- grep -q FSR_BLOBS_OK fsr-gen.log
- ls fsr-gen | wc -l
- du -sh fsr-gen
+      - name: Generate FSR shader blobs (own generator, no FidelityFX_SC)
+        run: |
+          set -o pipefail
+          python3 modules/tork_upscale/native/gen_fsr_blobs.py \
+            --sdk fsr-src --out fsr-gen --jobs "$(nproc)" 2>&1 | tee fsr-gen.log || {
+            grep -m 20 -E 'error|Error|Traceback' fsr-gen.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q FSR_BLOBS_OK fsr-gen.log
+          ls fsr-gen | wc -l
+          du -sh fsr-gen
 
- - name: Apply TorkEngine patch layer to the Vulkan backend
- run: |
- # One documented patch file, two fixes: UMA/lavapipe
- # memory-type fallback and 16-byte scratch alignment
- # (upstream 4-byte carving crashes optimized builds on
- # aligned SSE stores). Fails loudly if the pin drifts.
- patch -p1 -d fsr-src < modules/tork_upscale/native/patches/ffx-vk-linux.patch
+      - name: Apply TorkEngine patch layer to the Vulkan backend
+        run: |
+          # One documented patch file, two fixes: UMA/lavapipe
+          # memory-type fallback and 16-byte scratch alignment
+          # (upstream 4-byte carving crashes optimized builds on
+          # aligned SSE stores). Fails loudly if the pin drifts.
+          patch -p1 -d fsr-src < modules/tork_upscale/native/patches/ffx-vk-linux.patch
 
- - name: Build FSR Vulkan backend from source
- run: |
- set -o pipefail
- mkdir -p fsr-vk-objs
- # Backend target source set (sdk/src/backends/vk/
- # CMakeLists.txt, FFX_FSR3UPSCALER only): ffx_vk.cpp +
- # backends/shared/ffx_shader_blobs.cpp + the fsr3upscaler
- # blob accessor, define FFX_FSR3UPSCALER, include paths
- # sdk/include + sdk/src/components + sdk/src/shared +
- # sdk/src/backends/shared + generated blob headers.
- # Plus our Linux stub for the frame-generation swapchain
- # entry point (upstream implementation is Windows-only;
- # the upscaler never calls it — see the stub file).
- sources="fsr-src/sdk/src/backends/vk/ffx_vk.cpp"
- sources="$sources fsr-src/sdk/src/backends/shared/ffx_shader_blobs.cpp"
- sources="$sources fsr-src/sdk/src/backends/shared/blob_accessors/ffx_fsr3upscaler_shaderblobs.cpp"
- sources="$sources modules/tork_upscale/native/ffx_vk_linux_stubs.cpp"
- echo "sources: $sources"
- i=0
- for src in $sources; do
- i=$((i+1))
- g++ -std=c++17 -O2 -fPIC -fshort-wchar -w -include modules/tork_upscale/native/tork_fsr_compat.h \
- -DFFX_FSR3UPSCALER \
- -Ifsr-src/sdk/include \
- -Ifsr-src/sdk/src/components \
- -Ifsr-src/sdk/src/shared \
- -Ifsr-src/sdk/src/backends/shared \
- -Ifsr-gen \
- -c "$src" -o "fsr-vk-objs/$i.o" 2>&1 | tee -a fsr-vk-build.log || {
- echo "::error::compiling $src failed"
- grep -m 20 -E 'error:' fsr-vk-build.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- done
- ar rcs fsr-artifact/libffx_backend_vk.a fsr-vk-objs/*.o
- ls -la fsr-artifact
- for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetScratchMemorySizeVK \
- ffxGetCommandListVK ffxGetResourceVK \
- ffxGetImageResourceDescriptionVK; do
- nm fsr-artifact/libffx_backend_vk.a | grep -q " T $sym\$" \
- || { echo "::error::$sym missing from libffx_backend_vk.a"; exit 1; }
- done
+      - name: Build FSR Vulkan backend from source
+        run: |
+          set -o pipefail
+          mkdir -p fsr-vk-objs
+          # Backend target source set (sdk/src/backends/vk/
+          # CMakeLists.txt, FFX_FSR3UPSCALER only): ffx_vk.cpp +
+          # backends/shared/ffx_shader_blobs.cpp + the fsr3upscaler
+          # blob accessor, define FFX_FSR3UPSCALER, include paths
+          # sdk/include + sdk/src/components + sdk/src/shared +
+          # sdk/src/backends/shared + generated blob headers.
+          # Plus our Linux stub for the frame-generation swapchain
+          # entry point (upstream implementation is Windows-only;
+          # the upscaler never calls it — see the stub file).
+          sources="fsr-src/sdk/src/backends/vk/ffx_vk.cpp"
+          sources="$sources fsr-src/sdk/src/backends/shared/ffx_shader_blobs.cpp"
+          sources="$sources fsr-src/sdk/src/backends/shared/blob_accessors/ffx_fsr3upscaler_shaderblobs.cpp"
+          sources="$sources modules/tork_upscale/native/ffx_vk_linux_stubs.cpp"
+          echo "sources: $sources"
+          i=0
+          for src in $sources; do
+            i=$((i+1))
+            g++ -std=c++17 -O2 -fPIC -fshort-wchar -w -include modules/tork_upscale/native/tork_fsr_compat.h \
+              -DFFX_FSR3UPSCALER \
+              -Ifsr-src/sdk/include \
+              -Ifsr-src/sdk/src/components \
+              -Ifsr-src/sdk/src/shared \
+              -Ifsr-src/sdk/src/backends/shared \
+              -Ifsr-gen \
+              -c "$src" -o "fsr-vk-objs/$i.o" 2>&1 | tee -a fsr-vk-build.log || {
+              echo "::error::compiling $src failed"
+              grep -m 20 -E 'error:' fsr-vk-build.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
+          done
+          ar rcs fsr-artifact/libffx_backend_vk.a fsr-vk-objs/*.o
+          ls -la fsr-artifact
+          for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetScratchMemorySizeVK \
+                     ffxGetCommandListVK ffxGetResourceVK \
+                     ffxGetImageResourceDescriptionVK; do
+            nm fsr-artifact/libffx_backend_vk.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing from libffx_backend_vk.a"; exit 1; }
+          done
 
- - name: Temporal dispatch test on lavapipe (CPU Vulkan)
- run: |
- set -o pipefail
- g++ -std=c++17 -O2 -fshort-wchar -Wall \
- -Ifsr-src/sdk/include \
- modules/tork_upscale/native/fsr_dispatch_test.cpp \
- -Lfsr-artifact -lffx_backend_vk -lffx_fsr3upscaler -lffx_backend_vk -lvulkan \
- -o fsr-dispatch-test 2>&1 | tee fsr-dispatch-build.log || {
- grep -m 30 -E 'error' fsr-dispatch-build.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- # Pin the lavapipe ICD so this is a CPU-Vulkan dispatch
- # proof, never a claim about a real GPU.
- icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
- echo "ICD: $icd"
- VK_ICD_FILENAMES="$icd" timeout 600./fsr-dispatch-test 2>&1 | tee fsr-dispatch.log || {
- grep -m 30 -E 'FAIL|message|error' fsr-dispatch.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- grep -q FSR_DISPATCH_OK fsr-dispatch.log
+      - name: Temporal dispatch test on lavapipe (CPU Vulkan)
+        run: |
+          set -o pipefail
+          g++ -std=c++17 -O2 -fshort-wchar -Wall \
+            -Ifsr-src/sdk/include \
+            modules/tork_upscale/native/fsr_dispatch_test.cpp \
+            -Lfsr-artifact -lffx_backend_vk -lffx_fsr3upscaler -lffx_backend_vk -lvulkan \
+            -o fsr-dispatch-test 2>&1 | tee fsr-dispatch-build.log || {
+            grep -m 30 -E 'error' fsr-dispatch-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          # Pin the lavapipe ICD so this is a CPU-Vulkan dispatch
+          # proof, never a claim about a real GPU.
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          echo "ICD: $icd"
+          VK_ICD_FILENAMES="$icd" timeout 600 ./fsr-dispatch-test 2>&1 | tee fsr-dispatch.log || {
+            grep -m 30 -E 'FAIL|message|error' fsr-dispatch.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q FSR_DISPATCH_OK fsr-dispatch.log
 
- - uses: actions/upload-artifact@v4
- with:
- name: libffx-fsr3upscaler-vk-linux-x64-v1.1.4-mit
- path: fsr-artifact/
- if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libffx-fsr3upscaler-vk-linux-x64-v1.1.4-mit
+          path: fsr-artifact/
+          if-no-files-found: error
 
- - name: Install Rust
- uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
- - name: Descriptor tests (feature off)
- working-directory: modules/tork_upscale
- run: cargo test
+      - name: Descriptor tests (feature off)
+        working-directory: modules/tork_upscale
+        run: cargo test
 
- - name: Link-test tork_upscale (fsr-sdk)
- working-directory: modules/tork_upscale
- env:
- TORK_FSR_SDK_LIB_DIR: ${{ github.workspace }}/fsr-artifact
- run: |
- set -o pipefail
- cargo test --features fsr-sdk -- --nocapture 2>&1 | tee /tmp/fsr-test.log || {
- grep -m 30 -E 'error|panicked|FAILED' /tmp/fsr-test.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
- grep -q FSR_NATIVE_OK /tmp/fsr-test.log
+      - name: Link-test tork_upscale (fsr-sdk)
+        working-directory: modules/tork_upscale
+        env:
+          TORK_FSR_SDK_LIB_DIR: ${{ github.workspace }}/fsr-artifact
+        run: |
+          set -o pipefail
+          cargo test --features fsr-sdk -- --nocapture 2>&1 | tee /tmp/fsr-test.log || {
+            grep -m 30 -E 'error|panicked|FAILED' /tmp/fsr-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q FSR_NATIVE_OK /tmp/fsr-test.log
+
+  # In-engine wiring proof: branded binary (patches/0002
+  # exposes the frame graph command buffer) + TorkFsrUpscaler
+  # GDExtension dispatching the SDK inside the graph, run on
+  # lavapipe under Xvfb. CPU-Vulkan proof of the wiring, not
+  # real-GPU visuals/performance.
+  engine-wiring:
+    needs: build-and-link-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: libffx-fsr3upscaler-vk-linux-x64-v1.1.4-mit
+          path: fsr-artifact
+
+      - name: Install build + lavapipe dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq scons build-essential pkg-config \
+            libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev \
+            libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev \
+            libxi-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+            libvulkan-dev mesa-vulkan-drivers xvfb
+          ls /usr/share/vulkan/icd.d/
+
+      - name: Fetch pinned upstream and apply TorkEngine patches
+        run: |
+          sh scripts/fetch-upstream.sh
+          sh scripts/apply-patches.sh
+          grep -q DRIVER_RESOURCE_COMMAND_BUFFER \
+            upstream/servers/rendering/rendering_device_commons.h
+          echo "PATCH 0002 APPLIED"
+
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-template-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+
+      - name: Build TorkEngine template (patched RenderingDevice)
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
+        run: |
+          cd upstream
+          scons platform=linuxbsd target=template_debug arch=x86_64 \
+            use_lld=yes -j"$(nproc)"
+          ls -la bin/
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build TorkFsrUpscaler GDExtension against the SDK libs
+        env:
+          TORK_FSR_SDK_LIB_DIR: ${{ github.workspace }}/fsr-artifact
+        run: |
+          set -o pipefail
+          cargo build --release \
+            --manifest-path modules/tork_upscale/godot/Cargo.toml \
+            2>&1 | tee /tmp/fsr-godot-build.log || {
+            grep -m 30 -E 'error' /tmp/fsr-godot-build.log \
+              | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          mkdir -p examples/fsr_engine/addons/tork_fsr/bin
+          cp modules/tork_upscale/godot/target/release/libtork_fsr_godot.so \
+            examples/fsr_engine/addons/tork_fsr/bin/
+          ls -la examples/fsr_engine/addons/tork_fsr/bin/
+
+      - name: In-engine FSR dispatch proof on lavapipe
+        run: |
+          set -o pipefail
+          BIN=$(ls upstream/bin/tork* | head -1)
+          echo "binary: $BIN"
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          echo "ICD: $icd"
+          VK_ICD_FILENAMES="$icd" timeout 300 xvfb-run -a "$BIN" \
+            --rendering-driver vulkan --audio-driver Dummy \
+            --path examples/fsr_engine 2>&1 | tee /tmp/fsr-engine.log || {
+            grep -m 30 -E 'FAIL|ERROR|error' /tmp/fsr-engine.log \
+              | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          if grep -qE "FSR_ENGINE_FAIL|SCRIPT ERROR" /tmp/fsr-engine.log; then
+            grep -m 20 -E "FSR_ENGINE_FAIL|SCRIPT ERROR" /tmp/fsr-engine.log \
+              | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          grep -q FSR_ENGINE_DISPATCH_OK /tmp/fsr-engine.log
+          echo "FSR ENGINE WIRING OK"

@@ -10,11 +10,11 @@ extends CompositorEffect
 ## `compute_list_add_barrier` — exactly the barrier steps
 ## `CompiledGraph` emits. Wired here:
 ##
-## hiz_downsample (tork_hiz) depth -> Hi-Z pyramid, level
-## by level, barrier per level
-## foliage_bend (tork_foliage) persistent bend-field update
-## particle_integrate (tork_particle) reads the bend field, so a
-## barrier precedes it
+##   hiz_downsample   (tork_hiz)      depth -> Hi-Z pyramid, level
+##                                    by level, barrier per level
+##   foliage_bend     (tork_foliage)  persistent bend-field update
+##   particle_integrate (tork_particle) reads the bend field, so a
+##                                    barrier precedes it
 ##
 ## The remaining standard-frame passes (ocean FFT, deform, GI,
 ## postfx, FSR upscale) have descriptors in the Rust preset; their
@@ -26,13 +26,13 @@ extends CompositorEffect
 ## (the development VM has none). Device verification is queued;
 ## see README.md.
 
-## Directory holding the.glsl compute shaders (Godot #[compute]
+## Directory holding the .glsl compute shaders (Godot #[compute]
 ## import marker convention, as in examples/fsr_compositor).
 @export var shader_dir: String = "res://shaders"
 @export var enable_hiz: bool = true
 @export var enable_foliage: bool = true
 @export var enable_particles: bool = true
-## Standard-frame passes wired (ocean/deform/GI/postfx/
+## Standard-frame passes wired 2026-12-27 (ocean/deform/GI/postfx/
 ## FSR). Off by default so existing scenes keep their cost; turn on
 ## per project (two-tier module rule: runtime toggle, no rebuild).
 @export var enable_ocean: bool = false
@@ -40,6 +40,14 @@ extends CompositorEffect
 @export var enable_gi: bool = false
 @export var enable_postfx: bool = false
 @export var enable_upscale_fsr: bool = false
+## FSR 3.1 SDK dispatch (TorkFsrUpscaler GDExtension +
+## patches/0002 driver callback) instead of the own-shader
+## upscale_fsr pass. Requires the branded binary and the
+## extension installed; falls back to the shader pass when
+## either is missing or a dispatch fails. FSR is the default
+## upscale backend; XeSS is never a default.
+@export var enable_fsr_sdk: bool = false
+@export var fsr_sdk_debug: bool = false
 
 @export_group("Ocean FFT")
 @export var ocean_size: int = 128
@@ -71,7 +79,8 @@ extends CompositorEffect
 @export var foliage_damping: float = 2.5
 @export var foliage_max_displacement: float = 1.5
 ## Up to 8 interactors: (world x, world z, radius, strength).
-@export var interactors: PackedVector4Array = PackedVector4Array([Vector4(0.0, 0.0, 3.0, 25.0)])
+@export var interactors: PackedVector4Array = PackedVector4Array(
+		[Vector4(0.0, 0.0, 3.0, 25.0)])
 
 @export_group("Particles")
 @export var particle_count: int = 262144
@@ -97,13 +106,21 @@ var _hiz_uniform_sets: Array[RID] = []
 var _hiz_source_size: Vector2i = Vector2i.ZERO
 var _cached_depth: RID
 
-# --- standard-frame pass resources (wiring) ---
+# --- standard-frame pass resources (2026-12-27 wiring) ---
 var _set_cache: Dictionary = {}
 var _gi_texture: RID
 var _gi_size: Vector2i = Vector2i.ZERO
 var _postfx_work: RID
 var _fsr_sharpened: RID
 var _fsr_reactive: RID
+var _fsr_dilated_depth: RID
+var _fsr_dilated_motion: RID
+var _fsr_reconstructed_depth: RID
+var _fsr_sdk: Object
+var _fsr_sdk_size: Vector2i = Vector2i.ZERO
+var _fsr_sdk_frame: int = 0
+var _fsr_sdk_failed: bool = false
+var _fsr_sdk_params: Dictionary = {}
 var _work_size: Vector2i = Vector2i.ZERO
 var _deform_texture: RID
 var _deform_stamps: Array = [] # Vector4 center_xy, radius, depth + darken in w2
@@ -120,7 +137,7 @@ var _time: float = 0.0
 var _last_ticks_msec: int = 0
 
 
-func _init -> void:
+func _init() -> void:
 	# After opaque geometry: depth is final, transparents still to come.
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
 	access_resolved_depth = true
@@ -130,193 +147,198 @@ func _init -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _rd != null:
- _free_all
+		_free_all()
 
 
 func _free_rid(rid: RID) -> void:
-	if rid.is_valid:
- _rd.free_rid(rid)
+	if rid.is_valid():
+		_rd.free_rid(rid)
 
 
-func _free_all -> void:
+func _free_all() -> void:
 	for rid in _hiz_uniform_sets:
- _free_rid(rid)
+		_free_rid(rid)
 	for rid in _hiz_textures:
- _free_rid(rid)
-	_hiz_uniform_sets.clear
-	_hiz_textures.clear
-	_hiz_sizes.clear
-	for rid in _set_cache.values:
- _free_rid(rid)
-	_set_cache.clear
+		_free_rid(rid)
+	_hiz_uniform_sets.clear()
+	_hiz_textures.clear()
+	_hiz_sizes.clear()
+	for rid in _set_cache.values():
+		_free_rid(rid)
+	_set_cache.clear()
+	if _fsr_sdk != null:
+		_fsr_sdk.destroy()
+		_fsr_sdk = null
 	for rid in [_gi_texture, _postfx_work, _fsr_sharpened, _fsr_reactive,
- _deform_texture, _ocean_h0, _ocean_displacement, _ocean_normal]:
- _free_rid(rid)
+			_fsr_dilated_depth, _fsr_dilated_motion,
+			_fsr_reconstructed_depth,
+			_deform_texture, _ocean_h0, _ocean_displacement, _ocean_normal]:
+		_free_rid(rid)
 	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
- _free_rid(rid)
+		_free_rid(rid)
 	_free_rid(_foliage_uniform_set)
 	_free_rid(_particle_uniform_set)
 	_free_rid(_bend_buffer)
 	_free_rid(_interactor_buffer)
 	_free_rid(_particle_buffer)
-	for rid in _pipelines.values:
- _free_rid(rid)
-	for rid in _shaders.values:
- _free_rid(rid)
-	_pipelines.clear
-	_shaders.clear
+	for rid in _pipelines.values():
+		_free_rid(rid)
+	for rid in _shaders.values():
+		_free_rid(rid)
+	_pipelines.clear()
+	_shaders.clear()
 
 
 ## Hi-Z pyramid level texture (level 0 = half resolution), for
 ## occlusion tests / debug views. Invalid until the first frame.
 func get_hiz_texture(level: int) -> RID:
-	if level >= 0 and level < _hiz_textures.size:
- return _hiz_textures[level]
-	return RID
+	if level >= 0 and level < _hiz_textures.size():
+		return _hiz_textures[level]
+	return RID()
 
 
-func get_hiz_level_count -> int:
-	return _hiz_textures.size
+func get_hiz_level_count() -> int:
+	return _hiz_textures.size()
 
 
 ## Persistent particle storage buffer (32 bytes per particle:
 ## pos_life vec4 + vel_size vec4), for render-side instancing.
-func get_particle_buffer -> RID:
+func get_particle_buffer() -> RID:
 	return _particle_buffer
 
 
 ## Persistent foliage bend buffer (16 bytes per cell:
 ## displacement xz + velocity xz), for foliage vertex shaders.
-func get_bend_buffer -> RID:
+func get_bend_buffer() -> RID:
 	return _bend_buffer
 
 
-func get_gi_texture -> RID:
+func get_gi_texture() -> RID:
 	return _gi_texture
 
 
-func get_deform_texture -> RID:
+func get_deform_texture() -> RID:
 	return _deform_texture
 
 
-func get_ocean_displacement -> RID:
+func get_ocean_displacement() -> RID:
 	return _ocean_displacement
 
 
-func get_ocean_normal -> RID:
+func get_ocean_normal() -> RID:
 	return _ocean_normal
 
 
 ## Queue one deformation stamp (mud/snow track, crater) for the
 ## next frame's deform pass. Center/radius in field texels.
 func queue_deform_stamp(center_texel: Vector2, radius_texel: float,
- depth: float, darken: float) -> void:
+		depth: float, darken: float) -> void:
 	_deform_stamps.append(Vector4(center_texel.x, center_texel.y, radius_texel, depth))
 	_deform_stamp_darkens.append(darken)
 
 
 func _make_texture(width: int, height: int,
- format: RenderingDevice.DataFormat,
- data: PackedByteArray = PackedByteArray) -> RID:
-	var fmt:= RDTextureFormat.new
+		format: RenderingDevice.DataFormat,
+		data: PackedByteArray = PackedByteArray()) -> RID:
+	var fmt := RDTextureFormat.new()
 	fmt.format = format
 	fmt.width = maxi(width, 1)
 	fmt.height = maxi(height, 1)
 	fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
- | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
- | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
-	if data.is_empty:
- return _rd.texture_create(fmt, RDTextureView.new)
-	return _rd.texture_create(fmt, RDTextureView.new, [data])
+			| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
+			| RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+	if data.is_empty():
+		return _rd.texture_create(fmt, RDTextureView.new())
+	return _rd.texture_create(fmt, RDTextureView.new(), [data])
 
 
 ## Uniform-set cache keyed by pass + bound RIDs, so per-frame pass
 ## building never churns descriptor pools (Godot compositor docs).
 func _cached_set(pass_name: String, uniforms: Array) -> RID:
-	var key:= pass_name
+	var key := pass_name
 	for u in uniforms:
- key += "|" + str(u.get_ids)
+		key += "|" + str(u.get_ids())
 	if _set_cache.has(key):
- return _set_cache[key]
-	var set_rid:= _rd.uniform_set_create(uniforms, _shaders[pass_name], 0)
-	if set_rid.is_valid:
- _set_cache[key] = set_rid
+		return _set_cache[key]
+	var set_rid := _rd.uniform_set_create(uniforms, _shaders[pass_name], 0)
+	if set_rid.is_valid():
+		_set_cache[key] = set_rid
 	return set_rid
 
 
 func _compile_compute(path: String) -> RID:
-	var source_text:= FileAccess.get_file_as_string(path)
-	if source_text.is_empty:
- push_error("TorkGpu: cannot read shader %s" % path)
- return RID
-	# The.glsl files carry Godot's #[compute] import marker; the
+	var source_text := FileAccess.get_file_as_string(path)
+	if source_text.is_empty():
+		push_error("TorkGpu: cannot read shader %s" % path)
+		return RID()
+	# The .glsl files carry Godot's #[compute] import marker; the
 	# runtime compiler wants raw GLSL.
 	source_text = source_text.replace("#[compute]", "")
-	var source:= RDShaderSource.new
+	var source := RDShaderSource.new()
 	source.language = RenderingDevice.SHADER_LANGUAGE_GLSL
 	source.source_compute = source_text
-	var spirv:= _rd.shader_compile_spirv_from_source(source)
-	var error:= spirv.get_stage_compile_error(RenderingDevice.SHADER_STAGE_COMPUTE)
-	if not error.is_empty:
- push_error("TorkGpu: shader %s failed to compile: %s" % [path, error])
- return RID
+	var spirv := _rd.shader_compile_spirv_from_source(source)
+	var error := spirv.get_stage_compile_error(RenderingDevice.SHADER_STAGE_COMPUTE)
+	if not error.is_empty():
+		push_error("TorkGpu: shader %s failed to compile: %s" % [path, error])
+		return RID()
 	return _rd.shader_create_from_spirv(spirv)
 
 
 func _ensure_pipeline(pass_name: String, shader_file: String) -> bool:
 	if _pipelines.has(pass_name):
- return true
-	var shader:= _compile_compute(shader_dir.path_join(shader_file))
-	if not shader.is_valid:
- return false
-	var pipeline:= _rd.compute_pipeline_create(shader)
-	if not pipeline.is_valid:
- _rd.free_rid(shader)
- return false
+		return true
+	var shader := _compile_compute(shader_dir.path_join(shader_file))
+	if not shader.is_valid():
+		return false
+	var pipeline := _rd.compute_pipeline_create(shader)
+	if not pipeline.is_valid():
+		_rd.free_rid(shader)
+		return false
 	_shaders[pass_name] = shader
 	_pipelines[pass_name] = pipeline
 	return true
 
 
 func _uniform(binding: int, type: RenderingDevice.UniformType, rid: RID) -> RDUniform:
-	var uniform:= RDUniform.new
+	var uniform := RDUniform.new()
 	uniform.binding = binding
 	uniform.uniform_type = type
 	uniform.add_id(rid)
 	return uniform
 
 
-func _ensure_simulation_buffers -> bool:
-	var cells:= foliage_grid.x * foliage_grid.y
-	if (enable_foliage or enable_particles) and not _bend_buffer.is_valid:
- # Zero-filled: displacement and velocity start at rest.
- _bend_buffer = _rd.storage_buffer_create(cells * 16)
- _interactor_buffer = _rd.uniform_buffer_create(8 * 16)
- if not _bend_buffer.is_valid or not _interactor_buffer.is_valid:
- return false
-	if enable_foliage and not _foliage_uniform_set.is_valid:
- if not _ensure_pipeline("foliage_bend", "foliage_bend.glsl"):
- return false
- _foliage_uniform_set = _rd.uniform_set_create([
- _uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _interactor_buffer),
- ], _shaders["foliage_bend"], 0)
- if not _foliage_uniform_set.is_valid:
- return false
-	if enable_particles and not _particle_buffer.is_valid:
- # Zero-filled: life = 0, so every particle respawns frame one.
- _particle_buffer = _rd.storage_buffer_create(particle_count * 32)
- if not _particle_buffer.is_valid:
- return false
-	if enable_particles and not _particle_uniform_set.is_valid:
- if not _ensure_pipeline("particle_integrate", "particle_integrate.glsl"):
- return false
- _particle_uniform_set = _rd.uniform_set_create([
- _uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_buffer),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
- ], _shaders["particle_integrate"], 0)
- if not _particle_uniform_set.is_valid:
- return false
+func _ensure_simulation_buffers() -> bool:
+	var cells := foliage_grid.x * foliage_grid.y
+	if (enable_foliage or enable_particles) and not _bend_buffer.is_valid():
+		# Zero-filled: displacement and velocity start at rest.
+		_bend_buffer = _rd.storage_buffer_create(cells * 16)
+		_interactor_buffer = _rd.uniform_buffer_create(8 * 16)
+		if not _bend_buffer.is_valid() or not _interactor_buffer.is_valid():
+			return false
+	if enable_foliage and not _foliage_uniform_set.is_valid():
+		if not _ensure_pipeline("foliage_bend", "foliage_bend.glsl"):
+			return false
+		_foliage_uniform_set = _rd.uniform_set_create([
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _interactor_buffer),
+		], _shaders["foliage_bend"], 0)
+		if not _foliage_uniform_set.is_valid():
+			return false
+	if enable_particles and not _particle_buffer.is_valid():
+		# Zero-filled: life = 0, so every particle respawns frame one.
+		_particle_buffer = _rd.storage_buffer_create(particle_count * 32)
+		if not _particle_buffer.is_valid():
+			return false
+	if enable_particles and not _particle_uniform_set.is_valid():
+		if not _ensure_pipeline("particle_integrate", "particle_integrate.glsl"):
+			return false
+		_particle_uniform_set = _rd.uniform_set_create([
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_buffer),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
+		], _shaders["particle_integrate"], 0)
+		if not _particle_uniform_set.is_valid():
+			return false
 	return true
 
 
@@ -324,44 +346,44 @@ func _ensure_simulation_buffers -> bool:
 ## render size or the depth buffer RID changes.
 func _ensure_hiz(depth: RID, internal_size: Vector2i) -> bool:
 	if not _ensure_pipeline("hiz_downsample", "hiz_downsample.glsl"):
- return false
+		return false
 	if internal_size == _hiz_source_size and depth == _cached_depth \
- and not _hiz_uniform_sets.is_empty:
- return true
+			and not _hiz_uniform_sets.is_empty():
+		return true
 	for rid in _hiz_uniform_sets:
- _free_rid(rid)
-	_hiz_uniform_sets.clear
+		_free_rid(rid)
+	_hiz_uniform_sets.clear()
 	if internal_size != _hiz_source_size:
- for rid in _hiz_textures:
- _free_rid(rid)
- _hiz_textures.clear
- _hiz_sizes.clear
- var size:= Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
- while true:
- var format:= RDTextureFormat.new
- format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
- format.width = size.x
- format.height = size.y
- format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
- | RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
- var texture:= _rd.texture_create(format, RDTextureView.new)
- if not texture.is_valid:
- return false
- _hiz_textures.append(texture)
- _hiz_sizes.append(size)
- if size == Vector2i.ONE:
- break
- size = Vector2i(maxi(size.x / 2, 1), maxi(size.y / 2, 1))
- _hiz_source_size = internal_size
-	for level in _hiz_textures.size:
- var src:= depth if level == 0 else _hiz_textures[level - 1]
- var uniform_set:= _rd.uniform_set_create([
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, src),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _hiz_textures[level]),
- ], _shaders["hiz_downsample"], 0)
- if not uniform_set.is_valid:
- return false
- _hiz_uniform_sets.append(uniform_set)
+		for rid in _hiz_textures:
+			_free_rid(rid)
+		_hiz_textures.clear()
+		_hiz_sizes.clear()
+		var size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
+		while true:
+			var format := RDTextureFormat.new()
+			format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
+			format.width = size.x
+			format.height = size.y
+			format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
+					| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
+			var texture := _rd.texture_create(format, RDTextureView.new())
+			if not texture.is_valid():
+				return false
+			_hiz_textures.append(texture)
+			_hiz_sizes.append(size)
+			if size == Vector2i.ONE:
+				break
+			size = Vector2i(maxi(size.x / 2, 1), maxi(size.y / 2, 1))
+		_hiz_source_size = internal_size
+	for level in _hiz_textures.size():
+		var src := depth if level == 0 else _hiz_textures[level - 1]
+		var uniform_set := _rd.uniform_set_create([
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, src),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _hiz_textures[level]),
+		], _shaders["hiz_downsample"], 0)
+		if not uniform_set.is_valid():
+			return false
+		_hiz_uniform_sets.append(uniform_set)
 	_cached_depth = depth
 	return true
 
@@ -369,342 +391,489 @@ func _ensure_hiz(depth: RID, internal_size: Vector2i) -> bool:
 ## Ceiling-division workgroup count, mirroring
 ## tork_gpu::dispatch_groups.
 func _groups(extent: Vector3i, workgroup: Vector3i) -> Vector3i:
-	return Vector3i(int(ceil(float(extent.x) / float(workgroup.x))),
- int(ceil(float(extent.y) / float(workgroup.y))),
- int(ceil(float(extent.z) / float(workgroup.z))))
+	return Vector3i(
+			int(ceil(float(extent.x) / float(workgroup.x))),
+			int(ceil(float(extent.y) / float(workgroup.y))),
+			int(ceil(float(extent.z) / float(workgroup.z))))
 
 
 func _step(pass_name: String, uniform_set: RID, push: PackedByteArray,
- groups: Vector3i, barrier_before: bool) -> Dictionary:
+		groups: Vector3i, barrier_before: bool) -> Dictionary:
 	return {
- "name": pass_name,
- "pipeline": _pipelines[pass_name],
- "uniform_set": uniform_set,
- "push": push,
- "groups": groups,
- "barrier_before": barrier_before,
+		"name": pass_name,
+		"pipeline": _pipelines[pass_name],
+		"uniform_set": uniform_set,
+		"push": push,
+		"groups": groups,
+		"barrier_before": barrier_before,
 	}
 
 
 
 func _ensure_screen_textures(internal_size: Vector2i) -> bool:
-	var gi_size:= Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
+	var gi_size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
 	if enable_gi and gi_size != _gi_size:
- _free_rid(_gi_texture)
- _gi_texture = _make_texture(gi_size.x, gi_size.y,
- RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
- _gi_size = gi_size
- if not _gi_texture.is_valid:
- return false
-	if (enable_postfx or enable_upscale_fsr) and internal_size != _work_size:
- for rid in [_postfx_work, _fsr_sharpened, _fsr_reactive]:
- _free_rid(rid)
- _postfx_work = _make_texture(internal_size.x, internal_size.y,
- RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
- _fsr_sharpened = _make_texture(internal_size.x, internal_size.y,
- RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
- _fsr_reactive = _make_texture(internal_size.x, internal_size.y,
- RenderingDevice.DATA_FORMAT_R8_UNORM)
- _work_size = internal_size
- if not (_postfx_work.is_valid and _fsr_sharpened.is_valid
- and _fsr_reactive.is_valid):
- return false
+		_free_rid(_gi_texture)
+		_gi_texture = _make_texture(gi_size.x, gi_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_gi_size = gi_size
+		if not _gi_texture.is_valid():
+			return false
+	if (enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
+			and internal_size != _work_size:
+		for rid in [_postfx_work, _fsr_sharpened, _fsr_reactive,
+				_fsr_dilated_depth, _fsr_dilated_motion,
+				_fsr_reconstructed_depth]:
+			_free_rid(rid)
+		_postfx_work = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_fsr_sharpened = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_fsr_reactive = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R8_UNORM)
+		# SDK shared resources at max render size (the harness
+		# upscales NativeAA-style: render size == output size).
+		_fsr_dilated_depth = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT)
+		_fsr_dilated_motion = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16_SFLOAT)
+		_fsr_reconstructed_depth = _make_texture(
+				internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R32_UINT)
+		_work_size = internal_size
+		_fsr_sdk_size = Vector2i.ZERO # recreate context at new size
+		if not (_postfx_work.is_valid() and _fsr_sharpened.is_valid()
+				and _fsr_reactive.is_valid()):
+			return false
 	return true
 
 
-func _ensure_deform -> bool:
-	if not enable_deform or _deform_texture.is_valid:
- return true
+func _ensure_deform() -> bool:
+	if not enable_deform or _deform_texture.is_valid():
+		return true
 	if not _ensure_pipeline("deform_stamp", "deform_stamp.glsl"):
- return false
+		return false
 	_deform_texture = _make_texture(deform_size, deform_size,
- RenderingDevice.DATA_FORMAT_R32G32_SFLOAT)
-	return _deform_texture.is_valid
+			RenderingDevice.DATA_FORMAT_R32G32_SFLOAT)
+	return _deform_texture.is_valid()
 
 
 ## Deterministic Phillips-style h0(k) spectrum, generated once on
 ## CPU (Tessendorf 2001): complex Gaussian weighted by the Phillips
 ## spectrum. The evolve/IFFT/assemble stages run on GPU per frame.
 func _ocean_h0_data(n: int) -> PackedByteArray:
-	var data:= PackedFloat32Array
+	var data := PackedFloat32Array()
 	data.resize(n * n * 4)
-	var rng:= RandomNumberGenerator.new
+	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x70AC
-	var wind:= ocean_wind_dir.normalized
-	var l0:= ocean_wind_speed * ocean_wind_speed / 9.81
+	var wind := ocean_wind_dir.normalized()
+	var l0 := ocean_wind_speed * ocean_wind_speed / 9.81
 	for y in n:
- for x in n:
- var kx:= (x if x < n / 2 else x - n) * TAU / ocean_patch_size
- var ky:= (y if y < n / 2 else y - n) * TAU / ocean_patch_size
- var k:= sqrt(kx * kx + ky * ky)
- var amp:= 0.0
- if k > 1e-4:
- var align:= absf(Vector2(kx, ky).normalized.dot(wind))
- amp = ocean_amplitude * exp(-1.0 / (k * l0 * k * l0)) \
- / (k * k * k * k) * align * align
- amp = sqrt(maxf(amp, 0.0)) * 0.01
- var i:= (y * n + x) * 4
- data[i] = rng.randfn(0.0, 1.0) * amp
- data[i + 1] = rng.randfn(0.0, 1.0) * amp
-	return data.to_byte_array
+		for x in n:
+			var kx := (x if x < n / 2 else x - n) * TAU / ocean_patch_size
+			var ky := (y if y < n / 2 else y - n) * TAU / ocean_patch_size
+			var k := sqrt(kx * kx + ky * ky)
+			var amp := 0.0
+			if k > 1e-4:
+				var align := absf(Vector2(kx, ky).normalized().dot(wind))
+				amp = ocean_amplitude * exp(-1.0 / (k * l0 * k * l0)) \
+						/ (k * k * k * k) * align * align
+				amp = sqrt(maxf(amp, 0.0)) * 0.01
+			var i := (y * n + x) * 4
+			data[i] = rng.randfn(0.0, 1.0) * amp
+			data[i + 1] = rng.randfn(0.0, 1.0) * amp
+	return data.to_byte_array()
 
 
-func _ensure_ocean -> bool:
+func _ensure_ocean() -> bool:
 	if not enable_ocean:
- return true
+		return true
 	for pass_name in ["ocean_evolve", "ocean_ifft", "ocean_assemble"]:
- if not _ensure_pipeline(pass_name, pass_name + ".glsl"):
- return false
-	var n:= clampi(ocean_size, 16, 256)
-	if _ocean_built_size == n and _ocean_h0.is_valid:
- return true
+		if not _ensure_pipeline(pass_name, pass_name + ".glsl"):
+			return false
+	var n := clampi(ocean_size, 16, 256)
+	if _ocean_built_size == n and _ocean_h0.is_valid():
+		return true
 	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
- _free_rid(rid)
-	_ocean_spectra.clear
-	_ocean_spatial.clear
-	_ocean_ping.clear
+		_free_rid(rid)
+	_ocean_spectra.clear()
+	_ocean_spatial.clear()
+	_ocean_ping.clear()
 	_free_rid(_ocean_h0)
 	_free_rid(_ocean_displacement)
 	_free_rid(_ocean_normal)
 	_ocean_h0 = _make_texture(n, n, RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT,
- _ocean_h0_data(n))
+			_ocean_h0_data(n))
 	for i in 3:
- _ocean_spectra.append(_make_texture(n, n,
- RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
- _ocean_spatial.append(_make_texture(n, n,
- RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
- _ocean_ping.append(_make_texture(n, n,
- RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+		_ocean_spectra.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+		_ocean_spatial.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+		_ocean_ping.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
 	_ocean_displacement = _make_texture(n, n,
- RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
+			RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
 	_ocean_normal = _make_texture(n, n,
- RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
+			RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
 	_ocean_built_size = n
-	return _ocean_h0.is_valid and _ocean_displacement.is_valid
+	return _ocean_h0.is_valid() and _ocean_displacement.is_valid()
 
 
 func _ocean_push(axis: float) -> PackedByteArray:
 	return PackedFloat32Array([
- float(_ocean_built_size), ocean_patch_size, _time, ocean_choppiness,
- axis, ocean_wind_speed, ocean_wind_dir.x, ocean_wind_dir.y,
-	]).to_byte_array
+		float(_ocean_built_size), ocean_patch_size, _time, ocean_choppiness,
+		axis, ocean_wind_speed, ocean_wind_dir.x, ocean_wind_dir.y,
+	]).to_byte_array()
 
 
-func _ocean_steps -> Array:
+func _ocean_steps() -> Array:
 	var steps: Array = []
-	var n:= _ocean_built_size
-	var evolve_set:= _cached_set("ocean_evolve", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_h0),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[0]),
- _uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[1]),
- _uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[2]),
+	var n := _ocean_built_size
+	var evolve_set := _cached_set("ocean_evolve", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_h0),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[0]),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[1]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[2]),
 	])
 	steps.append(_step("ocean_evolve", evolve_set, _ocean_push(ocean_amplitude),
- _groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), false))
+			_groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), false))
 	for field in 3:
- var row_set:= _cached_set("ocean_ifft", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spectra[field]),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_ping[field]),
- ])
- steps.append(_step("ocean_ifft", row_set, _ocean_push(0.0),
- Vector3i(n, 1, 1), true))
- var col_set:= _cached_set("ocean_ifft", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_ping[field]),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spatial[field]),
- ])
- steps.append(_step("ocean_ifft", col_set, _ocean_push(1.0),
- Vector3i(n, 1, 1), true))
-	var assemble_set:= _cached_set("ocean_assemble", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[0]),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[1]),
- _uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[2]),
- _uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_displacement),
- _uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_normal),
+		var row_set := _cached_set("ocean_ifft", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spectra[field]),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_ping[field]),
+		])
+		steps.append(_step("ocean_ifft", row_set, _ocean_push(0.0),
+				Vector3i(n, 1, 1), true))
+		var col_set := _cached_set("ocean_ifft", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_ping[field]),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spatial[field]),
+		])
+		steps.append(_step("ocean_ifft", col_set, _ocean_push(1.0),
+				Vector3i(n, 1, 1), true))
+	var assemble_set := _cached_set("ocean_assemble", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[0]),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[1]),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[2]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_displacement),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_normal),
 	])
 	steps.append(_step("ocean_assemble", assemble_set, _ocean_push(ocean_amplitude),
- _groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), true))
+			_groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), true))
 	return steps
 
 
 ## Build this frame's pass list in tork_gpu schedule order.
 func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
 	var steps: Array = []
-	if enable_ocean and _ensure_ocean:
- steps.append_array(_ocean_steps)
-	if enable_deform and _ensure_deform and not _deform_stamps.is_empty:
- var deform_set:= _cached_set("deform_stamp", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
- ])
- for i in _deform_stamps.size:
- var s: Vector4 = _deform_stamps[i]
- var push:= PackedFloat32Array([
- s.x, s.y, s.z, s.z, s.w,
- _deform_stamp_darkens[i], deform_max_depth, 0.0,
- ]).to_byte_array
- steps.append(_step("deform_stamp", deform_set, push,
- _groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
- i > 0))
- _deform_stamps.clear
- _deform_stamp_darkens.clear
+	if enable_ocean and _ensure_ocean():
+		steps.append_array(_ocean_steps())
+	if enable_deform and _ensure_deform() and not _deform_stamps.is_empty():
+		var deform_set := _cached_set("deform_stamp", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
+		])
+		for i in _deform_stamps.size():
+			var s: Vector4 = _deform_stamps[i]
+			var push := PackedFloat32Array([
+				s.x, s.y, s.z, s.z, s.w,
+				_deform_stamp_darkens[i], deform_max_depth, 0.0,
+			]).to_byte_array()
+			steps.append(_step("deform_stamp", deform_set, push,
+					_groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
+					i > 0))
+		_deform_stamps.clear()
+		_deform_stamp_darkens.clear()
 	if enable_hiz and _ensure_hiz(depth, internal_size):
- for level in _hiz_textures.size:
- var src_size:= internal_size if level == 0 else _hiz_sizes[level - 1]
- var dst_size:= _hiz_sizes[level]
- # Level 0 converts Godot reverse-Z depth to the tork_hiz
- # convention; later levels read the pyramid as-is.
- var push:= PackedFloat32Array([
- float(src_size.x), float(src_size.y),
- float(dst_size.x), float(dst_size.y),
- 1.0 if level == 0 else 0.0, 0.0,
- ]).to_byte_array
- steps.append(_step("hiz_downsample", _hiz_uniform_sets[level], push,
- _groups(Vector3i(dst_size.x, dst_size.y, 1), Vector3i(8, 8, 1)),
- level > 0))
+		for level in _hiz_textures.size():
+			var src_size := internal_size if level == 0 else _hiz_sizes[level - 1]
+			var dst_size := _hiz_sizes[level]
+			# Level 0 converts Godot reverse-Z depth to the tork_hiz
+			# convention; later levels read the pyramid as-is.
+			var push := PackedFloat32Array([
+				float(src_size.x), float(src_size.y),
+				float(dst_size.x), float(dst_size.y),
+				1.0 if level == 0 else 0.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("hiz_downsample", _hiz_uniform_sets[level], push,
+					_groups(Vector3i(dst_size.x, dst_size.y, 1), Vector3i(8, 8, 1)),
+					level > 0))
 	if enable_foliage:
- var cells:= foliage_grid.x * foliage_grid.y
- var push:= PackedFloat32Array([
- dt, float(cells), float(foliage_grid.x),
- foliage_origin.x, foliage_origin.y, foliage_cell_size,
- foliage_spring_k, foliage_damping,
- float(mini(interactors.size, 8)), foliage_max_displacement,
- ]).to_byte_array
- steps.append(_step("foliage_bend", _foliage_uniform_set, push,
- _groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
+		var cells := foliage_grid.x * foliage_grid.y
+		var push := PackedFloat32Array([
+			dt, float(cells), float(foliage_grid.x),
+			foliage_origin.x, foliage_origin.y, foliage_cell_size,
+			foliage_spring_k, foliage_damping,
+			float(mini(interactors.size(), 8)), foliage_max_displacement,
+		]).to_byte_array()
+		steps.append(_step("foliage_bend", _foliage_uniform_set, push,
+				_groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
 	if enable_particles:
- var push:= PackedFloat32Array([
- dt, float(particle_count), particle_gravity, particle_drag, _time,
- float(foliage_grid.x), float(foliage_grid.y),
- foliage_origin.x, foliage_origin.y, foliage_cell_size,
- particle_sway, emitter_radius, emitter_y,
- ]).to_byte_array
- # Reads the bend buffer foliage_bend just wrote: barrier,
- # as the frame graph schedules it.
- steps.append(_step("particle_integrate", _particle_uniform_set, push,
- _groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
- enable_foliage))
-	if (enable_gi or enable_postfx or enable_upscale_fsr) \
- and color.is_valid and _ensure_screen_textures(internal_size):
- var screen_groups:= _groups(Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
- if enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
- var gi_set:= _cached_set("gi_update", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
- _uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
- ])
- var gi_push:= PackedFloat32Array([
- float(internal_size.x), float(internal_size.y),
- float(_gi_size.x), float(_gi_size.y),
- gi_intensity, gi_radius_px, 0.05, 0.0,
- ]).to_byte_array
- steps.append(_step("gi_update", gi_set, gi_push,
- _groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
- false))
- if enable_postfx and enable_gi \
- and _ensure_pipeline("postfx", "postfx.glsl") \
- and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
- var postfx_set:= _cached_set("postfx", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _gi_texture),
- _uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
- _uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _postfx_work),
- ])
- var postfx_push:= PackedFloat32Array([
- float(internal_size.x), float(internal_size.y),
- postfx_gi_strength, postfx_sharpness,
- postfx_contact_strength, 0.0, 0.0, 0.0,
- ]).to_byte_array
- steps.append(_step("postfx", postfx_set, postfx_push,
- screen_groups, enable_gi))
- var blit_set:= _cached_set("upscale_blit", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _postfx_work),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
- ])
- steps.append(_step("upscale_blit", blit_set, PackedByteArray,
- screen_groups, true))
- if enable_upscale_fsr and velocity.is_valid \
- and _ensure_pipeline("upscale_fsr", "upscale_fsr.glsl") \
- and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
- var fsr_set:= _cached_set("upscale_fsr", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
- _uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, velocity),
- _uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_sharpened),
- _uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_reactive),
- ])
- var fsr_push:= PackedFloat32Array([
- float(internal_size.x), float(internal_size.y),
- float(internal_size.x), float(internal_size.y),
- fsr_sharpness, 1.0, 1.0, 1.0, # sharp, reactive, mv scale xy
- camera_near, camera_far, 2.0, 0.0,
- ]).to_byte_array
- steps.append(_step("upscale_fsr", fsr_set, fsr_push,
- screen_groups, enable_postfx))
- var fsr_blit_set:= _cached_set("upscale_blit", [
- _uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
- _uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
- ])
- steps.append(_step("upscale_blit", fsr_blit_set, PackedByteArray,
- screen_groups, true))
+		var push := PackedFloat32Array([
+			dt, float(particle_count), particle_gravity, particle_drag, _time,
+			float(foliage_grid.x), float(foliage_grid.y),
+			foliage_origin.x, foliage_origin.y, foliage_cell_size,
+			particle_sway, emitter_radius, emitter_y,
+		]).to_byte_array()
+		# Reads the bend buffer foliage_bend just wrote: barrier,
+		# as the frame graph schedules it.
+		steps.append(_step("particle_integrate", _particle_uniform_set, push,
+				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
+				enable_foliage))
+	if (enable_gi or enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
+			and color.is_valid() and _ensure_screen_textures(internal_size):
+		var screen_groups := _groups(
+				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
+		if enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
+			var gi_set := _cached_set("gi_update", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
+			])
+			var gi_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				float(_gi_size.x), float(_gi_size.y),
+				gi_intensity, gi_radius_px, 0.05, 0.0,
+			]).to_byte_array()
+			steps.append(_step("gi_update", gi_set, gi_push,
+					_groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
+					false))
+		if enable_postfx and enable_gi \
+				and _ensure_pipeline("postfx", "postfx.glsl") \
+				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+			var postfx_set := _cached_set("postfx", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _gi_texture),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _postfx_work),
+			])
+			var postfx_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				postfx_gi_strength, postfx_sharpness,
+				postfx_contact_strength, 0.0, 0.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("postfx", postfx_set, postfx_push,
+					screen_groups, enable_gi))
+			var blit_set := _cached_set("upscale_blit", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _postfx_work),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+			])
+			steps.append(_step("upscale_blit", blit_set, PackedByteArray(),
+					screen_groups, true))
+		if enable_upscale_fsr and not _fsr_sdk_active() \
+				and velocity.is_valid() \
+				and _ensure_pipeline("upscale_fsr", "upscale_fsr.glsl") \
+				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+			var fsr_set := _cached_set("upscale_fsr", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, velocity),
+				_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_sharpened),
+				_uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_reactive),
+			])
+			var fsr_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				float(internal_size.x), float(internal_size.y),
+				fsr_sharpness, 1.0, 1.0, 1.0,  # sharp, reactive, mv scale xy
+				camera_near, camera_far, 2.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("upscale_fsr", fsr_set, fsr_push,
+					screen_groups, enable_postfx))
+			var fsr_blit_set := _cached_set("upscale_blit", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+			])
+			steps.append(_step("upscale_blit", fsr_blit_set, PackedByteArray(),
+					screen_groups, true))
 	return steps
 
 
-func _upload_interactors -> void:
-	if not _interactor_buffer.is_valid:
- return
-	var data:= PackedFloat32Array
+func _upload_interactors() -> void:
+	if not _interactor_buffer.is_valid():
+		return
+	var data := PackedFloat32Array()
 	data.resize(8 * 4)
-	for i in mini(interactors.size, 8):
- var item:= interactors[i]
- data[i * 4 + 0] = item.x
- data[i * 4 + 1] = item.y
- data[i * 4 + 2] = item.z
- data[i * 4 + 3] = item.w
-	_rd.buffer_update(_interactor_buffer, 0, data.size * 4, data.to_byte_array)
+	for i in mini(interactors.size(), 8):
+		var item := interactors[i]
+		data[i * 4 + 0] = item.x
+		data[i * 4 + 1] = item.y
+		data[i * 4 + 2] = item.z
+		data[i * 4 + 3] = item.w
+	_rd.buffer_update(_interactor_buffer, 0, data.size() * 4, data.to_byte_array())
+
+
+## FSR SDK path is usable only with the branded binary
+## (patch 0002) and the TorkFsrUpscaler extension present,
+## and until a dispatch fails (then the shader pass takes
+## over from the next frame).
+func _fsr_sdk_active() -> bool:
+	return enable_fsr_sdk and not _fsr_sdk_failed and _rd != null \
+			and _rd.has_method("driver_callback_add_callable") \
+			and ClassDB.class_exists("TorkFsrUpscaler")
+
+
+func _halton(index: int, base: int) -> float:
+	var result := 0.0
+	var fraction := 1.0
+	var i := index
+	while i > 0:
+		fraction /= float(base)
+		result += fraction * float(i % base)
+		i /= base
+	return result
+
+
+func _native_handle(rid: RID) -> int:
+	return _rd.get_driver_resource(
+			RenderingDevice.DRIVER_RESOURCE_TEXTURE, rid)
+
+
+func _native_format(rid: RID) -> int:
+	return _rd.get_driver_resource(
+			RenderingDevice.DRIVER_RESOURCE_TEXTURE_DATA_FORMAT, rid)
+
+
+func _on_fsr_sdk_callback(command_buffer: int) -> void:
+	_fsr_sdk_params["command_buffer"] = command_buffer
+	var err: int = _fsr_sdk.dispatch(_fsr_sdk_params)
+	if err != 0:
+		_fsr_sdk_failed = true
+		push_error("TorkGpu: FSR SDK dispatch failed (%d); " % err
+				+ "falling back to the shader pass")
+
+
+func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
+		internal_size: Vector2i, dt: float) -> void:
+	if _fsr_sdk == null:
+		_fsr_sdk = ClassDB.instantiate("TorkFsrUpscaler")
+	if _fsr_sdk_size != internal_size:
+		_fsr_sdk.destroy()
+		var err: int = _fsr_sdk.create(
+				_rd.get_driver_resource(
+						RenderingDevice.DRIVER_RESOURCE_LOGICAL_DEVICE),
+				_rd.get_driver_resource(
+						RenderingDevice.DRIVER_RESOURCE_PHYSICAL_DEVICE),
+				internal_size.x, internal_size.y,
+				true, fsr_sdk_debug, true)
+		if err != 0:
+			_fsr_sdk_failed = true
+			push_error("TorkGpu: FSR SDK context create failed (%d)" % err)
+			return
+		_fsr_sdk_size = internal_size
+		_fsr_sdk_frame = 0
+	if not _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+		return
+
+	_fsr_sdk_frame += 1
+	_fsr_sdk_params = {
+		"color": _native_handle(color),
+		"color_format": _native_format(color),
+		"depth": _native_handle(depth),
+		"depth_format": _native_format(depth),
+		"motion": _native_handle(velocity),
+		"motion_format": _native_format(velocity),
+		"dilated_depth": _native_handle(_fsr_dilated_depth),
+		"dilated_depth_format": _native_format(_fsr_dilated_depth),
+		"dilated_motion": _native_handle(_fsr_dilated_motion),
+		"dilated_motion_format": _native_format(_fsr_dilated_motion),
+		"reconstructed_depth": _native_handle(_fsr_reconstructed_depth),
+		"reconstructed_depth_format": _native_format(
+				_fsr_reconstructed_depth),
+		"output": _native_handle(_fsr_sharpened),
+		"output_format": _native_format(_fsr_sharpened),
+		"render_width": internal_size.x,
+		"render_height": internal_size.y,
+		"output_width": internal_size.x,
+		"output_height": internal_size.y,
+		"jitter_x": _halton(_fsr_sdk_frame, 2) - 0.5,
+		"jitter_y": _halton(_fsr_sdk_frame, 3) - 0.5,
+		"sharpness": fsr_sharpness,
+		"frame_time_ms": dt * 1000.0,
+		"reset": _fsr_sdk_frame == 1,
+		"camera_near": camera_near,
+		"camera_far": camera_far,
+		"camera_fov_degrees": 75.0,
+	}
+	# Graph usages match the SDK states: inputs sampled
+	# (SHADER_READ_ONLY_OPTIMAL), shared/output storage
+	# read-write (GENERAL).
+	var resources: Array = []
+	for rid in [color, depth, velocity]:
+		resources.append({"rid": rid,
+				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE})
+	for rid in [_fsr_dilated_depth, _fsr_dilated_motion,
+			_fsr_reconstructed_depth, _fsr_sharpened]:
+		resources.append({"rid": rid,
+				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE})
+	var err := _rd.driver_callback_add_callable(
+			Callable(self, "_on_fsr_sdk_callback"), resources)
+	if err != OK:
+		_fsr_sdk_failed = true
+		push_error("TorkGpu: driver_callback_add_callable failed (%d)" % err)
+		return
+
+	var blit_set := _cached_set("upscale_blit", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+	])
+	var compute_list := _rd.compute_list_begin()
+	_rd.compute_list_add_barrier(compute_list)
+	_rd.compute_list_bind_compute_pipeline(
+			compute_list, _pipelines["upscale_blit"])
+	_rd.compute_list_bind_uniform_set(compute_list, blit_set, 0)
+	var groups := _groups(
+			Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
+	_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
+	_rd.compute_list_end()
 
 
 func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if callback_type != EFFECT_CALLBACK_TYPE_POST_OPAQUE:
- return
-	_rd = RenderingServer.get_rendering_device
+		return
+	_rd = RenderingServer.get_rendering_device()
 	if _rd == null:
- return # Compatibility renderer: no RenderingDevice, no passes.
-	var buffers:= render_data.get_render_scene_buffers as RenderSceneBuffersRD
+		return # Compatibility renderer: no RenderingDevice, no passes.
+	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 	if buffers == null:
- return
-	var internal_size:= buffers.get_internal_size
+		return
+	var internal_size := buffers.get_internal_size()
 	if internal_size.x == 0 or internal_size.y == 0:
- return
-	var depth:= buffers.get_depth_texture
-	var color:= buffers.get_color_texture
-	var velocity:= buffers.get_velocity_texture
-	if enable_hiz and not depth.is_valid:
- return
-	if not _ensure_simulation_buffers:
- return
+		return
+	var depth := buffers.get_depth_texture()
+	var color := buffers.get_color_texture()
+	var velocity := buffers.get_velocity_texture()
+	if enable_hiz and not depth.is_valid():
+		return
+	if not _ensure_simulation_buffers():
+		return
 
-	var now:= Time.get_ticks_msec
-	var dt:= 1.0 / 60.0
+	var now := Time.get_ticks_msec()
+	var dt := 1.0 / 60.0
 	if _last_ticks_msec > 0:
- dt = clampf(float(now - _last_ticks_msec) / 1000.0, 1.0 / 240.0, 1.0 / 20.0)
+		dt = clampf(float(now - _last_ticks_msec) / 1000.0, 1.0 / 240.0, 1.0 / 20.0)
 	_last_ticks_msec = now
 	_time += dt
 
-	_upload_interactors
-	var steps:= _build_pass_list(depth, color, velocity, internal_size, dt)
-	if steps.is_empty:
- return
+	_upload_interactors()
+	var steps := _build_pass_list(depth, color, velocity, internal_size, dt)
+	if not steps.is_empty():
+		# Execute the pass list: one compute list, barriers exactly
+		# where the frame graph put barrier steps.
+		var compute_list := _rd.compute_list_begin()
+		for step in steps:
+			if step["barrier_before"]:
+				_rd.compute_list_add_barrier(compute_list)
+			_rd.compute_list_bind_compute_pipeline(compute_list, step["pipeline"])
+			_rd.compute_list_bind_uniform_set(compute_list, step["uniform_set"], 0)
+			var push: PackedByteArray = step["push"]
+			if not push.is_empty():
+				_rd.compute_list_set_push_constant(compute_list, push, push.size())
+			var groups: Vector3i = step["groups"]
+			_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
+		_rd.compute_list_end()
 
-	# Execute the pass list: one compute list, barriers exactly
-	# where the frame graph put barrier steps.
-	var compute_list:= _rd.compute_list_begin
-	for step in steps:
- if step["barrier_before"]:
- _rd.compute_list_add_barrier(compute_list)
- _rd.compute_list_bind_compute_pipeline(compute_list, step["pipeline"])
- _rd.compute_list_bind_uniform_set(compute_list, step["uniform_set"], 0)
- var push: PackedByteArray = step["push"]
- if not push.is_empty:
- _rd.compute_list_set_push_constant(compute_list, push, push.size)
- var groups: Vector3i = step["groups"]
- _rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
-	_rd.compute_list_end
+	# FSR 3.1 SDK dispatch, recorded into the graph's command
+	# buffer by the driver callback (patches/0002), then blit
+	# back to color. Recording order is graph order.
+	if _fsr_sdk_active() and color.is_valid() and depth.is_valid() \
+			and velocity.is_valid() \
+			and _ensure_screen_textures(internal_size):
+		_queue_fsr_sdk(color, depth, velocity, internal_size, dt)
