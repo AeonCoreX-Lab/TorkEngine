@@ -12,7 +12,7 @@ never_default = false
 
 [compatibility]
 engine = "0.1.x"
-platforms = ["linux-x86_64", "windows-x86_64", "android-arm64"]
+platforms = ["linux-x86_64", "windows-x86_64", "android-arm64", "macos-arm64"]
 
 [build]
 distribution = "builtin"
