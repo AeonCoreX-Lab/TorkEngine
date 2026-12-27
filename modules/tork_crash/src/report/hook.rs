@@ -5,8 +5,10 @@
 //!
 //! Limits: this catches Rust panics only. Native crashes (segfault,
 //! abort, GPU driver faults, OOM kills) are not captured — that
-//! needs an out-of-process handler and real minidumps, which this
-//! module does not implement.
+//! needs an out-of-process handler and native minidump capture,
+//! which this module does not implement. The optional dump
+//! written beside the JSON report is the panic-only Tork
+//! minidump container (`TORKDMP1`), not Microsoft MDMP.
 
 use super::breadcrumbs::BreadcrumbRing;
 use super::model::{loaded_modules, BuildInfo, CrashReport, PanicInfo, ThreadInfo};
@@ -27,8 +29,15 @@ pub struct CrashConfig {
     pub session_id: Option<String>,
     /// Include the best-effort loaded-module list (Linux maps).
     pub include_modules: bool,
-    /// Keep at most this many queued reports (prune after write).
+    /// Keep at most this many queued files (reports + dumps;
+    /// prune after write).
     pub max_queued: usize,
+    /// Also write a Tork minidump container (`.dmp`, `TORKDMP1` —
+    /// not Microsoft MDMP) beside the JSON report. Default true.
+    /// Note: adding this pub field breaks external struct-literal
+    /// construction without `..`; `CrashConfig::new` is the
+    /// documented construction path (pre-1.0).
+    pub write_minidump: bool,
 }
 
 impl CrashConfig {
@@ -41,6 +50,7 @@ impl CrashConfig {
             session_id: None,
             include_modules: true,
             max_queued: 20,
+            write_minidump: true,
         }
     }
 }
@@ -149,8 +159,19 @@ pub fn install_panic_hook(config: CrashConfig) -> bool {
             if let Some((config, crumbs)) = snapshot {
                 let report = build_report(&config, crumbs, message, file, line, column);
                 if let Ok(queue) = ReportQueue::open(&config.queue_dir) {
-                    if queue.enqueue(&report).is_ok() && config.max_queued > 0 {
-                        let _ = queue.prune(config.max_queued, 0);
+                    if queue.enqueue(&report).is_ok() {
+                        if config.write_minidump {
+                            // Backtrace captured in-hook, so it
+                            // includes hook frames (documented).
+                            let dump = super::minidump::Minidump::from_report(
+                                &report,
+                                Some(super::minidump::capture_backtrace_text()),
+                            );
+                            let _ = dump.write_to_queue(&queue);
+                        }
+                        if config.max_queued > 0 {
+                            let _ = queue.prune(config.max_queued, 0);
+                        }
                     }
                 }
             }
