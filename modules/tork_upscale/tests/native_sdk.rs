@@ -2,8 +2,10 @@
 //! `fsr-sdk` feature, which links the FSR 3.1 upscaler
 //! component built from the pinned FidelityFX SDK v1.1.4
 //! source (see README / native-fsr workflow). These are the
-//! SDK's CPU entry points; GPU dispatch additionally needs the
-//! Vulkan backend + RenderingDevice handles (README limits).
+//! SDK's CPU entry points; temporal dispatch is proven
+//! separately on lavapipe by native/fsr_dispatch_test.cpp, and
+//! in-engine dispatch still needs RenderingDevice handles
+//! (README limits).
 #![cfg(feature = "fsr-sdk")]
 
 use tork_upscale::fsr_sdk::{quality_mode_value, sys, FFX_OK};
