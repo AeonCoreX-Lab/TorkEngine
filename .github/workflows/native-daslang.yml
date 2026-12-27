@@ -7,113 +7,113 @@ name: native-daslang
 # No prebuilt binary is used; everything builds from source
 # with every optional upstream module disabled.
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - ".github/workflows/native-daslang.yml"
-      - "modules/tork_daslang/**"
+ workflow_dispatch:
+ push:
+ paths:
+ - ".github/workflows/native-daslang.yml"
+ - "modules/tork_daslang/**"
 permissions:
-  contents: read
+ contents: read
 concurrency:
-  group: native-daslang
-  cancel-in-progress: false
+ group: native-daslang
+ cancel-in-progress: false
 jobs:
-  build-and-link-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      # daslang pin: latest stable release tag, licence
-      # verified 2026-12-26 from the upstream LICENSE file.
-      DASLANG_TAG: v0.6.5
-    steps:
-      - uses: actions/checkout@v4
+ build-and-link-test:
+ runs-on: ubuntu-24.04
+ timeout-minutes: 60
+ env:
+ # daslang pin: latest stable release tag, licence
+ # verified from the upstream LICENSE file.
+ DASLANG_TAG: v0.6.5
+ steps:
+ - uses: actions/checkout@v4
 
-      - name: Fetch daslang source (pinned tag)
-        uses: actions/checkout@v4
-        with:
-          repository: GaijinEntertainment/daScript
-          ref: ${{ env.DASLANG_TAG }}
-          path: daslang-src
+ - name: Fetch daslang source (pinned tag)
+ uses: actions/checkout@v4
+ with:
+ repository: GaijinEntertainment/daScript
+ ref: ${{ env.DASLANG_TAG }}
+ path: daslang-src
 
-      - name: Verify licence file at the pin
-        run: |
-          grep -q "BSD 3-Clause License" daslang-src/LICENSE
-          grep -q "Gaijin Games Kft" daslang-src/LICENSE
+ - name: Verify licence file at the pin
+ run: |
+ grep -q "BSD 3-Clause License" daslang-src/LICENSE
+ grep -q "Gaijin Games Kft" daslang-src/LICENSE
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake flex bison
+ - name: Install build dependencies
+ run: |
+ sudo apt-get update
+ sudo apt-get install -y build-essential cmake flex bison
 
-      - name: Build libDaScript from source (all optional modules off)
-        run: |
-          set -o pipefail
-          cmake -S daslang-src -B daslang-build -DCMAKE_BUILD_TYPE=Release \
-            -DDAS_CUDA_DISABLED=ON -DDAS_HV_DISABLED=ON \
-            -DDAS_GLFW_DISABLED=ON -DDAS_IMGUI_DISABLED=ON \
-            -DDAS_VULKAN_DISABLED=ON -DDAS_AUDIO_DISABLED=ON \
-            -DDAS_STDDLG_DISABLED=ON -DDAS_MESHOPTIMIZER_DISABLED=ON \
-            -DDAS_STBIMAGE_DISABLED=ON -DDAS_METAL_DISABLED=ON \
-            -DDAS_ACCELERATE_DISABLED=ON -DDAS_CLIPBOARD_DISABLED=ON \
-            -DDAS_PUGIXML_DISABLED=ON -DDAS_TOOLS_DISABLED=ON \
-            -DDAS_TREE_SITTER_DISABLED=ON -DDAS_TERMINAL_DISABLED=ON \
-            -DDAS_AOT_EXAMPLES_DISABLED=ON -DDAS_TUTORIAL_DISABLED=ON \
-            -DDAS_TESTS_DISABLED=ON -DDAS_MODULES_INCLUDE= 2>&1 | tee daslang-configure.log || {
-            echo "::error::daslang configure failed; tail:"
-            tail -30 daslang-configure.log | while IFS= read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          cmake --build daslang-build --parallel 4 --target libDaScript \
-            2>&1 | tee daslang-build.log || {
-            echo "::error::daslang build failed; errors:"
-            grep -m 20 -E 'error:' daslang-build.log | while IFS= read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          find daslang-src/lib daslang-build -name '*.a' 2>/dev/null | sort | head -30
-          mkdir -p daslang-artifact
-          # Upstream target names already start with "lib", so
-          # the archive files may be liblibDaScript.a etc.
-          # Normalise to the names build.rs links.
-          for pair in "libDaScript.a:*DaScript.a" \
-                      "libDaScript_runtime.a:*DaScript_runtime.a" \
-                      "libUriParser.a:*UriParser.a"; do
-            want="${pair%%:*}"; pattern="${pair##*:}"
-            found="$(find daslang-src/lib daslang-build -name "$pattern" -type f 2>/dev/null | grep -v Dyn | head -n 1)"
-            if [ -z "$found" ]; then
-              echo "::error::$want ($pattern) not found after daslang build"
-              find daslang-src daslang-build -name '*.a' | head -30 | while IFS= read -r line; do echo "::error::$line"; done
-              exit 1
-            fi
-            cp "$found" "daslang-artifact/$want"
-          done
-          cp daslang-src/LICENSE daslang-artifact/
-          ls -la daslang-artifact
+ - name: Build libDaScript from source (all optional modules off)
+ run: |
+ set -o pipefail
+ cmake -S daslang-src -B daslang-build -DCMAKE_BUILD_TYPE=Release \
+ -DDAS_CUDA_DISABLED=ON -DDAS_HV_DISABLED=ON \
+ -DDAS_GLFW_DISABLED=ON -DDAS_IMGUI_DISABLED=ON \
+ -DDAS_VULKAN_DISABLED=ON -DDAS_AUDIO_DISABLED=ON \
+ -DDAS_STDDLG_DISABLED=ON -DDAS_MESHOPTIMIZER_DISABLED=ON \
+ -DDAS_STBIMAGE_DISABLED=ON -DDAS_METAL_DISABLED=ON \
+ -DDAS_ACCELERATE_DISABLED=ON -DDAS_CLIPBOARD_DISABLED=ON \
+ -DDAS_PUGIXML_DISABLED=ON -DDAS_TOOLS_DISABLED=ON \
+ -DDAS_TREE_SITTER_DISABLED=ON -DDAS_TERMINAL_DISABLED=ON \
+ -DDAS_AOT_EXAMPLES_DISABLED=ON -DDAS_TUTORIAL_DISABLED=ON \
+ -DDAS_TESTS_DISABLED=ON -DDAS_MODULES_INCLUDE= 2>&1 | tee daslang-configure.log || {
+ echo "::error::daslang configure failed; tail:"
+ tail -30 daslang-configure.log | while IFS= read -r line; do echo "::error::$line"; done
+ exit 1
+ }
+ cmake --build daslang-build --parallel 4 --target libDaScript \
+ 2>&1 | tee daslang-build.log || {
+ echo "::error::daslang build failed; errors:"
+ grep -m 20 -E 'error:' daslang-build.log | while IFS= read -r line; do echo "::error::$line"; done
+ exit 1
+ }
+ find daslang-src/lib daslang-build -name '*.a' 2>/dev/null | sort | head -30
+ mkdir -p daslang-artifact
+ # Upstream target names already start with "lib", so
+ # the archive files may be liblibDaScript.a etc.
+ # Normalise to the names build.rs links.
+ for pair in "libDaScript.a:*DaScript.a" \
+ "libDaScript_runtime.a:*DaScript_runtime.a" \
+ "libUriParser.a:*UriParser.a"; do
+ want="${pair%%:*}"; pattern="${pair##*:}"
+ found="$(find daslang-src/lib daslang-build -name "$pattern" -type f 2>/dev/null | grep -v Dyn | head -n 1)"
+ if [ -z "$found" ]; then
+ echo "::error::$want ($pattern) not found after daslang build"
+ find daslang-src daslang-build -name '*.a' | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+ exit 1
+ fi
+ cp "$found" "daslang-artifact/$want"
+ done
+ cp daslang-src/LICENSE daslang-artifact/
+ ls -la daslang-artifact
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: libdaslang-linux-x64-v0.6.5-bsd3
-          path: daslang-artifact/
-          if-no-files-found: error
+ - uses: actions/upload-artifact@v4
+ with:
+ name: libdaslang-linux-x64-v0.6.5-bsd3
+ path: daslang-artifact/
+ if-no-files-found: error
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+ - name: Install Rust
+ uses: dtolnay/rust-toolchain@stable
 
-      - name: Host-layer tests (feature off)
-        working-directory: modules/tork_daslang
-        run: cargo test
+ - name: Host-layer tests (feature off)
+ working-directory: modules/tork_daslang
+ run: cargo test
 
-      - name: Link-test tork_daslang (daslang-ffi)
-        working-directory: modules/tork_daslang
-        env:
-          TORK_DASLANG_LIB_DIR: ${{ github.workspace }}/daslang-artifact
-          TORK_DASLANG_INCLUDE_DIR: ${{ github.workspace }}/daslang-src
-          # daslang scripts require daslib modules at compile
-          # time; the SDK resolves them from DAS_ROOT.
-          DAS_ROOT: ${{ github.workspace }}/daslang-src
-        run: |
-          set -o pipefail
-          cargo test --features daslang-ffi --test native_sdk -- --nocapture --test-threads=1 2>&1 | tee /tmp/daslang-test.log || {
-            grep -m 30 -A 3 -E 'error|panicked|FAILED|DASLANG|test result' /tmp/daslang-test.log | while IFS= read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          grep -q DASLANG_NATIVE_OK /tmp/daslang-test.log
+ - name: Link-test tork_daslang (daslang-ffi)
+ working-directory: modules/tork_daslang
+ env:
+ TORK_DASLANG_LIB_DIR: ${{ github.workspace }}/daslang-artifact
+ TORK_DASLANG_INCLUDE_DIR: ${{ github.workspace }}/daslang-src
+ # daslang scripts require daslib modules at compile
+ # time; the SDK resolves them from DAS_ROOT.
+ DAS_ROOT: ${{ github.workspace }}/daslang-src
+ run: |
+ set -o pipefail
+ cargo test --features daslang-ffi --test native_sdk -- --nocapture --test-threads=1 2>&1 | tee /tmp/daslang-test.log || {
+ grep -m 30 -A 3 -E 'error|panicked|FAILED|DASLANG|test result' /tmp/daslang-test.log | while IFS= read -r line; do echo "::error::$line"; done
+ exit 1
+ }
+ grep -q DASLANG_NATIVE_OK /tmp/daslang-test.log

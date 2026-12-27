@@ -28,17 +28,17 @@ win banner.
 ## Layout (modular, one concern per file)
 
 - `main.tscn` — root scene; `scripts/main.gd` builds the arena,
-  runs the game state and the headless self-test.
+ runs the game state and the headless self-test.
 - `scripts/player.gd` — `CharacterBody3D` player: keyboard + touch +
-  scripted input, gravity, jump, facing.
+ scripted input, gravity, jump, facing.
 - `scripts/collectible.gd` — orb `Area3D`: bob/spin, one-shot pickup.
 - `scripts/camera_rig.gd` — smoothed fixed-angle follow camera.
 - `scripts/hud.gd` — counter, win banner, help line, touch buttons.
 - `assets/` — miniature asset-pipeline example (crate OBJ, checker
-  PNG, collect WAV, marker scene, all CC0) with `ATTRIBUTION.md`.
-  Validate with:
-  `scripts/asset-pipeline.py examples/playable_slice/assets --require-attribution`
-  (from the repo root; see `docs/asset-pipeline.md`).
+ PNG, collect WAV, marker scene, all CC0) with `ATTRIBUTION.md`.
+ Validate with:
+ `scripts/asset-pipeline.py examples/playable_slice/assets --require-attribution`
+ (from the repo root; see `docs/asset-pipeline.md`).
 
 The world is built procedurally in `main.gd` so the slice is fully
 deterministic and reviewable as code; a production game would author
@@ -55,7 +55,7 @@ the player through the same `CharacterBody3D`/Jolt physics path as
 live input, steers deterministically to every orb, and asserts:
 player lands on the ground, moves, collects 5/5 orbs, reaches the win
 state, the camera follows, and the north wall stops the player.
-Verified 2026-12-26 with Godot 4.8-stable (`6b1d9928d`), identical
+Verified with Godot 4.8-stable (`6b1d9928d`), identical
 output on repeat runs:
 
 ```
@@ -68,13 +68,13 @@ on failure.
 ## Honest limits
 
 - **Headless-verified logic only.** Movement, collision, collection,
-  win state and camera follow are asserted by the self-test above.
-  Visual quality, feel, touch-button ergonomics and performance on a
-  real phone are **not** verified — that playtest is pending the
-  user on device.
+ win state and camera follow are asserted by the self-test above.
+ Visual quality, feel, touch-button ergonomics and performance on a
+ real phone are **not** verified — that playtest is pending the
+ user on device.
 - The sample assets in `assets/` demonstrate the pipeline; the slice
-  itself renders primitive meshes and does not load them in-game yet.
+ itself renders primitive meshes and does not load them in-game yet.
 - No audio playback, animation, save/load, menus or export preset in
-  this slice; those are separate engine/game concerns.
+ this slice; those are separate engine/game concerns.
 - One arena, one mechanic. This is a production-readiness harness,
-  not a shippable game.
+ not a shippable game.

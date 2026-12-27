@@ -1,6 +1,6 @@
 //! Intel XeSS: opt-in-only dispatch descriptor and loader boundary.
 //!
-//! Licence position, verified 2026-12-26 against the upstream
+//! Licence position, verified against the upstream
 //! `intel/xess` repository (latest release v3.0.2, 2026-07-24):
 //! XeSS is distributed **binary-only** under the **Intel
 //! Simplified Software License (Version October 2022)** — use and
@@ -51,61 +51,61 @@ pub const XESS_LICENCE: &str = "Intel Simplified Software License (Version Octob
 /// enum deliberately carries no numbers to get wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XeSsQuality {
-    UltraPerformance,
-    Performance,
-    Balanced,
-    Quality,
-    UltraQuality,
-    UltraQualityPlus,
-    NativeAa,
+ UltraPerformance,
+ Performance,
+ Balanced,
+ Quality,
+ UltraQuality,
+ UltraQualityPlus,
+ NativeAa,
 }
 
 impl XeSsQuality {
-    pub fn name(self) -> &'static str {
-        match self {
-            XeSsQuality::UltraPerformance => "ultra_performance",
-            XeSsQuality::Performance => "performance",
-            XeSsQuality::Balanced => "balanced",
-            XeSsQuality::Quality => "quality",
-            XeSsQuality::UltraQuality => "ultra_quality",
-            XeSsQuality::UltraQualityPlus => "ultra_quality_plus",
-            XeSsQuality::NativeAa => "native_aa",
-        }
-    }
+ pub fn name(self) -> &'static str {
+ match self {
+ XeSsQuality::UltraPerformance => "ultra_performance",
+ XeSsQuality::Performance => "performance",
+ XeSsQuality::Balanced => "balanced",
+ XeSsQuality::Quality => "quality",
+ XeSsQuality::UltraQuality => "ultra_quality",
+ XeSsQuality::UltraQualityPlus => "ultra_quality_plus",
+ XeSsQuality::NativeAa => "native_aa",
+ }
+ }
 
-    /// Nearest XeSS setting for an FSR quality mode, for projects
-    /// offering both backends behind one settings entry. This is a
-    /// naming correspondence only — actual input resolutions come
-    /// from `xessGetOptimalInputResolution` at runtime and will
-    /// differ from FSR's fixed ratios.
-    pub fn from_fsr_mode(mode: QualityMode) -> Self {
-        match mode {
-            QualityMode::NativeAa => XeSsQuality::NativeAa,
-            QualityMode::Quality => XeSsQuality::Quality,
-            QualityMode::Balanced => XeSsQuality::Balanced,
-            QualityMode::Performance => XeSsQuality::Performance,
-            QualityMode::UltraPerformance => XeSsQuality::UltraPerformance,
-        }
-    }
+ /// Nearest XeSS setting for an FSR quality mode, for projects
+ /// offering both backends behind one settings entry. This is a
+ /// naming correspondence only — actual input resolutions come
+ /// from `xessGetOptimalInputResolution` at runtime and will
+ /// differ from FSR's fixed ratios.
+ pub fn from_fsr_mode(mode: QualityMode) -> Self {
+ match mode {
+ QualityMode::NativeAa => XeSsQuality::NativeAa,
+ QualityMode::Quality => XeSsQuality::Quality,
+ QualityMode::Balanced => XeSsQuality::Balanced,
+ QualityMode::Performance => XeSsQuality::Performance,
+ QualityMode::UltraPerformance => XeSsQuality::UltraPerformance,
+ }
+ }
 }
 
 /// Whether XeSS can dispatch on this platform at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XeSsAvailability {
-    /// Windows: Intel ships `libxess.dll` with a Vulkan API. Still
-    /// requires the per-project opt-in and the binary present.
-    LibraryExistsOptInRequired,
-    /// Linux/Android/macOS: no Intel XeSS library; use FSR 3.1.
-    NoLibraryForPlatform,
+ /// Windows: Intel ships `libxess.dll` with a Vulkan API. Still
+ /// requires the per-project opt-in and the binary present.
+ LibraryExistsOptInRequired,
+ /// Linux/Android/macOS: no Intel XeSS library; use FSR 3.1.
+ NoLibraryForPlatform,
 }
 
 /// Availability for the platform this code was compiled for.
-pub fn availability() -> XeSsAvailability {
-    if cfg!(windows) {
-        XeSsAvailability::LibraryExistsOptInRequired
-    } else {
-        XeSsAvailability::NoLibraryForPlatform
-    }
+pub fn availability -> XeSsAvailability {
+ if cfg!(windows) {
+ XeSsAvailability::LibraryExistsOptInRequired
+ } else {
+ XeSsAvailability::NoLibraryForPlatform
+ }
 }
 
 /// TorkEngine's own XeSS dispatch descriptor: everything the
@@ -113,66 +113,64 @@ pub fn availability() -> XeSsAvailability {
 /// types. Built only from an explicitly opted-in descriptor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct XeSsDispatchDescriptor {
-    pub quality: XeSsQuality,
-    /// Display (output) size. Input size is queried from the SDK
-    /// per quality setting, then must match `input_size` below
-    /// (the shim checks; a mismatch recreates the context).
-    pub output_size: (u32, u32),
-    pub input_size: (u32, u32),
-    pub jitter_offset: (f32, f32),
-    pub motion_vector_scale: (f32, f32),
-    pub reset_history: bool,
-    /// Init flags the shim maps to `xess_init_flags_t` bits:
-    /// HDR colour, inverted depth, responsive pixel mask (the
-    /// reactive-mask equivalent). Kept as booleans so no Intel
-    /// bit values are re-declared here.
-    pub hdr: bool,
-    pub depth_inverted: bool,
-    pub responsive_mask: bool,
+ pub quality: XeSsQuality,
+ /// Display (output) size. Input size is queried from the SDK
+ /// per quality setting, then must match `input_size` below
+ /// (the shim checks; a mismatch recreates the context).
+ pub output_size: (u32, u32),
+ pub input_size: (u32, u32),
+ pub jitter_offset: (f32, f32),
+ pub motion_vector_scale: (f32, f32),
+ pub reset_history: bool,
+ /// Init flags the shim maps to `xess_init_flags_t` bits:
+ /// HDR colour, inverted depth, responsive pixel mask (the
+ /// reactive-mask equivalent). Kept as booleans so no Intel
+ /// bit values are re-declared here.
+ pub hdr: bool,
+ pub depth_inverted: bool,
+ pub responsive_mask: bool,
 }
 
 /// Why a XeSS descriptor could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XeSsBuildError {
-    Descriptor(DescriptorError),
-    /// Backend is not XeSS (use the FSR builder instead).
-    NotXeSsBackend,
-    /// XeSS selected without the explicit opt-in acknowledgement.
-    /// This is the "never a default" rule, in code.
-    OptInNotAcknowledged,
+ Descriptor(DescriptorError),
+ /// Backend is not XeSS (use the FSR builder instead).
+ NotXeSsBackend,
+ /// XeSS selected without the explicit opt-in acknowledgement.
+ /// This is the "never a default" rule, in code.
+ OptInNotAcknowledged,
 }
 
 impl From<DescriptorError> for XeSsBuildError {
-    fn from(e: DescriptorError) -> Self {
-        XeSsBuildError::Descriptor(e)
-    }
+ fn from(e: DescriptorError) -> Self {
+ XeSsBuildError::Descriptor(e)
+ }
 }
 
 impl XeSsDispatchDescriptor {
-    pub fn from_pass(
-        pass: &CompositorPassDescriptor,
-        hdr: bool,
-        responsive_mask: bool,
-    ) -> Result<Self, XeSsBuildError> {
-        if pass.backend != Backend::XeSs {
-            return Err(XeSsBuildError::NotXeSsBackend);
-        }
-        if !pass.xess_opt_in_acknowledged {
-            return Err(XeSsBuildError::OptInNotAcknowledged);
-        }
-        pass.validate()?;
-        Ok(XeSsDispatchDescriptor {
-            quality: XeSsQuality::from_fsr_mode(pass.quality),
-            output_size: pass.output_size,
-            input_size: pass.input_size,
-            jitter_offset: pass.jitter_offset,
-            motion_vector_scale: pass.params.motion_vector_scale,
-            reset_history: pass.params.reset_history,
-            hdr,
-            depth_inverted: pass.params.depth.inverted,
-            responsive_mask,
-        })
-    }
+ pub fn from_pass(pass: &CompositorPassDescriptor,
+ hdr: bool,
+ responsive_mask: bool,) -> Result<Self, XeSsBuildError> {
+ if pass.backend != Backend::XeSs {
+ return Err(XeSsBuildError::NotXeSsBackend);
+ }
+ if !pass.xess_opt_in_acknowledged {
+ return Err(XeSsBuildError::OptInNotAcknowledged);
+ }
+ pass.validate?;
+ Ok(XeSsDispatchDescriptor {
+ quality: XeSsQuality::from_fsr_mode(pass.quality),
+ output_size: pass.output_size,
+ input_size: pass.input_size,
+ jitter_offset: pass.jitter_offset,
+ motion_vector_scale: pass.params.motion_vector_scale,
+ reset_history: pass.params.reset_history,
+ hdr,
+ depth_inverted: pass.params.depth.inverted,
+ responsive_mask,
+ })
+ }
 }
 
 /// Vulkan entry points the native shim resolves from Intel's
@@ -181,13 +179,13 @@ impl XeSsDispatchDescriptor {
 /// build time, and a missing library is a clean FSR fallback,
 /// never a load failure.
 pub const XESS_VK_SYMBOLS: [&str; 9] = [
-    "xessGetVersion",
-    "xessVKGetRequiredInstanceExtensions",
-    "xessVKGetRequiredDeviceExtensions",
-    "xessVKGetRequiredDeviceFeatures",
-    "xessVKCreateContext",
-    "xessGetOptimalInputResolution",
-    "xessVKInit",
-    "xessVKExecute",
-    "xessDestroyContext",
+ "xessGetVersion",
+ "xessVKGetRequiredInstanceExtensions",
+ "xessVKGetRequiredDeviceExtensions",
+ "xessVKGetRequiredDeviceFeatures",
+ "xessVKCreateContext",
+ "xessGetOptimalInputResolution",
+ "xessVKInit",
+ "xessVKExecute",
+ "xessDestroyContext",
 ];

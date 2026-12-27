@@ -1,7 +1,7 @@
 # tork_physics — modular physics backends (Rust trait)
 
 **Default physics: Jolt.** Other backends are chosen per game type
-when needed (user rule 2026-12-26). One `PhysicsWorld` trait is the
+when needed. One `PhysicsWorld` trait is the
 contract, so game code does not change when the backend does.
 
 | Backend | Licence | Status | Best for |
@@ -26,20 +26,19 @@ per-engine build-verification status:
 When both a style and an upstream feature for one engine are
 on, `create_world` constructs the upstream world.
 
-Rapier bench (`examples/bench.rs`, 2026-12-26): 1,001 bodies,
+Rapier bench (`examples/bench.rs`): 1,001 bodies,
 120 steps, 2.07 ms/step. Honest status: Rapier, the Avian-style
 XPBD backend and the four impulse style backends (Bullet /
 ReactPhysics3D / Newton / PhysX-style) are implemented in this
 crate as own code; Jolt works through Godot. The style backends
 are **not** the upstream engines and link no upstream code.
 The `*-upstream` features link the real engines at pinned
-versions with licences verified from each official repo
-(2026-12-26); see `docs/upstream-backends.md` for which are
+versions with licences verified from each official repo; see `docs/upstream-backends.md` for which are
 build-verified here and which are not (PhysX).
 
 ## Avian-style backend: what it is and is not
 
-Checked 2026-12-26: the upstream `avian3d` crate (MIT OR
+Checked: the upstream `avian3d` crate (MIT OR
 Apache-2.0; 0.8 targets Bevy 0.20) is built on the Bevy ECS —
 `bevy_app`/`bevy_ecs`/`bevy_math`/`bevy_transform` are mandatory
 and version-locked to Bevy releases. TorkEngine already has
@@ -75,14 +74,14 @@ body storage, sphere/box/capsule contact generation, impulse
 primitives, sleep tracking):
 
 - **Bullet-style**: sequential impulses (10 iterations),
-  split-impulse positional correction, deactivation sleep.
+ split-impulse positional correction, deactivation sleep.
 - **ReactPhysics3D-style**: sequential impulses (8 iterations)
-  with warm starting (accumulated impulses cached per pair across
-  steps) and Baumgarte penetration bias.
+ with warm starting (accumulated impulses cached per pair across
+ steps) and Baumgarte penetration bias.
 - **Newton-style**: 2 substeps x 12 iterations, island-aware
-  sleep (sleeps only when touched bodies are also slow).
+ sleep (sleeps only when touched bodies are also slow).
 - **PhysX-style**: temporal Gauss-Seidel (8 substeps x 1
-  iteration) with speculative contacts (2 cm margin).
+ iteration) with speculative contacts (2 cm margin).
 
 All four: rigid spheres/boxes/capsules, gravity, ground + pair
 collision impulses, Coulomb friction, restitution, sleep with
@@ -110,7 +109,7 @@ never default).
 feature returns a typed `FeatureDisabled` error, never a silent
 fallback.
 
-Verified feature combinations (2026-12-26): default
+Verified feature combinations: default
 (jolt+rapier), `--no-default-features --features jolt`, each
 upstream backend alone (`avian-upstream`, `bullet-upstream`,
 `reactphysics3d-upstream`, `newton-upstream` — 5 contract

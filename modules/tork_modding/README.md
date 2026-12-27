@@ -14,23 +14,23 @@ host explicitly registered in the whitelist.
 Three independent gates, all enforced before/at run time:
 
 1. **Manifest + permission check.** `Manifest::parse` is strict
-   (unknown/duplicate keys, bad name/version are errors). Declared
-   permissions must be a subset of host policy
-   (`Manifest::check_allowed`), otherwise the mod is refused as a
-   whole — no silent partial grants. Asking for `filesystem`,
-   `network`, `process`, `env`, `ffi`, `syscall`, etc. is a hard
-   `ForbiddenPermission` error: those capabilities do not exist here
-   and can never be granted.
+ (unknown/duplicate keys, bad name/version are errors). Declared
+ permissions must be a subset of host policy
+ (`Manifest::check_allowed`), otherwise the mod is refused as a
+ whole — no silent partial grants. Asking for `filesystem`,
+ `network`, `process`, `env`, `ffi`, `syscall`, etc. is a hard
+ `ForbiddenPermission` error: those capabilities do not exist here
+ and can never be granted.
 2. **Assembler.** Unknown mnemonics are assemble errors, including
-   escape attempts such as `syscall`, `open_file`, `net_connect`,
-   `exec`, `getenv` (rejected with an explicit sandbox message).
+ escape attempts such as `syscall`, `open_file`, `net_connect`,
+ `exec`, `getenv` (rejected with an explicit sandbox message).
 3. **VM + host whitelist.** `Vm::validate` preflights every program:
-   jump/call targets in range, locals/arities within limits, and
-   every `host` call must name a registered function, with matching
-   arity, gated by a permission the mod actually declared. The call
-   site re-checks the whitelist, so skipping preflight does not help.
-   A panicking host function is contained (`catch_unwind`) and
-   reported as `HostError`, never unwound through the VM.
+ jump/call targets in range, locals/arities within limits, and
+ every `host` call must name a registered function, with matching
+ arity, gated by a permission the mod actually declared. The call
+ site re-checks the whitelist, so skipping preflight does not help.
+ A panicking host function is contained (`catch_unwind`) and
+ reported as `HostError`, never unwound through the VM.
 
 Resource limits (`Limits`, enforced on every run): **fuel**
 (instruction budget; host calls cost extra), **operand-stack** depth,
@@ -90,15 +90,15 @@ stack top.
 use std::collections::BTreeSet;
 use tork_modding::{load_mod, HostRegistry, Limits, Permission};
 
-let mut host = HostRegistry::new();
+let mut host = HostRegistry::new;
 host.register("log_value", 1, Some(Permission::Log), |args| {
-    println!("[mod log] {}", args[0]);
-    Ok(0)
+ println!("[mod log] {}", args[0]);
+ Ok(0)
 })?;
 
 let allowed = BTreeSet::from([Permission::Log]); // host policy
-let loaded = load_mod(manifest_text, source_text, &host, &allowed, Limits::default())?;
-let outcome = loaded.run(&host, Limits::default())?; // value, fuel_used, host_calls
+let loaded = load_mod(manifest_text, source_text, &host, &allowed, Limits::default)?;
+let outcome = loaded.run(&host, Limits::default)?; // value, fuel_used, host_calls
 ```
 
 `cargo run --release --example demo` runs a sum-1..=10 mod end to end.
@@ -121,22 +121,22 @@ label, bad operand, empty program).
 
 This crate deliberately links **neither** of these today; the VM
 above is the only backend. If richer mod languages are ever wanted,
-both were licence-checked on 2026-12-26 and are compatible with
+both were licence-checked and are compatible with
 keeping the same manifest/permission model in front of them:
 
 - **Wasmtime** (WebAssembly) — licence **Apache-2.0 WITH
-  LLVM-exception** (verified: crates.io package metadata,
-  <https://crates.io/crates/wasmtime/versions>; Homebrew formula,
-  <https://formulae.brew.sh/formula/wasmtime>). A future backend
-  would have to keep WASI capabilities off by default and expose only
-  the same whitelisted host functions, with fuel/memory limits mapped
-  to Wasmtime's own resource controls.
+ LLVM-exception** (verified: crates.io package metadata,
+ <https://crates.io/crates/wasmtime/versions>; Homebrew formula,
+ <https://formulae.brew.sh/formula/wasmtime>). A future backend
+ would have to keep WASI capabilities off by default and expose only
+ the same whitelisted host functions, with fuel/memory limits mapped
+ to Wasmtime's own resource controls.
 - **LuaJIT** (Lua) — licence **MIT** (verified: Homebrew formula,
-  <https://formulae.brew.sh/formula/luajit>; upstream README states
-  "LuaJIT is free software, released under the MIT license"). A
-  future backend would need the Lua standard library stripped to a
-  safe subset (no `io`/`os`/`package`/`ffi`) plus instruction/memory
-  hooks — Lua's default surface is far wider than this sandbox.
+ <https://formulae.brew.sh/formula/luajit>; upstream README states
+ "LuaJIT is free software, released under the MIT license"). A
+ future backend would need the Lua standard library stripped to a
+ safe subset (no `io`/`os`/`package`/`ffi`) plus instruction/memory
+ hooks — Lua's default surface is far wider than this sandbox.
 
 No code from either project was copied or ported; only the licence
 facts above were checked.
@@ -144,22 +144,22 @@ facts above were checked.
 ## Honest limits
 
 - **Not a general scripting language.** `i64` values only: no
-  strings, floats, arrays/objects, closures or coroutines. The text
-  format is assembly, meant as a target for a future compiler or for
-  small hand-written logic mods, not as an authoring language.
+ strings, floats, arrays/objects, closures or coroutines. The text
+ format is assembly, meant as a target for a future compiler or for
+ small hand-written logic mods, not as an authoring language.
 - **Host functions are trusted Rust code.** The whitelist is the
-  boundary: a registered function can do whatever it was written to
-  do. Host code must validate arguments and must not hand mods raw
-  filesystem/network/process access. Fuel bounds VM instructions,
-  not time spent inside a host call — a blocking host function blocks
-  the run.
+ boundary: a registered function can do whatever it was written to
+ do. Host code must validate arguments and must not hand mods raw
+ filesystem/network/process access. Fuel bounds VM instructions,
+ not time spent inside a host call — a blocking host function blocks
+ the run.
 - **No process/OS isolation.** This is an in-process sandbox. It
-  stops mods from expressing forbidden operations and bounds their
-  resources, but it is not a defence against a bug in the VM or host
-  code itself, and offers no protection against side channels.
+ stops mods from expressing forbidden operations and bounds their
+ resources, but it is not a defence against a bug in the VM or host
+ code itself, and offers no protection against side channels.
 - **Manifest is a declaration, not proof.** There is no signing,
-  provenance or version-compatibility negotiation yet; whoever loads
-  mods decides which manifests to trust, and the permission check is
-  only as meaningful as the host policy and host registrations.
+ provenance or version-compatibility negotiation yet; whoever loads
+ mods decides which manifests to trust, and the permission check is
+ only as meaningful as the host policy and host registrations.
 - Memory is a flat `i64` cell array with manual `alloc`; there is no
-  freeing, no per-mod persistence, and no mod-to-mod communication.
+ freeing, no per-mod persistence, and no mod-to-mod communication.

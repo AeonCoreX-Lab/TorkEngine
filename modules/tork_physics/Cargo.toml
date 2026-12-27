@@ -7,14 +7,14 @@ description = "Modular physics backends for TorkEngine: Jolt (default, Godot bui
 build = "build/main.rs"
 
 # One feature per backend; a game compiles only the engines it uses.
-# Runtime selection is Backend + create_world() in src/backend.rs:
+# Runtime selection is Backend + create_world in src/backend.rs:
 # selecting a backend whose feature is off is a typed
 # BackendError::FeatureDisabled, never a silent fallback.
 #
 # Default set: `jolt` (marker for Godot's built-in engine, the
 # default runtime backend) + `rapier` (the backend implemented in
 # this crate). Drop defaults for a dependency-free trait-only build:
-#   cargo build --no-default-features --features jolt
+# cargo build --no-default-features --features jolt
 [features]
 default = ["jolt", "rapier"]
 # Marker: Jolt runs as Godot's built-in physics, selected via the
@@ -43,7 +43,7 @@ newton = []
 physx = []
 
 # Real upstream engines (opt-in only, never default; default
-# physics stays Jolt). Licences verified 2026-12-26 from each
+# physics stays Jolt). Licences verified from each
 # official repo's LICENSE at the pinned tag -- see
 # docs/upstream-backends.md and build/pins.rs.
 # Avian: avian3d crate, MIT OR Apache-2.0, exact pin. Pulls the

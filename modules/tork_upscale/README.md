@@ -12,82 +12,82 @@ just in docs.
 Zero dependencies. Modules:
 
 - `quality` — FSR quality modes and render-size math. Per-axis
-  upscale factors are AMD's published FSR 2/3 values: Native AA
-  1.0x, Quality 1.5x, Balanced 1.7x, Performance 2.0x, Ultra
-  Performance 3.0x. `render_scale()` is the reciprocal Godot
-  wants in `Viewport.scaling_3d_scale` (Quality at 1920x1080
-  renders 1280x720, 44% of display pixels).
+ upscale factors are AMD's published FSR 2/3 values: Native AA
+ 1.0x, Quality 1.5x, Balanced 1.7x, Performance 2.0x, Ultra
+ Performance 3.0x. `render_scale` is the reciprocal Godot
+ wants in `Viewport.scaling_3d_scale` (Quality at 1920x1080
+ renders 1280x720, 44% of display pixels).
 - `drs` — dynamic resolution controller. EMA-smoothed frame time
-  against a budget (default 16.67 ms), ±5% hysteresis dead band,
-  `scale * sqrt(budget / frame_time)` correction (pixel count
-  grows with scale squared) clamped to a 0.05 max step, 30-frame
-  cooldown after each adjustment, hard `[1/3, 1]` bounds.
-  Non-finite/non-positive samples are rejected and counted.
+ against a budget (default 16.67 ms), ±5% hysteresis dead band,
+ `scale * sqrt(budget / frame_time)` correction (pixel count
+ grows with scale squared) clamped to a 0.05 max step, 30-frame
+ cooldown after each adjustment, hard `[1/3, 1]` bounds.
+ Non-finite/non-positive samples are rejected and counted.
 - `jitter` — Halton(2, 3) sub-pixel jitter, offsets in render
-  pixels in `[-0.5, 0.5)`, phase count `8 * ratio^2` per AMD
-  guidance (Native AA 8, Quality 18, Performance 32, Ultra
-  Performance clamped to 64).
+ pixels in `[-0.5, 0.5)`, phase count `8 * ratio^2` per AMD
+ guidance (Native AA 8, Quality 18, Performance 32, Ultra
+ Performance clamped to 64).
 - `params` — dispatch parameters with total validation:
-  sharpness / reactive-mask scale / transparency-composition
-  scale in `[0, 1]`, auto or positive manual exposure,
-  finite non-zero motion-vector scale, depth conventions
-  (reverse-Z, infinite far, near/far planes), FOV in `(0, 180)`,
-  history-reset flag. One error variant per field.
+ sharpness / reactive-mask scale / transparency-composition
+ scale in `[0, 1]`, auto or positive manual exposure,
+ finite non-zero motion-vector scale, depth conventions
+ (reverse-Z, infinite far, near/far planes), FOV in `(0, 180)`,
+ history-reset flag. One error variant per field.
 - `temporal` — own temporal accumulation / reprojection core
-  (CPU reference) + `shaders/temporal_upscale.glsl`, the compute
-  shader implementing the same math contract. Per output pixel:
-  Lanczos-2 upsample of the jittered render colour,
-  nearest-depth dilation of depth + motion vectors (3x3),
-  motion-vector reprojection of display-resolution history
-  (colour + sample weight + linear depth, ping-ponged),
-  depth-ratio disocclusion rejection (asymmetric: history from
-  a nearer occluder is rejected hard, camera dolly keeps
-  history), YCoCg history clamp (union of Karis min/max and
-  Salvi variance boxes, excess also cuts confidence),
-  reactive/transparency masks dilated by 3x3 maximum and
-  suppressing history, sample-weighted accumulation (a frame
-  counts for its jittered Lanczos sample weight, capped at the
-  jitter phase count clamped to 32), manual pre-exposure
-  normalised out of history, jitter-in-motion-vector
-  correction, reset/resize handling and per-frame diagnostics
-  (mean current weight, disoccluded/reactive/history-used
-  fractions). Inputs are validated totally on the CPU; on error
-  history is untouched. A XeSS descriptor is refused outright:
-  FSR is the default, XeSS is opt-in only and never silently
-  served by FSR math. Technique sources are cited in
-  `src/temporal/mod.rs` (AMD FSR2/FSR 3.1 manuals, Karis 2014,
-  Salvi 2016, Akeley & Su 2006); ideas only, no AMD code copied.
+ (CPU reference) + `shaders/temporal_upscale.glsl`, the compute
+ shader implementing the same math contract. Per output pixel:
+ Lanczos-2 upsample of the jittered render colour,
+ nearest-depth dilation of depth + motion vectors (3x3),
+ motion-vector reprojection of display-resolution history
+ (colour + sample weight + linear depth, ping-ponged),
+ depth-ratio disocclusion rejection (asymmetric: history from
+ a nearer occluder is rejected hard, camera dolly keeps
+ history), YCoCg history clamp (union of Karis min/max and
+ Salvi variance boxes, excess also cuts confidence),
+ reactive/transparency masks dilated by 3x3 maximum and
+ suppressing history, sample-weighted accumulation (a frame
+ counts for its jittered Lanczos sample weight, capped at the
+ jitter phase count clamped to 32), manual pre-exposure
+ normalised out of history, jitter-in-motion-vector
+ correction, reset/resize handling and per-frame diagnostics
+ (mean current weight, disoccluded/reactive/history-used
+ fractions). Inputs are validated totally on the CPU; on error
+ history is untouched. A XeSS descriptor is refused outright:
+ FSR is the default, XeSS is opt-in only and never silently
+ served by FSR math. Technique sources are cited in
+ `src/temporal/mod.rs` (AMD FSR2/FSR 3.1 manuals, Karis 2014,
+ Salvi 2016, Akeley & Su 2006); ideas only, no AMD code copied.
 - `descriptor` — one frame's pass: backend, quality mode,
-  input/output sizes, jitter offset, params, callback stage.
-  Maps onto Godot `CompositorEffect` (`effect_callback_type`
-  post-transparent = 4, `needs_motion_vectors`,
-  `access_resolved_color/depth`, `scaling_3d_scale`,
-  `fsr_sharpness`) and onto a documented 16-float push-constant
-  block shared with the example compute shader. Validation
-  catches XeSS-without-opt-in, zero sizes, input larger than
-  output, ratio/quality-mode mismatch beyond pixel rounding
-  (`validate_with_scale` for the DRS path), out-of-range jitter,
-  and missing motion vectors.
+ input/output sizes, jitter offset, params, callback stage.
+ Maps onto Godot `CompositorEffect` (`effect_callback_type`
+ post-transparent = 4, `needs_motion_vectors`,
+ `access_resolved_color/depth`, `scaling_3d_scale`,
+ `fsr_sharpness`) and onto a documented 16-float push-constant
+ block shared with the example compute shader. Validation
+ catches XeSS-without-opt-in, zero sizes, input larger than
+ output, ratio/quality-mode mismatch beyond pixel rounding
+ (`validate_with_scale` for the DRS path), out-of-range jitter,
+ and missing motion vectors.
 
 Usage:
 
 ```rust
 use tork_upscale::{CompositorPassDescriptor, DynamicResolution, DrsConfig,
-                   JitterSequence, QualityMode};
+ JitterSequence, QualityMode};
 
-let mut drs = DynamicResolution::new(DrsConfig::default(),
-                                     QualityMode::Quality.render_scale()).unwrap();
-let mut jitter = JitterSequence::new(QualityMode::Quality.upscale_factor());
+let mut drs = DynamicResolution::new(DrsConfig::default,
+ QualityMode::Quality.render_scale).unwrap;
+let mut jitter = JitterSequence::new(QualityMode::Quality.upscale_factor);
 
 // Per frame:
 let decision = drs.update(frame_ms);
 let mut pass = CompositorPassDescriptor::for_quality(QualityMode::Quality, (1920, 1080));
-pass.input_size = ((1920.0 * decision.scale).round() as u32,
-                   (1080.0 * decision.scale).round() as u32);
-pass.jitter_offset = jitter.next_offset();
+pass.input_size = ((1920.0 * decision.scale).round as u32,
+ (1080.0 * decision.scale).round as u32);
+pass.jitter_offset = jitter.next_offset;
 pass.params.reset_history = decision.changed;
-pass.validate_with_scale(decision.scale).unwrap();
-let push_constants = pass.push_constants();
+pass.validate_with_scale(decision.scale).unwrap;
+let push_constants = pass.push_constants;
 ```
 
 ## Tests (39 + 1 doctest, all passing)
@@ -124,7 +124,7 @@ full during the first run and the doctest harness failed to write
 its temp file; rerunning with `TMPDIR` inside the crate passed
 everything. Not a code issue.)
 
-## Bench (2026-12-26, this VM: AMD EPYC, 1.5 shared CPUs)
+## Bench (this VM: AMD EPYC, 1.5 shared CPUs)
 
 `cargo run --release --example bench`, 2M iterations each:
 
@@ -133,8 +133,8 @@ everything. Not a code issue.)
 - descriptor build + validate + push constants: ~64 ns/op
 - `render_size` for all five modes: ~40 ns/op
 - temporal accumulate 1280x720 -> 1920x1080 (CPU reference,
-  full reprojection/clamp path): ~0.5-0.7 s/frame on this
-  shared VM (run-to-run variance is large; 1.5 shared CPUs)
+ full reprojection/clamp path): ~0.5-0.7 s/frame on this
+ shared VM (run-to-run variance is large; 1.5 shared CPUs)
 
 Per-frame CPU cost of the pass *logic* is well under a
 microsecond; it will never be the frame-time problem. The
@@ -149,8 +149,7 @@ With the `fsr-sdk` feature, `build.rs` links
 `libffx_fsr3upscaler.a` (and `libffx_backend_vk.a` + the Vulkan
 loader when present) from `$TORK_FSR_SDK_LIB_DIR` — the
 FSR 3.1 upscaler component and Vulkan backend built from the
-pinned FidelityFX SDK **v1.1.4** source (MIT, verified
-2026-12-26 from `sdk/LICENSE.txt` at the tag).
+pinned FidelityFX SDK **v1.1.4** source (MIT, verified from `sdk/LICENSE.txt` at the tag).
 `tests/native_sdk.rs` calls the SDK's CPU entry points for real
 and checks they agree with this crate's descriptor math:
 quality ratios (1.0/1.5/1.7/2.0/3.0), render resolution
@@ -198,48 +197,48 @@ input colour (`FSR_DISPATCH_OK`). That is a dispatch proof,
 ## Honest limits
 
 - **SDK dispatch proven on lavapipe only; in-engine wiring
-  queued.** The AMD SDK route now dispatches end to end on
-  Mesa lavapipe (CPU Vulkan) in CI, but no real GPU has run
-  it: no visual quality, frame-time or device-compatibility
-  claim is made. Dispatching inside the engine still needs
-  native Vulkan handles (device/command buffer/images)
-  extracted from Godot's RenderingDevice via GDExtension or
-  an upstream patch. The own temporal shader
-  (`shaders/temporal_upscale.glsl`) likewise still needs the
-  compositor harness to bind it (history ping-pong surfaces,
-  colour/depth/motion/mask inputs). One renderer rule stands:
-  the pass runs on Godot's RenderingDevice; there is no second
-  renderer path.
+ queued.** The AMD SDK route now dispatches end to end on
+ Mesa lavapipe (CPU Vulkan) in CI, but no real GPU has run
+ it: no visual quality, frame-time or device-compatibility
+ claim is made. Dispatching inside the engine still needs
+ native Vulkan handles (device/command buffer/images)
+ extracted from Godot's RenderingDevice via GDExtension or
+ an upstream patch. The own temporal shader
+ (`shaders/temporal_upscale.glsl`) likewise still needs the
+ compositor harness to bind it (history ping-pong surfaces,
+ colour/depth/motion/mask inputs). One renderer rule stands:
+ the pass runs on Godot's RenderingDevice; there is no second
+ renderer path.
 - **Own temporal core is not FSR 3.1.** No pixel locks (thin
-  features like 1px lines can lose history to the clamp —
-  measured worse than single-frame on a synthetic thin-line
-  scene), no luminance pyramid / auto-exposure estimation
-  (manual exposure is normalised; auto is a no-op), no
-  shading-change detection, no RCAS (sharpening stays a
-  separate pass), no velocity-based rejection. Quality is
-  proven only on synthetic CPU scenes (aliasing edge, panning
-  edge, disocclusion, masks), not on game content.
-  `examples/fsr_compositor/` wires the real Godot pass
-  (post-transparent callback, motion vectors, depth, reactive
-  mask + own RCAS-style sharpening compute, blit back) around
-  Godot's built-in FSR2 scaling stage in the meantime. That
-  example was **not GPU-run**: no Godot binary exists in this
-  environment, so shader compile and visual output are
-  unverified. API signatures were checked against the pinned
-  Godot 4.8-stable source in `upstream/`.
+ features like 1px lines can lose history to the clamp —
+ measured worse than single-frame on a synthetic thin-line
+ scene), no luminance pyramid / auto-exposure estimation
+ (manual exposure is normalised; auto is a no-op), no
+ shading-change detection, no RCAS (sharpening stays a
+ separate pass), no velocity-based rejection. Quality is
+ proven only on synthetic CPU scenes (aliasing edge, panning
+ edge, disocclusion, masks), not on game content.
+ `examples/fsr_compositor/` wires the real Godot pass
+ (post-transparent callback, motion vectors, depth, reactive
+ mask + own RCAS-style sharpening compute, blit back) around
+ Godot's built-in FSR2 scaling stage in the meantime. That
+ example was **not GPU-run**: no Godot binary exists in this
+ environment, so shader compile and visual output are
+ unverified. API signatures were checked against the pinned
+ Godot 4.8-stable source in `upstream/`.
 - Godot's `CompositorEffect` cannot replace the viewport scaling
-  stage, so a true FSR 3.1 upscale-to-display dispatch also
-  needs either the GDExtension native-handle route or an
-  upstream patch; the descriptor already carries everything
-  that dispatch consumes.
+ stage, so a true FSR 3.1 upscale-to-display dispatch also
+ needs either the GDExtension native-handle route or an
+ upstream patch; the descriptor already carries everything
+ that dispatch consumes.
 - Jitter is computed here but not yet applied to the camera
-  projection (Godot's built-in FSR2 applies its own); applying
-  ours belongs with the SDK dispatch, and double-jittering would
-  be a bug.
+ projection (Godot's built-in FSR2 applies its own); applying
+ ours belongs with the SDK dispatch, and double-jittering would
+ be a bug.
 - DRS reacts to frame time only: no GPU-timestamp split, no
-  per-scene scale presets, no vsync-quantised budgets.
+ per-scene scale presets, no vsync-quantised budgets.
 - XeSS support is a validated descriptor + symbol boundary
-  only; no XeSS binary is fetched, linked or run, by design,
-  until a project explicitly opts in (and then only on
-  Windows, with Intel's notices shipped). XeSS is never a
-  default.
+ only; no XeSS binary is fetched, linked or run, by design,
+ until a project explicitly opts in (and then only on
+ Windows, with Intel's notices shipped). XeSS is never a
+ default.

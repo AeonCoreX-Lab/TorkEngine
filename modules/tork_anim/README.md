@@ -5,33 +5,33 @@ blends / IKs every character and writes model-space matrices,
 never per-joint crossings. Two backends behind the same shape:
 
 - **Pure-Rust reference implementation** (default, always
-  built): skeleton (parents precede children, ozz-style),
-  per-joint keyframe clips with Once/Loop/PingPong, weighted
-  N-way + additive pose blending, analytic two-bone IK
-  (target/pole/weight/soften), local→model matrices.
-  `sample_batch` runs sample → cross-fade → IK → matrices for
-  all instances in one call.
+ built): skeleton (parents precede children, ozz-style),
+ per-joint keyframe clips with Once/Loop/PingPong, weighted
+ N-way + additive pose blending, analytic two-bone IK
+ (target/pole/weight/soften), local→model matrices.
+ `sample_batch` runs sample → cross-fade → IK → matrices for
+ all instances in one call.
 - **ozz-animation** (cargo feature `ozz`, **opt-in, never
-  default**): FFI through TorkEngine's own C-ABI shim
-  (`include/tork_ozz_shim.h`, `shim/tork_ozz_shim.cc`) to the
-  ozz runtime jobs (SamplingJob, BlendingJob, LocalToModelJob,
-  IKTwoBoneJob). ozz is C++17 with no C API; the shim is ours,
-  batched (`tork_ozz_sample_batch`, `tork_ozz_ik_two_bone_batch`).
+ default**): FFI through TorkEngine's own C-ABI shim
+ (`include/tork_ozz_shim.h`, `shim/tork_ozz_shim.cc`) to the
+ ozz runtime jobs (SamplingJob, BlendingJob, LocalToModelJob,
+ IKTwoBoneJob). ozz is C++17 with no C API; the shim is ours,
+ batched (`tork_ozz_sample_batch`, `tork_ozz_ik_two_bone_batch`).
 
 ## Upstream pin and licence
 
 - ozz-animation **0.17.0**, commit
-  `744eb9d99f606eda849acb0b1204f7a3dc20bca1`
-  (https://github.com/guillaumeblanc/ozz-animation), verified in
-  `docs/step-b-verification.md`.
+ `744eb9d99f606eda849acb0b1204f7a3dc20bca1`
+ (https://github.com/guillaumeblanc/ozz-animation), verified in
+ `docs/step-b-verification.md`.
 - Licence: **MIT** (Copyright (c) 2020 Guillaume Blanc) — retain
-  the copyright/permission notice in copies/substantial
-  portions. This crate's own code is MIT; no ozz code is copied
-  (the shim calls its public runtime API).
+ the copyright/permission notice in copies/substantial
+ portions. This crate's own code is MIT; no ozz code is copied
+ (the shim calls its public runtime API).
 - Runtime libraries depend only on C++17 + standard libraries.
-  The offline FBX pipeline needs Autodesk's proprietary FBX SDK:
-  keep **`ozz_build_fbx` OFF** and cook assets from glTF
-  (`gltf2ozz`) instead.
+ The offline FBX pipeline needs Autodesk's proprietary FBX SDK:
+ keep **`ozz_build_fbx` OFF** and cook assets from glTF
+ (`gltf2ozz`) instead.
 
 ## Building ozz from source (FBX off)
 
@@ -39,11 +39,11 @@ never per-joint crossings. Two backends behind the same shape:
 git clone https://github.com/guillaumeblanc/ozz-animation.git
 cd ozz-animation
 git checkout 744eb9d99f606eda849acb0b1204f7a3dc20bca1
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-  -Dozz_build_fbx=OFF \
-  -Dozz_build_samples=OFF -Dozz_build_howtos=OFF \
-  -Dozz_build_tests=OFF \
-  -DCMAKE_INSTALL_PREFIX=/path/to/ozz-install
+cmake -S. -B build -DCMAKE_BUILD_TYPE=Release \
+ -Dozz_build_fbx=OFF \
+ -Dozz_build_samples=OFF -Dozz_build_howtos=OFF \
+ -Dozz_build_tests=OFF \
+ -DCMAKE_INSTALL_PREFIX=/path/to/ozz-install
 cmake --build build -j
 cmake --install build
 ```
@@ -69,7 +69,7 @@ Smoke test (needs ozz archive files from the offline tools):
 
 ```sh
 TORK_OZZ_DIR=/path/to/ozz-install \
-  cargo run --features ozz --example ozz_smoke -- skeleton.ozz animation.ozz
+ cargo run --features ozz --example ozz_smoke -- skeleton.ozz animation.ozz
 ```
 
 ## API sketch
@@ -77,9 +77,9 @@ TORK_OZZ_DIR=/path/to/ozz-install \
 ```rust
 use tork_anim::{sample_batch, AnimScratch, Instance};
 
-let mut scratch = AnimScratch::new(skeleton.joint_count());
+let mut scratch = AnimScratch::new(skeleton.joint_count);
 let instances = [Instance::single(0, 0.5)]; // clip 0 at t=0.5s
-let mut matrices = vec![[0.0f32; 16]; skeleton.joint_count()];
+let mut matrices = vec![[0.0f32; 16]; skeleton.joint_count];
 sample_batch(&skeleton, &clips, &instances, &mut scratch, &mut matrices);
 ```
 
@@ -87,7 +87,7 @@ Conventions: right-handed, +Y up, column-major matrices with
 translation in elements 12..14 — same layout the ozz shim
 returns, so skinning code doesn't care which backend ran.
 
-## Tests and bench (2026-12-26, this VM: AMD EPYC, 1.5 shared CPUs)
+## Tests and bench (this VM: AMD EPYC, 1.5 shared CPUs)
 
 `cargo test` (default features): **9 passed** — skeleton
 validation, rest-pose local→model, clip sampling + loop modes,
@@ -122,13 +122,13 @@ remains to be exercised, as do Android/Windows/macOS builds.
 ## Honest limits
 
 - Rust implementation: no keyframe compression (ozz's strength),
-  no motion extraction/root-motion tracks, no skinning (output
-  is matrices), tracks are whole-TRS keys (no separate
-  translation/rotation/scale channels).
+ no motion extraction/root-motion tracks, no skinning (output
+ is matrices), tracks are whole-TRS keys (no separate
+ translation/rotation/scale channels).
 - Non-uniform scale composition is approximated component-wise,
-  like ozz's SoaTransform; exact shear is not represented.
+ like ozz's SoaTransform; exact shear is not represented.
 - Shim blend samples the *same* animation at two ratios
-  (phase-offset blending). Two different clips need two assets
-  blended on the Rust side, or a shim extension.
+ (phase-offset blending). Two different clips need two assets
+ blended on the Rust side, or a shim extension.
 - `Instance` loop mode `Loop` wraps `t == duration` to 0 —
-  use `Once` for exact end-pose sampling.
+ use `Once` for exact end-pose sampling.

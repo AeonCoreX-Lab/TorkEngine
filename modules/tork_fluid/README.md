@@ -9,37 +9,35 @@ code was copied.
 What is in it:
 
 - Spatial-hash neighbour search (cell = kernel radius, stable
-  sort by packed cell key, fixed 27-cell scan order), so results
-  are deterministic for a fixed step sequence.
+ sort by packed cell key, fixed 27-cell scan order), so results
+ are deterministic for a fixed step sequence.
 - Poly6 density kernel + spiky gradient; rest density derived
-  from the discrete lattice sum, so a settled lattice has ~zero
-  density constraint by construction.
+ from the discrete lattice sum, so a settled lattice has ~zero
+ density constraint by construction.
 - Density-constraint iterations with Lagrange multipliers,
-  artificial pressure (`s_corr`) against tensile clumping,
-  XSPH viscosity, optional vorticity confinement.
+ artificial pressure (`s_corr`) against tensile clumping,
+ XSPH viscosity, optional vorticity confinement.
 - Exact axis-aligned boundary box (clamped every iteration,
-  not a penalty force) and rate-based disc emitters with
-  seeded deterministic jitter and a particle cap.
+ not a penalty force) and rate-based disc emitters with
+ seeded deterministic jitter and a particle cap.
 - Batched stepping: `step(dt)` splits a frame into substeps
-  (default 4 substeps x 2 iterations), `step_batch(frames, dt)`
-  advances many frames in one call.
-- Diagnostics via `stats()`: particle count, average
-  neighbours, mean/max density error, kinetic energy, max speed.
+ (default 4 substeps x 2 iterations), `step_batch(frames, dt)`
+ advances many frames in one call.
+- Diagnostics via `stats`: particle count, average
+ neighbours, mean/max density error, kinetic energy, max speed.
 
 API sketch:
 
 ```rust
 use tork_fluid::{BoundaryBox, Fluid, FluidSettings, Vec3};
 
-let mut fluid = Fluid::new(FluidSettings::default());
-fluid.set_boundary(Some(BoundaryBox::new(
-    Vec3::ZERO,
-    Vec3::new(1.0, 0.6, 0.4),
-)));
+let mut fluid = Fluid::new(FluidSettings::default);
+fluid.set_boundary(Some(BoundaryBox::new(Vec3::ZERO,
+ Vec3::new(1.0, 0.6, 0.4),)));
 fluid.add_block(Vec3::new(0.025, 0.025, 0.025),
-                Vec3::new(0.375, 0.375, 0.375));
+ Vec3::new(0.375, 0.375, 0.375));
 fluid.step(1.0 / 60.0);
-let positions = fluid.positions(); // render however you like
+let positions = fluid.positions; // render however you like
 ```
 
 Tests: 8 (kernel support/rest density, spatial hash vs brute
@@ -48,7 +46,7 @@ force, settled-block stability + containment, dam-break spread
 an emitter, emitter rate/cap, viscosity damping, free fall).
 Run: `cargo test --release`.
 
-Bench (2026-12-26, this VM: AMD EPYC, 1.5 shared CPUs under
+Bench (this VM: AMD EPYC, 1.5 shared CPUs under
 parallel load, dt = 1/60, default settings, dam-break block):
 `cargo run --release --example bench`
 

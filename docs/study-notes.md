@@ -1,4 +1,4 @@
-# Engine study notes (2026-12-26)
+# Engine study notes
 
 Direction: study only the engines already cloned — Godot, Bevy,
 Dagor, O3DE. No new engines. Ideas implemented in our own Rust;
@@ -7,10 +7,10 @@ code copied from none. Licences verified from the clones themselves
 
 ## Godot 4.8 (MIT) — the base
 - Scene tree + nodes, editor, renderer, export presets: kept as-is,
-  rebranded by patch layer (Brave model, pinned upstream).
+ rebranded by patch layer (Brave model, pinned upstream).
 - Weaknesses we fill: no ECS, no data-block content system, no world
-  streaming, GDScript too slow for simulation hot loops (measured:
-  ~111 ms/step at 10k entities vs 1.23 ms native).
+ streaming, GDScript too slow for simulation hot loops (measured:
+ ~111 ms/step at 10k entities vs 1.23 ms native).
 
 ## Bevy (MIT OR Apache-2.0) — ECS design
 Studied: table vs sparse-set storage, tick-based change detection,
@@ -36,11 +36,11 @@ with own build/assets), Atom renderer passes, Asset Processor
 settings registry (.setreg layered config), PAL platform layer.
 Lessons for TorkEngine:
 - Module = crate + docs + tests + bench, independently removable
-  (our modules/ layout already follows this; keep it strict).
+ (our modules/ layout already follows this; keep it strict).
 - Asset pipeline with dependency graph is the biggest missing piece
-  (queued in roadmap) — O3DE's Asset Processor is the reference.
+ (queued in roadmap) — O3DE's Asset Processor is the reference.
 - Layered settings registry idea fits `tork_data` (base + override
-  layers) — queued.
+ layers) — queued.
 - Prefabs = data templates + ECS spawn: our `tork_data` templates
-  feeding `tork_ecs` spawn is the path; editor integration later.
+ feeding `tork_ecs` spawn is the path; editor integration later.
 Nothing taken from O3DE code; structure lessons only.

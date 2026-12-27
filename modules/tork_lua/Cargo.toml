@@ -14,7 +14,7 @@ default = []
 lua = ["dep:mlua"]
 
 [dependencies]
-# MIT licensed (verified 2026-12-26, see README "Licence" section).
+# MIT licensed (verified, see README "Licence" section).
 # Lua itself is MIT (Lua.org, PUC-Rio).
 mlua = { version = "0.10", optional = true, default-features = false, features = ["lua54", "vendored"] }
 

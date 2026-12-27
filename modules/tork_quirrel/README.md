@@ -19,25 +19,25 @@ pinned upstream source and linked through our own bridge.
 
 - Upstream repository: <https://github.com/GaijinEntertainment/quirrel>
 - **Pin: commit `8d091e3858e4cdfc33a5d52a6a12c417f683954f`**
-  (v4.57.4 cumulative update), checked 2026-12-26; GitHub reports
-  the licence as MIT. The CI workflow re-verifies the copyright
-  lines in `COPYRIGHT` at this exact commit before building.
+ (v4.57.4 cumulative update), checked; GitHub reports
+ the licence as MIT. The CI workflow re-verifies the copyright
+ lines in `COPYRIGHT` at this exact commit before building.
 - There is **no `LICENSE` file** in the repository root; the
-  licence text lives in the root **`COPYRIGHT`** file. It is the
-  standard MIT permission text (SPDX: `MIT`), under two copyright
-  lines: `Copyright (c) 2003-2017 Alberto Demichelis` and
-  `Copyright (c) 2016-2024 Gaijin Games KFT`.
+ licence text lives in the root **`COPYRIGHT`** file. It is the
+ standard MIT permission text (SPDX: `MIT`), under two copyright
+ lines: `Copyright (c) 2003-2017 Alberto Demichelis` and
+ `Copyright (c) 2016-2024 Gaijin Games KFT`.
 - Lineage, per the upstream README: Quirrel is based on the
-  Squirrel scripting language (Alberto Demichelis), modified to be
-  safer, stricter and faster, and branched off as a separate
-  language in 2019. Gaijin has used Squirrel with modifications
-  since 2006, transitioning to Quirrel since 2019.
+ Squirrel scripting language (Alberto Demichelis), modified to be
+ safer, stricter and faster, and branched off as a separate
+ language in 2019. Gaijin has used Squirrel with modifications
+ since 2006, transitioning to Quirrel since 2019.
 - Attribution: Quirrel is a project of Gaijin Entertainment,
-  derived from Squirrel by Alberto Demichelis. When the VM is
-  eventually linked and shipped, the copyright notice and MIT
-  permission notice from `COPYRIGHT` must be included in all
-  copies or substantial portions of the software. No endorsement
-  by Gaijin Entertainment or Alberto Demichelis is claimed here.
+ derived from Squirrel by Alberto Demichelis. When the VM is
+ eventually linked and shipped, the copyright notice and MIT
+ permission notice from `COPYRIGHT` must be included in all
+ copies or substantial portions of the software. No endorsement
+ by Gaijin Entertainment or Alberto Demichelis is claimed here.
 
 ## What is implemented (host layer)
 
@@ -52,7 +52,7 @@ Modular `src/`, one concern per file:
 | `queue.rs` | Bounded compile-request queue: per-module coalescing (newest hash, highest priority), priority + FIFO order, cancel |
 | `sandbox.rs` | Sandbox limits (fuel, wall time, heap bytes, VM stack slots, call depth, live generators/coroutines, collection entries); zero is invalid, not unlimited; a manifest requesting more stack slots than the sandbox allows is refused, not shrunk |
 | `budget.rs` | GC/stack budget model for the reference-counted VM: live-object/heap accounting, cycle-collector advice when allocations cross the manifest `gc_threshold`, stack slots pinned by suspended generators, fuel/time gates |
-| `diagnostic.rs` | Maps raw compiler/runtime lines (both `file.nut:12:5: error: ...` and Squirrel-family `file.nut line = (12) column = (5) : error ...`) to TorkEngine diagnostics with stable codes (`TQR001` parse, `TQR002` type, `TQR003` binding, `TQR004` sandbox, `TQR005` runtime, `TQR006` generator/coroutine) |
+| `diagnostic.rs` | Maps raw compiler/runtime lines (both `file.nut:12:5: error:...` and Squirrel-family `file.nut line = (12) column = (5): error...`) to TorkEngine diagnostics with stable codes (`TQR001` parse, `TQR002` type, `TQR003` binding, `TQR004` sandbox, `TQR005` runtime, `TQR006` generator/coroutine) |
 | `host.rs` | `ScriptHost` facade: validates manifest + bindings + sandbox before queueing, watcher changes re-queue hot-reload modules (coalesced), queue draining records explicit per-module state |
 | `ffi.rs` | Native VM boundary (see below) |
 | `error.rs` | Typed errors, including `FeatureDisabled` and `NotImplemented` |
@@ -88,13 +88,13 @@ remain host-side budget accounting — stated, not hidden).
 There is **no build-script stub and no silent fallback**:
 
 - Feature off (default): VM entry points return
-  `Error::FeatureDisabled`.
+ `Error::FeatureDisabled`.
 - Feature on (`--features quirrel-ffi`): `build.rs` compiles the
-  bridge and links `libsquirrel.a`, `libsqstdlib.a` and
-  `libquirrel-compiler.a` from `$TORK_QUIRREL_LIB_DIR`, with
-  headers from `$TORK_QUIRREL_INCLUDE_DIR` (the pinned source
-  checkout root). Missing env vars fail the build loudly with
-  instructions.
+ bridge and links `libsquirrel.a`, `libsqstdlib.a` and
+ `libquirrel-compiler.a` from `$TORK_QUIRREL_LIB_DIR`, with
+ headers from `$TORK_QUIRREL_INCLUDE_DIR` (the pinned source
+ checkout root). Missing env vars fail the build loudly with
+ instructions.
 
 Build the VM from the pinned source:
 
@@ -118,16 +118,16 @@ resumes a generator (1, 2, 3) and runs the cycle collector.
 ## Honest limits
 
 - Bytecode caching and static analysis are manifest capabilities
-  only; the bridge compiles from source on load.
+ only; the bridge compiles from source on load.
 - Fuel/heap/call-depth are host-side budgets (see above), not
-  pre-emptive VM enforcement.
+ pre-emptive VM enforcement.
 - Registry/editor integration (module toggle entry) is handled
-  outside this crate.
+ outside this crate.
 
 ## Tests
 
 ```sh
 export PATH=$HOME/.cargo/bin:$PATH
-cargo test                           # host layer, feature off
-cargo test --features quirrel-ffi    # + native VM smoke (needs env above)
+cargo test # host layer, feature off
+cargo test --features quirrel-ffi # + native VM smoke (needs env above)
 ```

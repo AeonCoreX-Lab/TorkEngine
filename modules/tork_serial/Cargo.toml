@@ -12,10 +12,10 @@ capnp-eval = ["dep:capnp"]
 
 [dependencies]
 # Official FlatBuffers Rust runtime. Licence: Apache-2.0 (crate metadata
-# and source headers, verified 2026-12-26). Date-based versioning.
+# and source headers, verified). Date-based versioning.
 flatbuffers = "26.12"
 # Cap'n Proto Rust runtime. Licence: MIT (crate metadata + LICENSE file,
-# verified 2026-12-26). Optional, evaluation only.
+# verified). Optional, evaluation only.
 capnp = { version = "0.28", optional = true }
 
 [[example]]

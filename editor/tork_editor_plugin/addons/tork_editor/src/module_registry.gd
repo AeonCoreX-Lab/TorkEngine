@@ -2,7 +2,7 @@
 extends RefCounted
 ## Mirror of the Rust module registry (modules/tork_modules/src/lib.rs,
 ## MODULES) for the editor panel: name, two-tier classification, and
-## default. Re-synced 2026-12-26 against the Rust table (88 entries;
+## default. Re-synced against the Rust table (88 entries;
 ## the previous 36-entry mirror had drifted: it missed daslang
 ## Scripting and every module added after the editor plugin, and
 ## several tiers had changed on the Rust side).
@@ -17,20 +17,19 @@ extends RefCounted
 ## Tier rules (docs/module-toggles.md):
 ## - "runtime": editor tick, no rebuild, saved in tork_modules.cfg.
 ## - "compile_time": build feature flag; off = not built. The editor
-##   shows these locked with "needs rebuild"; changing one is a
-##   project build setting, not a live switch.
+## shows these locked with "needs rebuild"; changing one is a
+## project build setting, not a live switch.
 ##
 ## Standing defaults the panel must show honestly:
-## - daslang Scripting is compile-time and defaults ON (user
-##   decision 2026-12-26) -- the one compile-time exception.
+## - daslang Scripting is compile-time and defaults ON -- the one compile-time exception.
 ## - GDScript is built into the Godot foundation and stays on
-##   alongside daslang; it is not a registry module and has no
-##   tick (see BUILT_INS below, shown read-only in the panel).
+## alongside daslang; it is not a registry module and has no
+## tick (see BUILT_INS below, shown read-only in the panel).
 ## - Default physics is Jolt (tork_physics); also not a tick here.
 ## - NVIDIA FleX / PBF and Intel XeSS are never defaults.
 
-const TIER_RUNTIME := "runtime"
-const TIER_COMPILE_TIME := "compile_time"
+const TIER_RUNTIME:= "runtime"
+const TIER_COMPILE_TIME:= "compile_time"
 
 ## Read-only rows the panel shows above the registry so the
 ## scripting/physics defaults are visible where modules are
@@ -135,50 +134,50 @@ const MODULES: Array = [
 
 static func find(module_name: String) -> Dictionary:
 	for entry in MODULES:
-		if String(entry[0]).to_lower() == module_name.to_lower():
-			return {"name": entry[0], "tier": entry[1], "default_enabled": entry[2]}
+ if String(entry[0]).to_lower == module_name.to_lower:
+ return {"name": entry[0], "tier": entry[1], "default_enabled": entry[2]}
 	return {}
 
 
-static func defaults() -> Dictionary:
-	var out := {}
+static func defaults -> Dictionary:
+	var out:= {}
 	for entry in MODULES:
-		out[entry[0]] = entry[2]
+ out[entry[0]] = entry[2]
 	return out
 
 
 static func count_by_tier(tier: String) -> int:
-	var n := 0
+	var n:= 0
 	for entry in MODULES:
-		if entry[1] == tier:
-			n += 1
+ if entry[1] == tier:
+ n += 1
 	return n
 
 
 ## Short badge text for a module row, e.g. "default on",
 ## "default off - never a default" for FleX/XeSS.
 static func default_badge(module_name: String) -> String:
-	var entry := find(module_name)
-	if entry.is_empty():
-		return ""
+	var entry:= find(module_name)
+	if entry.is_empty:
+ return ""
 	if bool(entry["default_enabled"]):
-		return "default on"
+ return "default on"
 	if module_name in ["NVIDIA FleX / PBF", "Intel XeSS"]:
-		return "default off - never a default"
+ return "default off - never a default"
 	return "default off"
 
 
-## Mirror of feature_name() in modules/tork_modules/src/toggle.rs:
+## Mirror of feature_name in modules/tork_modules/src/toggle.rs:
 ## "Steam Audio" -> "steam-audio", "FidelityFX FSR 3.1" ->
 ## "fidelityfx-fsr-3-1".
 static func feature_name(module_name: String) -> String:
-	var out := ""
-	for i in module_name.length():
-		var c := module_name[i]
-		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
-			out += c
-		elif c >= "A" and c <= "Z":
-			out += c.to_lower()
-		elif not out.is_empty() and not out.ends_with("-"):
-			out += "-"
+	var out:= ""
+	for i in module_name.length:
+ var c:= module_name[i]
+ if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
+ out += c
+ elif c >= "A" and c <= "Z":
+ out += c.to_lower
+ elif not out.is_empty and not out.ends_with("-"):
+ out += "-"
 	return out.trim_suffix("-")

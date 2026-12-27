@@ -1,6 +1,6 @@
 # Module on/off — two tiers
 
-User decision, 2026-12-26. Every module in the registry
+Every module in the registry
 (`modules/tork_modules`) carries a `tier` and a
 `default_enabled` flag. There are exactly two ways a module
 is switched, and the editor shows which one applies.
@@ -15,19 +15,18 @@ FFT Ocean Compute, libpd, SoLoud, Terrain3D, LimboAI,
 Yarn Spinner, Learned Motion Matching, Tracy Profiler.
 
 - Controlled by a build feature flag (`steam-audio`,
-  `terrain3d`, …; see `ModuleSet::compile_flags`).
+ `terrain3d`, …; see `ModuleSet::compile_flags`).
 - Off means **not built**: no binary weight, no licence
-  surface, no runtime cost.
+ surface, no runtime cost.
 - Changing one needs a rebuild. The editor tick for these
-  is a project build setting, not a live switch
-  (`set_runtime` returns `NeedsRebuild` for them).
+ is a project build setting, not a live switch
+ (`set_runtime` returns `NeedsRebuild` for them).
 - Compile-time modules default **off**, with one exception:
-  **daslang Scripting defaults on** (user decision
-  2026-12-26). GDScript, built into the Godot foundation,
-  stays on alongside it; neither replaces the other.
-  NVIDIA FleX
-  and Intel XeSS are never defaults (standing rule);
-  default physics stays Jolt (`tork_physics`).
+ **daslang Scripting defaults on**. GDScript, built into the Godot foundation,
+ stays on alongside it; neither replaces the other.
+ NVIDIA FleX
+ and Intel XeSS are never defaults (standing rule);
+ default physics stays Jolt (`tork_physics`).
 
 ## Tier 2 — runtime (ordinary modules)
 
@@ -38,8 +37,8 @@ RVT/Deformation, Ink, FFI Batch Bridge.
 
 - Controlled by an editor tick, **no rebuild**.
 - Tick state is saved in the project as `tork_modules.cfg`
-  (`Name = on|off` lines; `ModuleSet::to_config` /
-  `from_config`).
+ (`Name = on|off` lines; `ModuleSet::to_config` /
+ `from_config`).
 - Integrated runtime modules default **on**.
 
 ## Export rule
@@ -47,6 +46,6 @@ RVT/Deformation, Ink, FFI Batch Bridge.
 Export ships **only enabled modules**.
 `ModuleSet::export_manifest` lists exactly what enters the
 exported game (`name<TAB>tier` per line); the export build
-uses `compile_flags()` so disabled backends are not even
+uses `compile_flags` so disabled backends are not even
 compiled, and the runtime config carries the ticks so
 disabled runtime modules stay off in the shipped game.

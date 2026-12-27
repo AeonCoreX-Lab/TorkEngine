@@ -20,7 +20,7 @@ instancing, collision, navigation, or export is exercised.
 Verification background: `docs/step-b-verification.md`. The
 SHA-256 is the digest published by the GitHub releases API for
 `Terrain3D_v1.1.0-stable.zip`, confirmed against a local download
-on 2026-12-26. The zip does not embed the commit hash, so the
+. The zip does not embed the commit hash, so the
 binding pin is tag + SHA-256; the commit is recorded for anyone
 building Terrain3D from source instead.
 
@@ -33,10 +33,10 @@ git-ignored and populated by the fetch script.
 
 ```sh
 cd examples/terrain3d_smoke
-./fetch_terrain3d.sh                 # download + verify + install addon
-./fetch_terrain3d.sh --check         # verify an existing install (offline)
-godot --headless --import --path .   # one-time import
-godot --headless --path . --quit-after 30
+./fetch_terrain3d.sh # download + verify + install addon
+./fetch_terrain3d.sh --check # verify an existing install (offline)
+godot --headless --import --path. # one-time import
+godot --headless --path. --quit-after 30
 ```
 
 Use the TorkEngine binary in place of `godot` when testing our
@@ -51,15 +51,15 @@ order:
 
 1. `addons/terrain_3d/terrain.gdextension` exists.
 2. The native `Terrain3D` class is registered (ClassDB lookup —
-   the script never names the class directly, so it still parses
-   when the addon is absent).
+ the script never names the class directly, so it still parses
+ when the addon is absent).
 3. A `Terrain3D` node instantiates, enters the tree, and reports
-   version `1.1.0`; `data`, `material`, and `assets` are non-null.
+ version `1.1.0`; `data`, `material`, and `assets` are non-null.
 4. A synthetic 256×256 ramp heightmap imports via
-   `Terrain3DData.import_images` (the same entry point as the
-   upstream code-generated demo), producing at least one region.
-5. `Terrain3DData.get_height()` at the centre returns a finite,
-   plausible value (~5.0 for the ramp).
+ `Terrain3DData.import_images` (the same entry point as the
+ upstream code-generated demo), producing at least one region.
+5. `Terrain3DData.get_height` at the centre returns a finite,
+ plausible value (~5.0 for the ramp).
 
 ## Markers and exit codes
 
@@ -78,17 +78,17 @@ silently as a skip.
 ## Honest limits
 
 - Verified on Linux x86_64 headless only (see the commit/report
-  that added this). Android/Windows/macOS/Web binaries ship in
-  the same zip but were not run here; upstream calls mobile and
-  web experimental.
+ that added this). Android/Windows/macOS/Web binaries ship in
+ the same zip but were not run here; upstream calls mobile and
+ web experimental.
 - Headless uses the dummy rendering driver: this proves the
-  GDExtension loads and the data path works, not that terrain
-  renders correctly. A visual check in the editor (Forward+ and
-  Compatibility; the project defaults to GL Compatibility like
-  `examples/smoke/`) is still required before claiming more.
+ GDExtension loads and the data path works, not that terrain
+ renders correctly. A visual check in the editor (Forward+ and
+ Compatibility; the project defaults to GL Compatibility like
+ `examples/smoke/`) is still required before claiming more.
 - The editor plugin is enabled in `project.godot` for editor
-  use; the runtime smoke does not depend on it.
+ use; the runtime smoke does not depend on it.
 - Prebuilt upstream binaries are used for the smoke. Building
-  Terrain3D from the pinned commit (SCons + pinned godot-cpp)
-  remains the preferred long-term path for shipped builds, e.g.
-  for macOS signing.
+ Terrain3D from the pinned commit (SCons + pinned godot-cpp)
+ remains the preferred long-term path for shipped builds, e.g.
+ for macOS signing.

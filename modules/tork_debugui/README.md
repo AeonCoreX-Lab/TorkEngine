@@ -6,13 +6,13 @@ draw-list layer**: widgets are rebuilt every frame and emit a
 renderer-agnostic draw list. There is no GPU backend in this crate
 yet (see Honest limits).
 
-## Licence note (verified 2026-12-26)
+## Licence note (verified)
 
 - **Dear ImGui** — MIT License, Copyright (c) 2014–2026 Omar Cornut.
-  https://github.com/ocornut/imgui (see its `LICENSE.txt`).
+ https://github.com/ocornut/imgui (see its `LICENSE.txt`).
 - **ImGuizmo** — MIT License, Copyright (c) 2016–2026 Cedric
-  Guillemet and contributors.
-  https://github.com/CedricGuillemet/ImGuizmo (see its `LICENSE`).
+ Guillemet and contributors.
+ https://github.com/CedricGuillemet/ImGuizmo (see its `LICENSE`).
 
 This module reimplements the same *ideas* (immediate mode, ID stack,
 draw data vs. backend split, transform gizmo handles) in
@@ -43,25 +43,25 @@ deliberately does not depend on those modules.
 ```rust
 use tork_debugui::*;
 
-let mut ui = Ui::new();
+let mut ui = Ui::new;
 let mut god_mode = false;
 let mut speed = 4.5f32;
 
 // Per frame: feed input, build UI, hand the draw list to the renderer.
 ui.input.set_mouse(mouse_pos, left_down, right_down, middle_down);
-ui.begin_frame();
+ui.begin_frame;
 if ui.begin_window("Debug", Vec2::new(16.0, 16.0), Vec2::new(320.0, 240.0)) {
-    ui.text("hello");
-    if ui.button("Respawn") { /* ... */ }
-    ui.checkbox("God mode", &mut god_mode);
-    ui.slider_f32("Speed", &mut speed, 0.0, 10.0);
-    if ui.tree_node("Advanced") {
-        ui.text("secret option");
-        ui.tree_pop();
-    }
+ ui.text("hello");
+ if ui.button("Respawn") { /*... */ }
+ ui.checkbox("God mode", &mut god_mode);
+ ui.slider_f32("Speed", &mut speed, 0.0, 10.0);
+ if ui.tree_node("Advanced") {
+ ui.text("secret option");
+ ui.tree_pop;
+ }
 }
-ui.end_window();
-let draw_list = ui.end_frame(); // -> renderer backend (queued)
+ui.end_window;
+let draw_list = ui.end_frame; // -> renderer backend (queued)
 ```
 
 Gizmo:
@@ -69,8 +69,8 @@ Gizmo:
 ```rust
 let ray = Ray::new(camera_pos, ray_dir);
 if let Some((axis, _)) = pick(&ray, &transform, GizmoMode::Translate, GizmoSpace::World, 1.5, 0.1) {
-    let drag = GizmoDrag::begin(GizmoMode::Translate, axis, GizmoSpace::World, transform, &ray).unwrap();
-    transform = drag.update(&current_ray, Snap::new(0.5, 15.0, 0.1));
+ let drag = GizmoDrag::begin(GizmoMode::Translate, axis, GizmoSpace::World, transform, &ray).unwrap;
+ transform = drag.update(&current_ray, Snap::new(0.5, 15.0, 0.1));
 }
 ```
 
@@ -98,26 +98,26 @@ cargo test
 ## Honest limits
 
 - **No GPU render wiring yet** (queued): nothing draws pixels. A
-  backend must walk `DrawList::cmds()`, set the per-command clip as
-  scissor, and rasterise rects/lines/text. Until then this is a
-  tested CPU layer, not a visible overlay.
+ backend must walk `DrawList::cmds`, set the per-command clip as
+ scissor, and rasterise rects/lines/text. Until then this is a
+ tested CPU layer, not a visible overlay.
 - **No font**: text measurement is a fixed `0.5 × font_size` per
-  character (`measure_text`). A real font backend must match or
-  replace that measure, or layout will shift.
+ character (`measure_text`). A real font backend must match or
+ replace that measure, or layout will shift.
 - **No platform input wiring**: the host must feed `InputState` from
-  its windowing layer; `want_capture_mouse()` is provided so the game
-  can skip clicks the overlay consumed.
+ its windowing layer; `want_capture_mouse` is provided so the game
+ can skip clicks the overlay consumed.
 - **No overlapping-window occlusion** for widget hit-testing: widgets
-  test their own rect (and window clip) only, so a widget under
-  another window can still receive clicks. Window z-order/focus is
-  call order. Fix queued with the renderer wiring.
+ test their own rect (and window clip) only, so a widget under
+ another window can still receive clicks. Window z-order/focus is
+ call order. Fix queued with the renderer wiring.
 - No scrolling, no text-input widget (keyboard/text state is captured
-  in `InputState` for it), no docking, no multi-viewport, no
-  drag-and-drop, no colour picker. Inspector fields are read-only
-  display; editing values is queued.
+ in `InputState` for it), no docking, no multi-viewport, no
+ drag-and-drop, no colour picker. Inspector fields are read-only
+ display; editing values is queued.
 - Gizmo: single-axis handles only (no plane handles, no view cube,
-  no bounds editing); rotation drag uses plane intersection, so
-  dragging near edge-on to the ring plane is imprecise, as with most
-  gizmo implementations.
+ no bounds editing); rotation drag uses plane intersection, so
+ dragging near edge-on to the ring plane is imprecise, as with most
+ gizmo implementations.
 - Layout is a simple vertical flow with `same_line`/`indent`; no
-  columns/tables yet.
+ columns/tables yet.

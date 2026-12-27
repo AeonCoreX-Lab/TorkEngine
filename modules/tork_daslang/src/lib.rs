@@ -1,7 +1,6 @@
 //! tork_daslang — daslang (daScript) scripting host layer.
 //!
-//! daslang is **default-enabled** in the module registry (user
-//! decision 2026-12-26) with GDScript staying on alongside. The
+//! daslang is **default-enabled** in the module registry with GDScript staying on alongside. The
 //! host layer (manifest, binding registry, hot-reload watcher,
 //! compile queue, sandbox limits, diagnostic mapping, AOT/JIT
 //! mode selection) is TorkEngine's own Rust implementation with

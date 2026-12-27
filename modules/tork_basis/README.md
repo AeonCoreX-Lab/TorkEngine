@@ -34,33 +34,33 @@ pure C API (`bu_*` encoder / `bt_*` transcoder in
 `encoder/basisu_wasm_api.h` / `basisu_wasm_transcoder_api.h`).
 No Basis codec code is copied, vendored or reimplemented here.
 Without the feature, entry points return
-`BasisError::CodecQueued` and `codec_status()` is `Queued` —
+`BasisError::CodecQueued` and `codec_status` is `Queued` —
 explicit, never a fake encoder.
 
 - **Pin: tag `v2_50`** of
-  <https://github.com/BinomialLLC/basis_universal>, licence
-  verified 2026-12-26 from the upstream `LICENSE` (Apache-2.0,
-  Binomial LLC). The CI workflow re-verifies it at the pin.
+ <https://github.com/BinomialLLC/basis_universal>, licence
+ verified from the upstream `LICENSE` (Apache-2.0,
+ Binomial LLC). The CI workflow re-verifies it at the pin.
 - `build.rs` compiles the bridge and links
-  `libbasisu_wasm_api.a` + `libbasisu_encoder.a` from
-  `$TORK_BASIS_LIB_DIR`, headers from `$TORK_BASIS_INCLUDE_DIR`
-  (pinned source root). Missing env vars fail loudly.
+ `libbasisu_wasm_api.a` + `libbasisu_encoder.a` from
+ `$TORK_BASIS_LIB_DIR`, headers from `$TORK_BASIS_INCLUDE_DIR`
+ (pinned source root). Missing env vars fail loudly.
 - Encode: ETC1S or UASTC LDR 4x4 into KTX2, sRGB flag and mip
-  generation per request. Transcode targets: ASTC 4x4, BC7,
-  BC3, BC1, ETC2 RGBA, RGBA32. `Etc2Rgb` has no transcoder
-  target upstream and fails explicitly.
+ generation per request. Transcode targets: ASTC 4x4, BC7,
+ BC3, BC1, ETC2 RGBA, RGBA32. `Etc2Rgb` has no transcoder
+ target upstream and fails explicitly.
 
 ```sh
 git clone --branch v2_50 --depth 1 https://github.com/BinomialLLC/basis_universal
 cmake -S basis_universal -B basis-build -DCMAKE_BUILD_TYPE=Release \
-  -DBASISU_EXAMPLES=OFF -DBASISU_OPENCL=OFF
+ -DBASISU_EXAMPLES=OFF -DBASISU_OPENCL=OFF
 cmake --build basis-build --target basisu_encoder
 # pure C API objects, as upstream's example_capi builds them:
 g++ -std=c++17 -O2 -fPIC -fno-strict-aliasing -Ibasis_universal \
-  -c basis_universal/encoder/basisu_wasm_api.cpp \
-     basis_universal/encoder/basisu_wasm_transcoder_api.cpp
+ -c basis_universal/encoder/basisu_wasm_api.cpp \
+ basis_universal/encoder/basisu_wasm_transcoder_api.cpp
 ar rcs libbasisu_wasm_api.a basisu_wasm_api.o basisu_wasm_transcoder_api.o
-export TORK_BASIS_LIB_DIR=$PWD   # plus libbasisu_encoder.a from basis-build
+export TORK_BASIS_LIB_DIR=$PWD # plus libbasisu_encoder.a from basis-build
 export TORK_BASIS_INCLUDE_DIR=$PWD/basis_universal
 cargo test --features basis-ffi
 ```
@@ -82,8 +82,7 @@ and rects are not rotated.
 
 TorkEngine's own code here is MIT (see repo `LICENSE.md`).
 
-Basis Universal is **Apache-2.0** (Binomial LLC) — verified
-2026-12-26 from the upstream `LICENSE` at tag `v2_50` and in the
+Basis Universal is **Apache-2.0** (Binomial LLC) — verified from the upstream `LICENSE` at tag `v2_50` and in the
 TorkEngine licence registry (`docs/licence-audit.md`). No Basis
 source is included in this crate; a binary that links the native
 library must ship the Apache-2.0 licence text and NOTICE with it.
@@ -98,6 +97,6 @@ identifier, header/index layout, supercompression schemes
 
 ```sh
 cargo test --release
-cargo test --release --features basis-ffi   # + native codec smoke (needs env above)
+cargo test --release --features basis-ffi # + native codec smoke (needs env above)
 cargo run --release --example bench
 ```

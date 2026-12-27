@@ -12,7 +12,7 @@ default = []
 mimalloc = ["dep:mimalloc"]
 
 [dependencies]
-# MIT licensed (verified 2026-12-26, see README "Licence" section).
+# MIT licensed (verified, see README "Licence" section).
 mimalloc = { version = "3", optional = true }
 
 [profile.release]

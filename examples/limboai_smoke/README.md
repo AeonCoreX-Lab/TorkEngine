@@ -18,7 +18,7 @@ export is exercised.
 | Godot | 1.9.x requires Godot 4.8+ per upstream; `.gdextension` sets `compatibility_minimum = "4.8"`. TorkEngine pins Godot 4.8 |
 | Release zip SHA-256 | `c518d61e2d9e4e8a1224eb2f92181af6ad3f4f407948db5b584e9c1cc435da53` |
 
-Verified 2026-12-26 against the upstream repo, its compatibility
+Verified against the upstream repo, its compatibility
 table and the GitHub releases API; the SHA-256 is the API digest
 for `limboai+v1.9.0.gdextension-4.8.zip`, confirmed against a
 local download. The zip does not embed the commit hash, so the
@@ -38,10 +38,10 @@ engine), which TorkEngine does not use.
 
 ```sh
 cd examples/limboai_smoke
-./fetch_limboai.sh                   # download + verify + install addon
-./fetch_limboai.sh --check           # verify an existing install (offline)
-godot --headless --import --path .   # one-time import
-godot --headless --path . --quit-after 60
+./fetch_limboai.sh # download + verify + install addon
+./fetch_limboai.sh --check # verify an existing install (offline)
+godot --headless --import --path. # one-time import
+godot --headless --path. --quit-after 60
 ```
 
 Use the TorkEngine binary in place of `godot` when testing our
@@ -55,19 +55,19 @@ cached under `~/.cache/torkengine/` (`TORK_CACHE` overrides).
 order:
 
 1. `addons/limboai/bin/limboai.gdextension` exists and the native
-   classes (`BTPlayer`, `BehaviorTree`, `Blackboard`,
-   `BTSequence`, `BTCheckVar`, `LimboHSM`, `LimboState`) are
-   registered (ClassDB lookup — the script never names them
-   directly, so it still parses when the addon is absent).
+ classes (`BTPlayer`, `BehaviorTree`, `Blackboard`,
+ `BTSequence`, `BTCheckVar`, `LimboHSM`, `LimboState`) are
+ registered (ClassDB lookup — the script never names them
+ directly, so it still parses when the addon is absent).
 2. `version.txt` reports `v1.9.0`.
 3. A `Blackboard` variable round-trips (`counter = 41`).
 4. A code-built tree `Sequence[CheckVar(counter == 41),
-   AlwaysSucceed]` ticks via `BTPlayer` in MANUAL update mode
-   and reports `SUCCESS`; after `counter = 0` and `restart()` it
-   reports `FAILURE`. (Code-built trees need
-   `set_scene_root_hint`, which the harness sets.)
+ AlwaysSucceed]` ticks via `BTPlayer` in MANUAL update mode
+ and reports `SUCCESS`; after `counter = 0` and `restart` it
+ reports `FAILURE`. (Code-built trees need
+ `set_scene_root_hint`, which the harness sets.)
 5. A `LimboHSM` with `Idle`/`Patrol` states transitions on
-   `dispatch(&"go")`.
+ `dispatch(&"go")`.
 
 ## Markers and exit codes
 
@@ -75,7 +75,7 @@ Grep the marker, not just the exit code:
 
 | Marker | Meaning | Exit |
 |---|---|---|
-| `LIMBOAI_SMOKE_OK version=v1.9.0 ...` | Addon present and working | 0 |
+| `LIMBOAI_SMOKE_OK version=v1.9.0...` | Addon present and working | 0 |
 | `LIMBOAI_SMOKE_SKIPPED reason=...` | Addon not fetched yet | 0, or 1 if `TORK_LIMBOAI_REQUIRED=1` |
 | `LIMBOAI_SMOKE_FAILED reason=...` | Addon present but broken (class not registered, version mismatch, BT/HSM failure) | 1 |
 
@@ -85,17 +85,17 @@ silently as a skip.
 
 ## Verification status and honest limits
 
-- **Run-verified 2026-12-26** on official Godot 4.8-stable
-  (`4.8.stable.official.6b1d9928d`, the same commit TorkEngine
-  pins) headless, Linux x86_64: `LIMBOAI_SMOKE_OK`, plus the
-  SKIPPED path with and without `TORK_LIMBOAI_REQUIRED=1`.
-  Re-run on the branded TorkEngine binary is still queued.
+- **Run-verified** on official Godot 4.8-stable
+ (`4.8.stable.official.6b1d9928d`, the same commit TorkEngine
+ pins) headless, Linux x86_64: `LIMBOAI_SMOKE_OK`, plus the
+ SKIPPED path with and without `TORK_LIMBOAI_REQUIRED=1`.
+ Re-run on the branded TorkEngine binary is still queued.
 - Headless uses the dummy rendering driver: this proves the
-  GDExtension loads and BT/HSM logic runs, not editor behaviour.
-  The visual editor/debugger (which broke on 4.8 in the 1.8.x
-  line) needs an editor check before claiming more.
+ GDExtension loads and BT/HSM logic runs, not editor behaviour.
+ The visual editor/debugger (which broke on 4.8 in the 1.8.x
+ line) needs an editor check before claiming more.
 - Android/Windows/macOS/Web/iOS binaries ship in the same zip
-  but were not run here.
+ but were not run here.
 - Prebuilt upstream binaries are used for the smoke. Building
-  LimboAI from the pinned commit remains the preferred long-term
-  path for shipped builds, e.g. for macOS signing.
+ LimboAI from the pinned commit remains the preferred long-term
+ path for shipped builds, e.g. for macOS signing.
