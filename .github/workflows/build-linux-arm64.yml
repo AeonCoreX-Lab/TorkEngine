@@ -1,0 +1,57 @@
+name: build-linux-arm64
+# Manual only: a full Godot editor build is heavy; do not burn minutes on push.
+on:
+  workflow_dispatch:
+  workflow_call:
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y scons build-essential pkg-config libx11-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev libxi-dev libxrandr-dev libwayland-dev
+      - name: Fetch pinned upstream
+        run: sh scripts/fetch-upstream.sh
+      - name: Apply TorkEngine patches
+        run: sh scripts/apply-patches.sh
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-arm64-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+      - name: Build editor (headless-capable)
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
+        run: sh scripts/build-linux-arm64.sh
+      - name: Verify TorkEngine branding in binary
+        run: |
+          BIN=$(ls upstream/bin/tork* | head -1)
+          echo "binary: $BIN"
+          case "$(basename "$BIN")" in tork*) ;; *) echo "FAIL: binary not tork-named"; exit 1;; esac
+          "$BIN" --headless --version
+          "$BIN" --headless --help > /tmp/help.txt 2>&1 || true
+          head -5 /tmp/help.txt
+          grep -q 'TorkEngine' /tmp/help.txt
+          grep -q 'AeonCoreX (TorkEngine)' /tmp/help.txt
+          if grep -q 'Godot Engine v' /tmp/help.txt; then echo "FAIL: Godot header in --help"; exit 1; fi
+          grep -qx 'name = "TorkEngine"' upstream/version.py
+          grep -qx 'short_name = "tork"' upstream/version.py
+          cmp branding/splash.png upstream/main/splash.png
+          cmp branding/app_icon.png upstream/main/app_icon.png
+          grep -q 'TorkEngine' upstream/editor/icons/Logo.svg
+          grep -q 'TorkEngine' upstream/editor/icons/TitleBarLogo.svg
+          grep -a -q 'TorkEngine' "$BIN"
+          echo "BRANDING OK: name=TorkEngine short=tork splash/app_icon/logo/titlebar overlaid"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust ECS + headless smoke with built editor
+        run: |
+          sh scripts/build-ecs.sh
+          sh scripts/install-ecs.sh examples/smoke
+          sh scripts/smoke-headless.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torkengine-linux-arm64-editor
+          path: upstream/bin/
