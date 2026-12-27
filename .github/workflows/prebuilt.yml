@@ -1,0 +1,97 @@
+name: prebuilt
+
+# Prebuilt variant: branded editor + heavy-backend pack, built in CI
+# from pinned sources so users never compile the heavy native SDKs
+# themselves. Download the pack, unpack it, point the TORK_*_LIB_DIR
+# variables at it (docs/prebuilt.md) and tick the module on.
+#
+# Restricted components stay out or optional: NVIDIA FleX and Intel
+# XeSS are never included and never defaults; PhysX is the
+# source-built Apache-2.0 build only (no NVIDIA binary); Steam
+# Audio is the IPP-off source build (no Valve prebuilt binary).
+# Default physics stays Jolt; daslang defaults on with GDScript
+# alongside.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  editor:
+    uses: ./.github/workflows/build-linux.yml
+
+  native-basis:
+    uses: ./.github/workflows/native-basis.yml
+
+  native-daslang:
+    uses: ./.github/workflows/native-daslang.yml
+
+  native-fsr:
+    uses: ./.github/workflows/native-fsr.yml
+
+  native-manifold:
+    uses: ./.github/workflows/native-manifold.yml
+
+  native-physx:
+    uses: ./.github/workflows/native-physx.yml
+
+  native-quirrel:
+    uses: ./.github/workflows/native-quirrel.yml
+
+  native-synth:
+    uses: ./.github/workflows/native-synth.yml
+
+  steam-audio:
+    uses: ./.github/workflows/steam-audio.yml
+
+  pack:
+    needs:
+      - editor
+      - native-basis
+      - native-daslang
+      - native-fsr
+      - native-manifold
+      - native-physx
+      - native-quirrel
+      - native-synth
+      - steam-audio
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download heavy-backend artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lib*
+          path: heavy-backends
+
+      - name: Download editor artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: torkengine-linux-editor
+          path: editor-bin
+
+      - name: Pack heavy backends with manifest and checksums
+        run: |
+          set -eu
+          ls heavy-backends
+          {
+            echo "# TorkEngine heavy-backend pack (linux-x64)"
+            echo "# Built in CI from pinned sources; see docs/prebuilt.md"
+            echo "# FleX/XeSS are not included and are never defaults."
+            find heavy-backends -type f | sort
+          } > heavy-backends/MANIFEST.txt
+          tar -czf tork-heavy-backends-linux-x64.tar.gz heavy-backends
+          tar -czf torkengine-linux-editor.tar.gz editor-bin
+          sha256sum tork-heavy-backends-linux-x64.tar.gz \
+            torkengine-linux-editor.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload prebuilt release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: tork-prebuilt-release-assets
+          path: |
+            tork-heavy-backends-linux-x64.tar.gz
+            torkengine-linux-editor.tar.gz
+            SHA256SUMS.txt
