@@ -14,6 +14,12 @@ process.
 
 ### Added
 
+- Googlebook OS support: documented native development paths
+  (Android editor app; Linux x64/arm64 editor in the pKVM Linux
+  environment), Linux arm64 editor CI workflow, and
+  `googlebook-x86_64` / `googlebook-arm64` Module Hub platforms.
+  See `docs/googlebook.md`. Not yet verified on Googlebook hardware.
+
 - Tork Module Hub (`tork_hub`): module manifest format, dependency
   resolver, project lockfile (`tork.lock`), content-addressed offline
   cache with SHA-256 pin verification, editor download-on-demand dock.
