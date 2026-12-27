@@ -28,6 +28,12 @@ jobs:
   editor-windows:
     uses: ./.github/workflows/build-windows.yml
 
+  editor-linux-arm64:
+    uses: ./.github/workflows/build-linux-arm64.yml
+
+  editor-windows-arm64:
+    uses: ./.github/workflows/build-windows-arm64.yml
+
   native-basis:
     uses: ./.github/workflows/native-basis.yml
 
