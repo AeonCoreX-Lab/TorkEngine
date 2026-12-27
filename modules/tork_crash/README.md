@@ -48,6 +48,17 @@ TorkEngine — no upstream code, no upstream dependency:
  pending list, read, ack (delete after upload), and prune by
  count/bytes so a crash loop cannot fill the disk. Report ids
  that could escape the queue directory are rejected.
+- **Tork minidump container** (`report/minidump.rs`): own binary
+ crash snapshot (`TORKDMP1` magic, version, timestamp, TLV text
+ sections — meta/panic/backtrace/breadcrumbs/threads/modules/
+ tags — CRC-32 trailer, unknown sections skipped by the parser,
+ full parser + round-trip). The panic hook writes a `.dmp`
+ beside the `.json` report in the queue (`write_minidump`,
+ default on; queue prune counts dumps too). **NOT a Microsoft
+ MDMP minidump** — not readable by WinDbg/`minidump_stackwalk`,
+ no registers, no memory regions, no native stack unwinding;
+ backtrace is text only, captured in-hook (includes hook
+ frames). Panic-only: native crashes still produce no dump.
 - **Upload payload** (`upload.rs`): builds the HTTP request
  description only — method, URL, headers, redacted JSON body,
  timeout — plus a retry policy (exponential backoff with
@@ -82,7 +93,7 @@ No code from either project is copied or depended on here; this
 module is TorkEngine's own implementation under the crate's MIT
 licence.
 
-## Tests (17, all passing)
+## Tests (24, all passing)
 
 Deformation (8): falloff shape (near dents more than far, outside
 untouched), permanent accumulation + max clamp, stiffness scaling
@@ -96,6 +107,10 @@ only), queue atomic enqueue/pending/ack/prune, path-traversal
 rejection, consent + endpoint gates on payload building, retry
 backoff/status/`Retry-After` rules, panic hook install-once with
 a real caught panic landing in the queue, best-effort module list.
+
+Minidump (7): container round-trip (all sections), unknown-section
+skip, bad magic/version/CRC/truncation rejection, escaping,
+queue `.dmp` write + parse, corruption detection.
 
 ## Honest limits
 
@@ -114,10 +129,11 @@ a real caught panic landing in the queue, best-effort module list.
 - No Godot node wrapper yet; the caller maps physics contacts
  (default physics Jolt) to impact calls.
 - Reporting catches Rust panics only: no native crash capture
- (segfault/abort/GPU fault/OOM kill), no real minidumps, no
- stack unwinding, no symbolication, no out-of-process handler.
- A native crash still loses the report; that needs a separate
- handler process design.
+ (segfault/abort/GPU fault/OOM kill), no native minidump capture
+ (the `.dmp` is the Tork `TORKDMP1` container only, not MDMP,
+ no registers/memory), no stack unwinding, no symbolication,
+ no out-of-process handler. A native crash still loses the
+ report; that needs a separate handler process design.
 - Reporting sends nothing by itself: no HTTP client, no server,
  no grouping/dedup/fingerprinting of reports. Payload + retry
  policy only, consent-gated.
