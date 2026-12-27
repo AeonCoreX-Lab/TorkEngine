@@ -76,7 +76,7 @@ impl SoloudEngine {
  pub fn new(sample_rate: u32, channels: u32) -> Result<Self> {
  #[cfg(feature = "soloud-ffi")]
  {
- let ptr = unsafe { native::Soloud_create };
+ let ptr = unsafe { native::Soloud_create() };
  if ptr.is_null() {
  return Err(SoloudError::InitFailed);
  }
@@ -105,7 +105,7 @@ impl SoloudEngine {
  self.sample_rate
  }
  pub fn channels(&self) -> u32 {
- self.channels()
+ self.channels
  }
 
  /// Start a sample; returns the voice handle.
@@ -155,7 +155,7 @@ impl Sample {
  pub fn load_mem(bytes: Vec<u8>) -> Result<Self> {
  #[cfg(feature = "soloud-ffi")]
  {
- let ptr = unsafe { native::Wav_create };
+ let ptr = unsafe { native::Wav_create() };
  if ptr.is_null() {
  return Err(SoloudError::LoadFailed);
  }
@@ -169,9 +169,9 @@ impl Sample {
  // Wav_loadMem takes ownership of the buffer at the
  // pin; leak the Vec allocation into upstream rather
  // than double-freeing it on drop.
- let leaked = bytes.leak;
+ let leaked = bytes.leak();
  let _ = leaked;
- Ok(Self { ptr, _bytes: Vec::new })
+ Ok(Self { ptr, _bytes: Vec::new() })
  }
  #[cfg(not(feature = "soloud-ffi"))]
  {
