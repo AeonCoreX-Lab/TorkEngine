@@ -33,7 +33,7 @@ impl PhysXStyleWorld {
  }
  }
 
- pub fn earth -> Self {
+ pub fn earth() -> Self {
  Self::new(Vec3(0.0, -9.81, 0.0))
  }
 
