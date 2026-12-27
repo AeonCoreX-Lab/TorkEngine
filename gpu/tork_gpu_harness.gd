@@ -32,6 +32,36 @@ extends CompositorEffect
 @export var enable_hiz: bool = true
 @export var enable_foliage: bool = true
 @export var enable_particles: bool = true
+## Standard-frame passes wired 2026-12-27 (ocean/deform/GI/postfx/
+## FSR). Off by default so existing scenes keep their cost; turn on
+## per project (two-tier module rule: runtime toggle, no rebuild).
+@export var enable_ocean: bool = false
+@export var enable_deform: bool = false
+@export var enable_gi: bool = false
+@export var enable_postfx: bool = false
+@export var enable_upscale_fsr: bool = false
+
+@export_group("Ocean FFT")
+@export var ocean_size: int = 128
+@export var ocean_patch_size: float = 120.0
+@export var ocean_choppiness: float = 1.2
+@export var ocean_amplitude: float = 1.0
+@export var ocean_wind_speed: float = 12.0
+@export var ocean_wind_dir: Vector2 = Vector2(1.0, 0.3)
+
+@export_group("Deform field")
+@export var deform_size: int = 512
+@export var deform_max_depth: float = 0.5
+
+@export_group("GI / postfx / FSR")
+@export var gi_intensity: float = 0.35
+@export var gi_radius_px: float = 64.0
+@export var postfx_gi_strength: float = 0.6
+@export var postfx_sharpness: float = 0.5
+@export var postfx_contact_strength: float = 0.35
+@export var fsr_sharpness: float = 0.8
+@export var camera_near: float = 0.1
+@export var camera_far: float = 400.0
 
 @export_group("Foliage bend field")
 @export var foliage_grid: Vector2i = Vector2i(128, 128)
@@ -68,6 +98,25 @@ var _hiz_uniform_sets: Array[RID] = []
 var _hiz_source_size: Vector2i = Vector2i.ZERO
 var _cached_depth: RID
 
+# --- standard-frame pass resources (2026-12-27 wiring) ---
+var _set_cache: Dictionary = {}
+var _gi_texture: RID
+var _gi_size: Vector2i = Vector2i.ZERO
+var _postfx_work: RID
+var _fsr_sharpened: RID
+var _fsr_reactive: RID
+var _work_size: Vector2i = Vector2i.ZERO
+var _deform_texture: RID
+var _deform_stamps: Array = [] # Vector4 center_xy, radius, depth + darken in w2
+var _deform_stamp_darkens: Array[float] = []
+var _ocean_h0: RID
+var _ocean_spectra: Array[RID] = []
+var _ocean_spatial: Array[RID] = []
+var _ocean_ping: Array[RID] = []
+var _ocean_displacement: RID
+var _ocean_normal: RID
+var _ocean_built_size: int = 0
+
 var _time: float = 0.0
 var _last_ticks_msec: int = 0
 
@@ -76,6 +125,8 @@ func _init() -> void:
 	# After opaque geometry: depth is final, transparents still to come.
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
 	access_resolved_depth = true
+	access_resolved_color = true
+	needs_motion_vectors = true
 
 
 func _notification(what: int) -> void:
@@ -96,6 +147,14 @@ func _free_all() -> void:
 	_hiz_uniform_sets.clear()
 	_hiz_textures.clear()
 	_hiz_sizes.clear()
+	for rid in _set_cache.values():
+		_free_rid(rid)
+	_set_cache.clear()
+	for rid in [_gi_texture, _postfx_work, _fsr_sharpened, _fsr_reactive,
+			_deform_texture, _ocean_h0, _ocean_displacement, _ocean_normal]:
+		_free_rid(rid)
+	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
+		_free_rid(rid)
 	_free_rid(_foliage_uniform_set)
 	_free_rid(_particle_uniform_set)
 	_free_rid(_bend_buffer)
@@ -131,6 +190,59 @@ func get_particle_buffer() -> RID:
 ## displacement xz + velocity xz), for foliage vertex shaders.
 func get_bend_buffer() -> RID:
 	return _bend_buffer
+
+
+func get_gi_texture() -> RID:
+	return _gi_texture
+
+
+func get_deform_texture() -> RID:
+	return _deform_texture
+
+
+func get_ocean_displacement() -> RID:
+	return _ocean_displacement
+
+
+func get_ocean_normal() -> RID:
+	return _ocean_normal
+
+
+## Queue one deformation stamp (mud/snow track, crater) for the
+## next frame's deform pass. Center/radius in field texels.
+func queue_deform_stamp(center_texel: Vector2, radius_texel: float,
+		depth: float, darken: float) -> void:
+	_deform_stamps.append(Vector4(center_texel.x, center_texel.y, radius_texel, depth))
+	_deform_stamp_darkens.append(darken)
+
+
+func _make_texture(width: int, height: int,
+		format: RenderingDevice.DataFormat,
+		data: PackedByteArray = PackedByteArray()) -> RID:
+	var fmt := RDTextureFormat.new()
+	fmt.format = format
+	fmt.width = maxi(width, 1)
+	fmt.height = maxi(height, 1)
+	fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
+			| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
+			| RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+	if data.is_empty():
+		return _rd.texture_create(fmt, RDTextureView.new())
+	return _rd.texture_create(fmt, RDTextureView.new(), [data])
+
+
+## Uniform-set cache keyed by pass + bound RIDs, so per-frame pass
+## building never churns descriptor pools (Godot compositor docs).
+func _cached_set(pass_name: String, uniforms: Array) -> RID:
+	var key := pass_name
+	for u in uniforms:
+		key += "|" + str(u.get_ids())
+	if _set_cache.has(key):
+		return _set_cache[key]
+	var set_rid := _rd.uniform_set_create(uniforms, _shaders[pass_name], 0)
+	if set_rid.is_valid():
+		_set_cache[key] = set_rid
+	return set_rid
 
 
 func _compile_compute(path: String) -> RID:
@@ -276,9 +388,230 @@ func _step(pass_name: String, uniform_set: RID, push: PackedByteArray,
 	}
 
 
-## Build this frame's pass list in tork_gpu schedule order.
-func _build_pass_list(depth: RID, internal_size: Vector2i, dt: float) -> Array:
+
+func _ensure_screen_textures(internal_size: Vector2i) -> bool:
+	var gi_size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
+	if enable_gi and gi_size != _gi_size:
+		_free_rid(_gi_texture)
+		_gi_texture = _make_texture(gi_size.x, gi_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_gi_size = gi_size
+		if not _gi_texture.is_valid():
+			return false
+	if (enable_postfx or enable_upscale_fsr) and internal_size != _work_size:
+		for rid in [_postfx_work, _fsr_sharpened, _fsr_reactive]:
+			_free_rid(rid)
+		_postfx_work = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_fsr_sharpened = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_fsr_reactive = _make_texture(internal_size.x, internal_size.y,
+				RenderingDevice.DATA_FORMAT_R8_UNORM)
+		_work_size = internal_size
+		if not (_postfx_work.is_valid() and _fsr_sharpened.is_valid()
+				and _fsr_reactive.is_valid()):
+			return false
+	return true
+
+
+func _ensure_deform() -> bool:
+	if not enable_deform or _deform_texture.is_valid():
+		return true
+	if not _ensure_pipeline("deform_stamp", "deform_stamp.glsl"):
+		return false
+	_deform_texture = _make_texture(deform_size, deform_size,
+			RenderingDevice.DATA_FORMAT_R32G32_SFLOAT)
+	return _deform_texture.is_valid()
+
+
+## Deterministic Phillips-style h0(k) spectrum, generated once on
+## CPU (Tessendorf 2001): complex Gaussian weighted by the Phillips
+## spectrum. The evolve/IFFT/assemble stages run on GPU per frame.
+func _ocean_h0_data(n: int) -> PackedByteArray:
+	var data := PackedFloat32Array()
+	data.resize(n * n * 4)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x70AC
+	var wind := ocean_wind_dir.normalized()
+	var l0 := ocean_wind_speed * ocean_wind_speed / 9.81
+	for y in n:
+		for x in n:
+			var kx := (x if x < n / 2 else x - n) * TAU / ocean_patch_size
+			var ky := (y if y < n / 2 else y - n) * TAU / ocean_patch_size
+			var k := sqrt(kx * kx + ky * ky)
+			var amp := 0.0
+			if k > 1e-4:
+				var align := absf(Vector2(kx, ky).normalized().dot(wind))
+				amp = ocean_amplitude * exp(-1.0 / (k * l0 * k * l0)) \
+						/ (k * k * k * k) * align * align
+				amp = sqrt(maxf(amp, 0.0)) * 0.01
+			var i := (y * n + x) * 4
+			data[i] = rng.randfn(0.0, 1.0) * amp
+			data[i + 1] = rng.randfn(0.0, 1.0) * amp
+	return data.to_byte_array()
+
+
+func _ensure_ocean() -> bool:
+	if not enable_ocean:
+		return true
+	for pass_name in ["ocean_evolve", "ocean_ifft", "ocean_assemble"]:
+		if not _ensure_pipeline(pass_name, pass_name + ".glsl"):
+			return false
+	var n := clampi(ocean_size, 16, 256)
+	if _ocean_built_size == n and _ocean_h0.is_valid():
+		return true
+	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
+		_free_rid(rid)
+	_ocean_spectra.clear()
+	_ocean_spatial.clear()
+	_ocean_ping.clear()
+	_free_rid(_ocean_h0)
+	_free_rid(_ocean_displacement)
+	_free_rid(_ocean_normal)
+	_ocean_h0 = _make_texture(n, n, RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT,
+			_ocean_h0_data(n))
+	for i in 3:
+		_ocean_spectra.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+		_ocean_spatial.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+		_ocean_ping.append(_make_texture(n, n,
+				RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT))
+	_ocean_displacement = _make_texture(n, n,
+			RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
+	_ocean_normal = _make_texture(n, n,
+			RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT)
+	_ocean_built_size = n
+	return _ocean_h0.is_valid() and _ocean_displacement.is_valid()
+
+
+func _ocean_push(axis: float) -> PackedByteArray:
+	return PackedFloat32Array([
+		float(_ocean_built_size), ocean_patch_size, _time, ocean_choppiness,
+		axis, ocean_wind_speed, ocean_wind_dir.x, ocean_wind_dir.y,
+	]).to_byte_array()
+
+
+func _ocean_steps() -> Array:
 	var steps: Array = []
+	var n := _ocean_built_size
+	var evolve_set := _cached_set("ocean_evolve", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_h0),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[0]),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[1]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spectra[2]),
+	])
+	steps.append(_step("ocean_evolve", evolve_set, _ocean_push(ocean_amplitude),
+			_groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), false))
+	for field in 3:
+		var row_set := _cached_set("ocean_ifft", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spectra[field]),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_ping[field]),
+		])
+		steps.append(_step("ocean_ifft", row_set, _ocean_push(0.0),
+				Vector3i(n, 1, 1), true))
+		var col_set := _cached_set("ocean_ifft", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_ping[field]),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_spatial[field]),
+		])
+		steps.append(_step("ocean_ifft", col_set, _ocean_push(1.0),
+				Vector3i(n, 1, 1), true))
+	var assemble_set := _cached_set("ocean_assemble", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[0]),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[1]),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, _ocean_spatial[2]),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_displacement),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _ocean_normal),
+	])
+	steps.append(_step("ocean_assemble", assemble_set, _ocean_push(ocean_amplitude),
+			_groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), true))
+	if (enable_gi or enable_postfx or enable_upscale_fsr) \
+			and color.is_valid() and _ensure_screen_textures(internal_size):
+		var screen_groups := _groups(
+				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
+		if enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
+			var gi_set := _cached_set("gi_update", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
+			])
+			var gi_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				float(_gi_size.x), float(_gi_size.y),
+				gi_intensity, gi_radius_px, 0.05, 0.0,
+			]).to_byte_array()
+			steps.append(_step("gi_update", gi_set, gi_push,
+					_groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
+					false))
+		if enable_postfx and enable_gi \
+				and _ensure_pipeline("postfx", "postfx.glsl") \
+				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+			var postfx_set := _cached_set("postfx", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, _gi_texture),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _postfx_work),
+			])
+			var postfx_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				postfx_gi_strength, postfx_sharpness,
+				postfx_contact_strength, 0.0, 0.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("postfx", postfx_set, postfx_push,
+					screen_groups, enable_gi))
+			var blit_set := _cached_set("upscale_blit", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _postfx_work),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+			])
+			steps.append(_step("upscale_blit", blit_set, PackedByteArray(),
+					screen_groups, true))
+		if enable_upscale_fsr and velocity.is_valid() \
+				and _ensure_pipeline("upscale_fsr", "upscale_fsr.glsl") \
+				and _ensure_pipeline("upscale_blit", "upscale_blit.glsl"):
+			var fsr_set := _cached_set("upscale_fsr", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+				_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, velocity),
+				_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_sharpened),
+				_uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _fsr_reactive),
+			])
+			var fsr_push := PackedFloat32Array([
+				float(internal_size.x), float(internal_size.y),
+				float(internal_size.x), float(internal_size.y),
+				fsr_sharpness, 1.0, 1.0, 1.0,  # sharp, reactive, mv scale xy
+				camera_near, camera_far, 2.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("upscale_fsr", fsr_set, fsr_push,
+					screen_groups, enable_postfx))
+			var fsr_blit_set := _cached_set("upscale_blit", [
+				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _fsr_sharpened),
+				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+			])
+			steps.append(_step("upscale_blit", fsr_blit_set, PackedByteArray(),
+					screen_groups, true))
+	return steps
+
+
+## Build this frame's pass list in tork_gpu schedule order.
+func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
+	var steps: Array = []
+	if enable_ocean and _ensure_ocean():
+		steps.append_array(_ocean_steps())
+	if enable_deform and _ensure_deform() and not _deform_stamps.is_empty():
+		var deform_set := _cached_set("deform_stamp", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
+		])
+		for i in _deform_stamps.size():
+			var s: Vector4 = _deform_stamps[i]
+			var push := PackedFloat32Array([
+				s.x, s.y, s.z, s.z, s.w,
+				_deform_stamp_darkens[i], deform_max_depth, 0.0,
+			]).to_byte_array()
+			steps.append(_step("deform_stamp", deform_set, push,
+					_groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
+					i > 0))
+		_deform_stamps.clear()
+		_deform_stamp_darkens.clear()
 	if enable_hiz and _ensure_hiz(depth, internal_size):
 		for level in _hiz_textures.size():
 			var src_size := internal_size if level == 0 else _hiz_sizes[level - 1]
@@ -345,6 +678,8 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if internal_size.x == 0 or internal_size.y == 0:
 		return
 	var depth := buffers.get_depth_texture()
+	var color := buffers.get_color_texture()
+	var velocity := buffers.get_velocity_texture()
 	if enable_hiz and not depth.is_valid():
 		return
 	if not _ensure_simulation_buffers():
@@ -358,7 +693,7 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	_time += dt
 
 	_upload_interactors()
-	var steps := _build_pass_list(depth, internal_size, dt)
+	var steps := _build_pass_list(depth, color, velocity, internal_size, dt)
 	if steps.is_empty():
 		return
 
@@ -371,7 +706,8 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 		_rd.compute_list_bind_compute_pipeline(compute_list, step["pipeline"])
 		_rd.compute_list_bind_uniform_set(compute_list, step["uniform_set"], 0)
 		var push: PackedByteArray = step["push"]
-		_rd.compute_list_set_push_constant(compute_list, push, push.size())
+		if not push.is_empty():
+			_rd.compute_list_set_push_constant(compute_list, push, push.size())
 		var groups: Vector3i = step["groups"]
 		_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
 	_rd.compute_list_end()
