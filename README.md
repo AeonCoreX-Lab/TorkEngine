@@ -15,7 +15,8 @@
 
 > **Status: under active construction.** The editor build,
 > module test suite, and Linux/Windows/Android export pipeline have been
-> verified in CI, and a headless playable slice runs through real Jolt
+> verified in CI; macOS arm64 (Apple Silicon) editor + export template
+> build in CI on the `macos-15` arm64 runner, and a headless playable slice runs through real Jolt
 > physics, and the GPU phone-test scene holds 60 FPS on a real Redmi
 > 15C (mobile and balanced tiers, Mobile renderer). This is a
 > pre-release engine, not a finished product: some optional native
@@ -275,8 +276,10 @@ What is **not** done or not yet verified, stated plainly (detail:
 - **Exports are verified as CI artifacts, and the playable slice APK
  has been installed and playtested on a real Android phone.** The
  branded editor binary is re-run verified in CI and the editor docks
- are screenshot-checked; a full human editor session and Windows/macOS
- branded builds are still unverified.
+ are screenshot-checked; a full human editor session and Windows/macOS x86_64
+ branded builds are still unverified. macOS arm64 builds are
+ unsigned/not notarized yet (Gatekeeper right-click Open may be
+ needed) and the heavy-backend prebuilt pack is Linux x64 only.
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
  test vectors); key management is queued. Do not treat it as
  production-grade security yet.
