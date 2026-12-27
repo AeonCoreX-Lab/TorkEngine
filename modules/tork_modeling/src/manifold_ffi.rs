@@ -144,7 +144,7 @@ impl Solid {
  #[cfg(feature = "manifold-ffi")]
  {
  Self::wrap(unsafe {
- native::manifold_sphere(radius as f64, std::ptr::null())
+ native::manifold_sphere(radius as f64, std::ptr::null)
  })
  }
  #[cfg(not(feature = "manifold-ffi"))]
@@ -168,7 +168,7 @@ impl Solid {
  mesh.positions.len(),
  3,
  mesh.indices.as_ptr(),
- mesh.triangle_count(),)
+ mesh.triangle_count,)
  };
  if gl.is_null() {
  return Err(ManifoldError::Empty);
@@ -289,9 +289,9 @@ impl Solid {
  mesh.normals.push([0.0, 1.0, 0.0]);
  }
  mesh.indices.extend_from_slice(tris);
- mesh.recompute_normals();
+ mesh.recompute_normals;
  Ok(mesh)
- })();
+ });
  unsafe { native::manifold_delete_meshgl(gl) };
  result
  }
@@ -311,8 +311,8 @@ pub fn error_string(status: i32) -> Option<String> {
  None
  } else {
  Some(unsafe { std::ffi::CStr::from_ptr(p) }
-.to_string_lossy()
-.into_owned())
+.to_string_lossy
+.into_owned,)
  }
  }
  #[cfg(not(feature = "manifold-ffi"))]
