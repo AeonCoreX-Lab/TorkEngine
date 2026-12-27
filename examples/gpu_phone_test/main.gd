@@ -103,6 +103,16 @@ func _build_world() -> void:
 				-30.0 + float(i % 8) * 8.0, height * 0.5,
 				-24.0 + float(i / 8) * 12.0)
 		add_child(mesh_instance)
+		# Collision body matching the mesh: without it the player
+		# falls/runs through boxes (phone test bug 2026-12-27).
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = mesh.size
+		shape.shape = box
+		body.add_child(shape)
+		body.position = mesh_instance.position
+		add_child(body)
 
 
 func _build_player() -> void:
@@ -125,6 +135,8 @@ func _build_player() -> void:
 	body.position.y = 0.8
 	_player.add_child(body)
 	_player.position = Vector3(0.0, 0.1, 10.0)
+	_player.floor_snap_length = 0.4
+	_player.floor_block_on_wall = true
 	add_child(_player)
 
 
