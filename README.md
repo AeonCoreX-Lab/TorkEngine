@@ -276,8 +276,9 @@ What is **not** done or not yet verified, stated plainly (detail:
 - **Exports are verified as CI artifacts, and the playable slice APK
  has been installed and playtested on a real Android phone.** The
  branded editor binary is re-run verified in CI and the editor docks
- are screenshot-checked; a full human editor session and Windows/macOS x86_64
- branded builds are still unverified. macOS arm64 builds are
+ are screenshot-checked; a full human editor session and macOS x86_64
+ branded builds are still unverified; Windows x86_64 editor +
+ template build in CI on `windows-2022`. macOS arm64 builds are
  unsigned/not notarized yet (Gatekeeper right-click Open may be
  needed) and the heavy-backend prebuilt pack is Linux x64 only.
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
