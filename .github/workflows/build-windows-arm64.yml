@@ -1,0 +1,68 @@
+name: build-windows-arm64
+# Manual only: a full editor + template build is heavy.
+on:
+  workflow_dispatch:
+  workflow_call:
+jobs:
+  build:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install scons
+        run: pip install scons
+      - name: Fetch pinned upstream
+        shell: bash
+        run: sh scripts/fetch-upstream.sh
+      - name: Apply TorkEngine patches
+        shell: bash
+        run: sh -x scripts/apply-patches.sh
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-windows-arm64-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+      - name: Build editor + release template (arm64)
+        shell: bash
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
+        run: sh scripts/build-windows-arm64.sh
+      - name: Package editor + template
+        shell: bash
+        run: |
+          set -eu
+          ls upstream/bin/
+          EDITOR_BIN=$(ls upstream/bin/tork*editor*.exe | head -1)
+          TEMPLATE_BIN=$(ls upstream/bin/*template_release*.exe | head -1)
+          echo "editor: $EDITOR_BIN template: $TEMPLATE_BIN"
+          mkdir -p torkengine-windows-editor
+          cp "$EDITOR_BIN" torkengine-windows-editor/TorkEngine.exe
+          cp "$TEMPLATE_BIN" windows-template.exe
+          7z a -tzip torkengine-windows-arm64-editor.zip torkengine-windows-editor/TorkEngine.exe
+          7z a -tzip windows-arm64-template.zip windows-template.exe
+          sha256sum torkengine-windows-arm64-editor.zip windows-arm64-template.zip
+      - name: Verify branding + headless smoke
+        shell: bash
+        run: |
+          BIN=torkengine-windows-editor/TorkEngine.exe
+          "$BIN" --headless --version
+          "$BIN" --headless --help > /tmp/help.txt 2>&1 || true
+          grep -q 'TorkEngine' /tmp/help.txt
+          grep -q 'AeonCoreX (TorkEngine)' /tmp/help.txt
+          echo "BRANDING OK windows x64"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust ECS (dll) + smoke
+        shell: bash
+        run: |
+          sh scripts/build-ecs.sh
+          ls modules/tork_ecs/bin/
+          sh scripts/install-ecs.sh examples/smoke
+          torkengine-windows-editor/TorkEngine.exe --headless --import --path examples/smoke || true
+          torkengine-windows-editor/TorkEngine.exe --headless --path examples/smoke --quit-after 5
+          echo "WINDOWS_ARM64_SMOKE_OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torkengine-windows-arm64
+          path: |
+            torkengine-windows-arm64-editor.zip
+            windows-arm64-template.zip
