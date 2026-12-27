@@ -14,12 +14,16 @@ process.
 
 ### Added
 
+- Tork Module Hub (`tork_hub`): module manifest format, dependency
+  resolver, project lockfile (`tork.lock`), content-addressed offline
+  cache with SHA-256 pin verification, editor download-on-demand dock.
+
 - Patch-layer engine foundation on a pinned Godot 4.8 upstream
   (`upstream.json`), with TorkEngine branding (name, logo, splash, binary
   name) applied from `patches/` and `branding/`.
 - Own Rust ECS (`tork_ecs`) with archetype storage, cached queries,
   parallel scheduling, change detection, and editor snapshot export.
-- Modular Gem registry (88 modules) with two-tier toggles: heavy native
+- Modular Gem registry (89 modules) with two-tier toggles: heavy native
   backends behind compile-time flags, ordinary modules toggled at runtime;
   exports include only enabled modules.
 - Physics backends: Jolt by default; Rapier, Avian, Bullet,
