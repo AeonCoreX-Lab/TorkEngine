@@ -36,8 +36,15 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
   https://github.com/Raikiri/RadianceCascadesPaper/raw/refs/heads/main/out_latexmk2/RadianceCascades.pdf
 - AMD FidelityFX CAS/FSR documentation — contrast-adaptive
   sharpening idea; shader here is an own RCAS-style implementation,
-  not AMD code. FSR 3.1 SDK temporal dispatch still queued
-  (Windows-only shader compiler + native handle).
+  not AMD code. The FSR 3.1 SDK temporal dispatch itself is
+  proven on Mesa lavapipe (CPU Vulkan) in the `native-fsr`
+  workflow — component + Vulkan backend source-built, shader
+  blobs from TorkEngine's own generator
+  (`modules/tork_upscale/native/gen_fsr_blobs.py`), two-frame
+  dispatch + readback. Wiring it into this harness still needs
+  native Vulkan handles from RenderingDevice
+  (GDExtension/upstream patch), and lavapipe is not a real-GPU
+  visual or performance proof.
 
 ## Verification
 
