@@ -7,7 +7,11 @@
 //! thermal buoyancy, optional vorticity confinement, box/sphere
 //! emitters, an obstacle mask, and a Jacobi pressure projection for
 //! approximate incompressibility. Deterministic for a fixed step
-//! sequence (fixed loop order, no randomness, no wall clock).
+//! sequence (no randomness, no wall clock) and bitwise identical
+//! at any thread count: every kernel is slab-parallel over
+//! independent output cells (`FlowSettings::threads`, 0 = auto).
+//! Scratch buffers are reused, so stepping allocates nothing
+//! after the first step.
 //!
 //! Licence caution: this is TorkEngine's own implementation from
 //! the published grid-fluid method (Stam's stable fluids; Fedkiw,
@@ -17,8 +21,8 @@
 //! or copied here. Any future Flow integration would need its own
 //! licence review and explicit opt-in.
 //!
-//! Honest status: CPU reference implementation, single-threaded
-//! `f32`, closed-box domain, collocated grid (not MAC/staggered),
+//! Honest status: CPU implementation, multithreaded `f32`,
+//! closed-box domain, collocated grid (not MAC/staggered),
 //! no fuel/combustion chemistry, no rendering (sample the fields
 //! however you like), no GPU compute port yet (same math, queued).
 //! See README.
@@ -29,6 +33,7 @@ pub mod math;
 
 mod advect;
 mod forces;
+mod parallel;
 mod pressure;
 mod sim;
 
