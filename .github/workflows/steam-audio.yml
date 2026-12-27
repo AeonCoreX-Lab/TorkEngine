@@ -8,142 +8,142 @@ name: steam-audio
 # (and Embree/Radeon Rays/TrueAudio Next), then verifies the
 # resulting libphonon has no IPP linkage.
 on:
- workflow_dispatch:
- push:
- paths:
- - ".github/workflows/steam-audio.yml"
- - "modules/tork_audio_spatial/**"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/steam-audio.yml"
+      - "modules/tork_audio_spatial/**"
 permissions:
- contents: read
+  contents: read
 concurrency:
- group: steam-audio
- cancel-in-progress: false
+  group: steam-audio
+  cancel-in-progress: false
 jobs:
- build-and-link-test:
- # Pinned runner image, never ubuntu-latest: the native build
- # must stay reproducible against a known toolchain/glibc.
- runs-on: ubuntu-24.04
- timeout-minutes: 60
- env:
- # Steam Audio v4.8.1 pin (tag + commit, verified
- # in docs/step-b-verification.md).
- STEAM_AUDIO_COMMIT: 0da18255cca520771f363ee01f100572b39a308e
- # Pinned old FlatBuffers fails on GCC 13: -Werror=stringop-overflow
- # false positive in reflection.cpp (verified locally).
- CXXFLAGS: -Wno-error=stringop-overflow -Wno-error=maybe-uninitialized
- steps:
- - uses: actions/checkout@v4
+  build-and-link-test:
+    # Pinned runner image, never ubuntu-latest: the native build
+    # must stay reproducible against a known toolchain/glibc.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Steam Audio v4.8.1 pin (tag + commit, verified
+      # in docs/step-b-verification.md).
+      STEAM_AUDIO_COMMIT: 0da18255cca520771f363ee01f100572b39a308e
+      # Pinned old FlatBuffers fails on GCC 13: -Werror=stringop-overflow
+      # false positive in reflection.cpp (verified locally).
+      CXXFLAGS: -Wno-error=stringop-overflow -Wno-error=maybe-uninitialized
+    steps:
+      - uses: actions/checkout@v4
 
- - name: Fetch Steam Audio v4.8.1 source (pinned commit)
- uses: actions/checkout@v4
- with:
- repository: ValveSoftware/steam-audio
- ref: ${{ env.STEAM_AUDIO_COMMIT }}
- path: steam-audio-src
+      - name: Fetch Steam Audio v4.8.1 source (pinned commit)
+        uses: actions/checkout@v4
+        with:
+          repository: ValveSoftware/steam-audio
+          ref: ${{ env.STEAM_AUDIO_COMMIT }}
+          path: steam-audio-src
 
- - name: Install build dependencies
- run: |
- sudo apt-get update
- sudo apt-get install -y build-essential cmake python3
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake python3
 
- - name: Fetch Steam Audio dependencies (minimal set only)
- working-directory: steam-audio-src/core/build
- # Minimal build needs only FlatBuffers, PFFFT, zlib and
- # MySOFA (core/CMakeLists.txt REQUIRED packages). Fetching
- # everything also pulls IPP/Embree/ISPC, which the minimal
- # profile disables and whose downloads failed in CI.
- run: |
- set -o pipefail
- for dep in flatbuffers pffft zlib mysofa; do
- echo "=== dependency: $dep"
- ok=0
- for attempt in 1 2 3; do
- if python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log; then ok=1; break; fi
- echo "retry $dep (attempt $attempt failed)"
- sleep 10
- done
- if [ "$ok" != 1 ]; then
- echo "::error::dependency $dep failed; tail:"
- tail -30 deps.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- fi
- done
+      - name: Fetch Steam Audio dependencies (minimal set only)
+        working-directory: steam-audio-src/core/build
+        # Minimal build needs only FlatBuffers, PFFFT, zlib and
+        # MySOFA (core/CMakeLists.txt REQUIRED packages). Fetching
+        # everything also pulls IPP/Embree/ISPC, which the minimal
+        # profile disables and whose downloads failed in CI.
+        run: |
+          set -o pipefail
+          for dep in flatbuffers pffft zlib mysofa; do
+            echo "=== dependency: $dep"
+            ok=0
+            for attempt in 1 2 3; do
+              if python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log; then ok=1; break; fi
+              echo "retry $dep (attempt $attempt failed)"
+              sleep 10
+            done
+            if [ "$ok" != 1 ]; then
+              echo "::error::dependency $dep failed; tail:"
+              tail -30 deps.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
+          done
 
- - name: Verify fetched dependencies layout
- run: |
- for d in flatbuffers pffft zlib mysofa; do
- echo "=== deps/$d"; find "steam-audio-src/core/deps/$d" -maxdepth 3 | head -20
- done
- test -f steam-audio-src/core/deps/mysofa/include/mysofa.h
+      - name: Verify fetched dependencies layout
+        run: |
+          for d in flatbuffers pffft zlib mysofa; do
+            echo "=== deps/$d"; find "steam-audio-src/core/deps/$d" -maxdepth 3 | head -20
+          done
+          test -f steam-audio-src/core/deps/mysofa/include/mysofa.h
 
- - name: Build libphonon from source (IPP off, minimal profile)
- working-directory: steam-audio-src/core/build
- # Direct cmake instead of build.py --minimal: AVX must be
- # off because upstream adds -fabi-version=6 with AVX, which
- # breaks GCC 13 libstdc++ <future> (verified locally).
- run: |
- set -o pipefail
- { cmake -S.. -B. -DCMAKE_BUILD_TYPE=Release \
- -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/steam-audio-src/core/bin" \
- -DSTEAMAUDIO_BUILD_ITESTS=FALSE -DSTEAMAUDIO_BUILD_BENCHMARKS=FALSE \
- -DSTEAMAUDIO_BUILD_SAMPLES=FALSE -DSTEAMAUDIO_BUILD_DOCS=FALSE \
- -DSTEAMAUDIO_ENABLE_IPP=FALSE -DSTEAMAUDIO_ENABLE_EMBREE=FALSE \
- -DSTEAMAUDIO_ENABLE_RADEONRAYS=FALSE -DSTEAMAUDIO_ENABLE_TRUEAUDIONEXT=FALSE \
- -DSTEAMAUDIO_ENABLE_AVX=FALSE \
- && cmake --build. --parallel 4 && cmake --install.; } 2>&1 | tee build.log || {
- echo "::error::libphonon build failed; tail:"
- grep -m 20 -E 'error:|Error' build.log | while IFS= read -r line; do echo "::error::$line"; done
- exit 1
- }
+      - name: Build libphonon from source (IPP off, minimal profile)
+        working-directory: steam-audio-src/core/build
+        # Direct cmake instead of build.py --minimal: AVX must be
+        # off because upstream adds -fabi-version=6 with AVX, which
+        # breaks GCC 13 libstdc++ <future> (verified locally).
+        run: |
+          set -o pipefail
+          { cmake -S .. -B . -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/steam-audio-src/core/bin" \
+              -DSTEAMAUDIO_BUILD_ITESTS=FALSE -DSTEAMAUDIO_BUILD_BENCHMARKS=FALSE \
+              -DSTEAMAUDIO_BUILD_SAMPLES=FALSE -DSTEAMAUDIO_BUILD_DOCS=FALSE \
+              -DSTEAMAUDIO_ENABLE_IPP=FALSE -DSTEAMAUDIO_ENABLE_EMBREE=FALSE \
+              -DSTEAMAUDIO_ENABLE_RADEONRAYS=FALSE -DSTEAMAUDIO_ENABLE_TRUEAUDIONEXT=FALSE \
+              -DSTEAMAUDIO_ENABLE_AVX=FALSE \
+            && cmake --build . --parallel 4 && cmake --install . ; } 2>&1 | tee build.log || {
+            echo "::error::libphonon build failed; tail:"
+            grep -m 20 -E 'error:|Error' build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
- - name: Locate libphonon and verify no IPP linkage
- id: phonon
- run: |
- set -euo pipefail
- LIB="$(find steam-audio-src -name 'libphonon.so' -type f | head -n 1)"
- if [ -z "$LIB" ]; then
- echo "::error::libphonon.so not found after Steam Audio build"
- find steam-audio-src -name '*phonon*' | head -n 50
- exit 1
- fi
- echo "built: $LIB"
- # The C API symbols tork_audio_spatial binds must exist.
- for sym in iplContextCreate iplHRTFCreate \
- iplBinauralEffectCreate iplDirectEffectCreate; do
- nm -D --defined-only "$LIB" | grep -q " $sym\$" \
- || { echo "::error::$sym missing from libphonon"; exit 1; }
- done
- # IPP must not be linked: no IPP shared libs, no
- # undefined IPP symbols.
- if ldd "$LIB" | grep -qi 'ipp'; then
- echo "::error::libphonon links Intel IPP; minimal/IPP-off build failed"
- ldd "$LIB"
- exit 1
- fi
- if nm -D --undefined-only "$LIB" | grep -qiE ' (ipps|ippi|ippcore)'; then
- echo "::error::libphonon references Intel IPP symbols"
- exit 1
- fi
- mkdir -p phonon-artifact
- cp "$LIB" phonon-artifact/
- # Apache-2.0 attribution travels with the binary.
- cp steam-audio-src/LICENSE.md phonon-artifact/ 2>/dev/null || true
- cp steam-audio-src/core/THIRDPARTY.md phonon-artifact/ 2>/dev/null || true
- ls -la phonon-artifact
- echo "lib_dir=$GITHUB_WORKSPACE/phonon-artifact" >> "$GITHUB_OUTPUT"
+      - name: Locate libphonon and verify no IPP linkage
+        id: phonon
+        run: |
+          set -euo pipefail
+          LIB="$(find steam-audio-src -name 'libphonon.so' -type f | head -n 1)"
+          if [ -z "$LIB" ]; then
+            echo "::error::libphonon.so not found after Steam Audio build"
+            find steam-audio-src -name '*phonon*' | head -n 50
+            exit 1
+          fi
+          echo "built: $LIB"
+          # The C API symbols tork_audio_spatial binds must exist.
+          for sym in iplContextCreate iplHRTFCreate \
+                     iplBinauralEffectCreate iplDirectEffectCreate; do
+            nm -D --defined-only "$LIB" | grep -q " $sym\$" \
+              || { echo "::error::$sym missing from libphonon"; exit 1; }
+          done
+          # IPP must not be linked: no IPP shared libs, no
+          # undefined IPP symbols.
+          if ldd "$LIB" | grep -qi 'ipp'; then
+            echo "::error::libphonon links Intel IPP; minimal/IPP-off build failed"
+            ldd "$LIB"
+            exit 1
+          fi
+          if nm -D --undefined-only "$LIB" | grep -qiE ' (ipps|ippi|ippcore)'; then
+            echo "::error::libphonon references Intel IPP symbols"
+            exit 1
+          fi
+          mkdir -p phonon-artifact
+          cp "$LIB" phonon-artifact/
+          # Apache-2.0 attribution travels with the binary.
+          cp steam-audio-src/LICENSE.md phonon-artifact/ 2>/dev/null || true
+          cp steam-audio-src/core/THIRDPARTY.md phonon-artifact/ 2>/dev/null || true
+          ls -la phonon-artifact
+          echo "lib_dir=$GITHUB_WORKSPACE/phonon-artifact" >> "$GITHUB_OUTPUT"
 
- - uses: actions/upload-artifact@v4
- with:
- name: libphonon-linux-x64-steam-audio-v4.8.1-ipp-off
- path: phonon-artifact/
- if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libphonon-linux-x64-steam-audio-v4.8.1-ipp-off
+          path: phonon-artifact/
+          if-no-files-found: error
 
- - name: Install Rust
- uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
- - name: Link-test tork_audio_spatial (steam-audio feature, opt-in)
- working-directory: modules/tork_audio_spatial
- env:
- TORK_STEAM_AUDIO_LIB_DIR: ${{ steps.phonon.outputs.lib_dir }}
- LD_LIBRARY_PATH: ${{ steps.phonon.outputs.lib_dir }}
- run: cargo test --features steam-audio
+      - name: Link-test tork_audio_spatial (steam-audio feature, opt-in)
+        working-directory: modules/tork_audio_spatial
+        env:
+          TORK_STEAM_AUDIO_LIB_DIR: ${{ steps.phonon.outputs.lib_dir }}
+          LD_LIBRARY_PATH: ${{ steps.phonon.outputs.lib_dir }}
+        run: cargo test --features steam-audio
