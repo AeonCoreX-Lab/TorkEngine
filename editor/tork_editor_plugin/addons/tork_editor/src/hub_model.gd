@@ -6,7 +6,10 @@ extends RefCounted
 ## produces the download-on-demand action list the hub dock shows.
 ## Pure logic, no network and no file writes: downloading itself
 ## is done by the hub tooling, which verifies every pack against
-## the lockfile SHA-256 pin before it enters the cache.
+## the lockfile SHA-256 pin before it enters the cache. It also
+## parses the decentralised Tork Store index (index.json from the
+## tork-store repository, docs/asset-store.md) for the dock's
+## browse view.
 
 ## Returns {ok: bool, error: String, engine: String,
 ## platform: String, modules: Array[Dictionary]} where each module
@@ -84,3 +87,43 @@ static func summary(actions: Array) -> String:
 	if downloads == 0:
 		return "All %d locked modules are available offline." % actions.size()
 	return "%d module pack(s) to download, %d already cached." % [downloads, cached]
+
+
+## Parses a Tork Store index.json document. Returns
+## {ok: bool, error: String, packages: Array[Dictionary]} where
+## each package is {name, title, kind, description, licence,
+## version, distribution, repository, never_default}.
+static func parse_store_index(text: String) -> Dictionary:
+	var result := {"ok": false, "error": "", "packages": []}
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		result.error = "store index is not a JSON object"
+		return result
+	if int(parsed.get("schema", 0)) != 1:
+		result.error = "unsupported store index schema"
+		return result
+	for entry in parsed.get("packages", []):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var pkg: Dictionary = entry.get("package", {})
+		var versions: Array = entry.get("versions", [])
+		var latest: Dictionary = {}
+		if not versions.is_empty():
+			latest = versions[versions.size() - 1]
+		var policy: Dictionary = entry.get("policy", {})
+		var source: Dictionary = entry.get("source", {})
+		if String(pkg.get("name", "")).is_empty():
+			continue
+		result.packages.append({
+			"name": String(pkg.get("name", "")),
+			"title": String(pkg.get("title", pkg.get("name", ""))),
+			"kind": String(pkg.get("kind", "")),
+			"description": String(pkg.get("description", "")),
+			"licence": String(pkg.get("licence", "")),
+			"version": String(latest.get("version", "")),
+			"distribution": String(latest.get("distribution", "")),
+			"repository": String(source.get("repository", "")),
+			"never_default": bool(policy.get("never_default", false)),
+		})
+	result.ok = true
+	return result
