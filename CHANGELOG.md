@@ -41,6 +41,6 @@ process.
 
 ### Notes
 
-- Real-GPU visual verification and phone playtesting are still in
-  progress; module maturity varies and is tracked honestly in
-  `docs/production-readiness.md`.
+- Real-GPU visual verification is still in progress; phone
+  playtesting of the playable slice is done. Module maturity varies
+  and is tracked honestly in `docs/production-readiness.md`.
