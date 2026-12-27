@@ -43,11 +43,11 @@ jobs:
         run: sh scripts/build-android-editor.sh
       - name: Verify APK branding
         run: |
-          APK=$(ls upstream/bin/android_editor.apk upstream/bin/*editor*.apk | head -1)
+          APK=$(find upstream/bin -name "*.apk" | head -1)
           echo "apk: $APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK" | grep -E "package:|application-label:" || \
           "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "$APK" | grep -E "package:|application-label:"
       - uses: actions/upload-artifact@v4
         with:
           name: torkengine-android-editor
-          path: upstream/bin/*editor*.apk
+          path: upstream/bin/android_editor_builds/*.apk
