@@ -45,6 +45,9 @@ process.
 
 ### Notes
 
-- Real-GPU visual verification is still in progress; phone
-  playtesting of the playable slice is done. Module maturity varies
-  and is tracked honestly in `docs/production-readiness.md`.
+- GPU phone-test scene verified on a real Redmi 15C through the
+  Mobile renderer: 60 FPS on the mobile and balanced scalability
+  tiers, collision and orb collection working. FSR 3.1 SDK temporal
+  dispatch is proven in-engine on lavapipe; SDK dispatch on a real
+  GPU is still queued. Module maturity varies and is tracked
+  honestly in `docs/production-readiness.md`.
