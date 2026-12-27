@@ -281,7 +281,7 @@ What is **not** done or not yet verified, stated plainly (detail:
 ## Licence and attribution
 
 TorkEngine's own work (patches, branding, scripts, docs, modules) is
-**MIT licensed, © 2026 AeonCoreX** — see [`LICENSE.md`](LICENSE.md).
+**MIT licensed, © 2026 AeonCoreX** — see [`LICENSE`](LICENSE).
 
 The Godot Engine foundation is also **MIT licensed** — © 2014-present
 Godot Engine contributors, © 2007-2014 Juan Linietsky and Ariel
