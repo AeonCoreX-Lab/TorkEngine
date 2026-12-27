@@ -346,3 +346,7 @@ patches/ numbered patches over pinned Godot upstream
 scripts/ fetch / apply / build / smoke / export / asset pipeline
 upstream.json pinned Godot tag + commit
 ```
+
+## Built by
+
+TorkEngine is built by **AeonCoreX** — core developer [cybernahid-dev](https://github.com/cybernahid-dev) (Nahid Hasan, Bangladesh).
