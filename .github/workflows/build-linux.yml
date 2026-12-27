@@ -2,6 +2,7 @@ name: build-linux
 # Manual only: a full Godot editor build is heavy; do not burn minutes on push.
 on:
   workflow_dispatch:
+  workflow_call:
 jobs:
   build:
     runs-on: ubuntu-24.04
