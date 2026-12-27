@@ -3,10 +3,36 @@ name = "tork_net"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Reliable/unreliable UDP channel for TorkEngine: sequence numbers, selective acks, retransmission, fragmentation, basic congestion window"
+description = "Reliable/unreliable UDP channel for TorkEngine: sequence numbers, selective acks, retransmission, fragmentation, congestion window, Noise IK authenticated encryption, relay forwarding"
 
-# Zero external dependencies: std only (UdpSocket for the real transport).
+# The reliable-UDP core and the relay are std-only. The `secure`
+# feature (default) adds authenticated encryption built exclusively
+# on proven crates — no hand-rolled cryptography:
+#   chacha20poly1305  Apache-2.0 OR MIT   (RFC 8439 AEAD)
+#   x25519-dalek      BSD-3-Clause        (RFC 7748 X25519)
+#   hkdf, sha2        MIT OR Apache-2.0   (RFC 5869 / FIPS 180-4)
+#   rand_core         MIT OR Apache-2.0   (OS CSPRNG access)
+# Build with --no-default-features for the zero-dependency core.
+[features]
+default = ["secure"]
+secure = [
+    "dep:chacha20poly1305",
+    "dep:x25519-dalek",
+    "dep:hkdf",
+    "dep:sha2",
+    "dep:rand_core",
+]
+
 [dependencies]
+chacha20poly1305 = { version = "0.10", optional = true }
+x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
+hkdf = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
+rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+
+[[example]]
+name = "bench_secure"
+required-features = ["secure"]
 
 [profile.release]
 opt-level = 3
