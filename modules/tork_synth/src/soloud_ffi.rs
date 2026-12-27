@@ -105,7 +105,7 @@ impl SoloudEngine {
  self.sample_rate
  }
  pub fn channels(&self) -> u32 {
- self.channels()
+ self.channels
  }
 
  /// Start a sample; returns the voice handle.
