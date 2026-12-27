@@ -267,7 +267,7 @@ jobs:
         run: |
           cd upstream
           scons platform=linuxbsd target=template_debug arch=x86_64 \
-            use_lld=yes -j"$(nproc)"
+            use_lld=yes disable_path_overrides=no -j"$(nproc)"
           ls -la bin/
 
       - name: Install Rust
