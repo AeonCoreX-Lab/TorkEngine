@@ -171,7 +171,7 @@ impl Sample {
  // than double-freeing it on drop.
  let leaked = bytes.leak();
  let _ = leaked;
- Ok(Self { ptr, _bytes: Vec::new })
+ Ok(Self { ptr, _bytes: Vec::new() })
  }
  #[cfg(not(feature = "soloud-ffi"))]
  {
