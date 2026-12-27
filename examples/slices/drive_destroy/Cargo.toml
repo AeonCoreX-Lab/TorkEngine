@@ -1,0 +1,11 @@
+[package]
+name = "slice_drive_destroy"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless vertical slice: tork_vehicle + tork_fracture + tork_deform wired together"
+
+[dependencies]
+tork_vehicle = { path = "../../../modules/tork_vehicle" }
+tork_fracture = { path = "../../../modules/tork_fracture" }
+tork_deform = { path = "../../../modules/tork_deform" }
