@@ -362,6 +362,7 @@ licences from source before relying on it for a release.
 - [`docs/android-editor.md`](docs/android-editor.md) — official Android editor app: branding, build, limits
 - [`docs/prebuilt.md`](docs/prebuilt.md) — prebuilt editor and heavy-backend pack: download, unpack, enable
 - [`docs/module-hub.md`](docs/module-hub.md) — Tork Module Hub: manifests, resolver, `tork.lock`, offline cache, download-on-demand
+- [`docs/asset-store.md`](docs/asset-store.md) — Tork Store: decentralised plugin/asset index, PR publishing, editor browse next to the Godot Asset Library ([website](https://aeoncorex-lab.github.io/tork-store/))
 - [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute; [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
 - [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
