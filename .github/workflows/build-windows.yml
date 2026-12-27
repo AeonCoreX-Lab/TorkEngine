@@ -15,7 +15,9 @@ jobs:
         run: sh scripts/fetch-upstream.sh
       - name: Apply TorkEngine patches
         shell: bash
-        run: sh -x scripts/apply-patches.sh
+        run: |
+          sh -x scripts/apply-patches.sh > /tmp/patch.log 2>&1 || { tail -25 /tmp/patch.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          tail -5 /tmp/patch.log
       - name: Cache scons build
         uses: actions/cache@v4
         with:
