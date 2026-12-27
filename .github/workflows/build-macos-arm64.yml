@@ -28,7 +28,9 @@ jobs:
       - name: Build editor + release template (arm64)
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
-        run: sh scripts/build-macos.sh
+        run: |
+          sh scripts/build-macos.sh > /tmp/build.log 2>&1 || { tail -25 /tmp/build.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          tail -5 /tmp/build.log
       - name: Package editor .app and export template
         run: |
           set -eu
