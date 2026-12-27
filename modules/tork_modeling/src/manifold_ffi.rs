@@ -38,7 +38,7 @@ impl std::error::Error for ManifoldError {}
 pub type Result<T> = std::result::Result<T, ManifoldError>;
 
 /// Whether the native SDK is linked in this build.
-pub const fn available -> bool {
+pub const fn available() -> bool {
  cfg!(feature = "manifold-ffi")
 }
 
@@ -95,13 +95,13 @@ pub struct Solid {
  #[cfg(feature = "manifold-ffi")]
  ptr: *mut native::ManifoldManifold,
  #[cfg(not(feature = "manifold-ffi"))]
- _private: ,
+ _private: (),
 }
 
 #[cfg(feature = "manifold-ffi")]
 impl Drop for Solid {
  fn drop(&mut self) {
- if !self.ptr.is_null {
+ if !self.ptr.is_null() {
  unsafe { native::manifold_delete_manifold(self.ptr) };
  }
  }
@@ -110,7 +110,7 @@ impl Drop for Solid {
 impl Solid {
  #[cfg(feature = "manifold-ffi")]
  fn wrap(ptr: *mut native::ManifoldManifold) -> Result<Self> {
- if ptr.is_null {
+ if ptr.is_null() {
  return Err(ManifoldError::Empty);
  }
  let status = unsafe { native::manifold_status(ptr) };
@@ -164,13 +164,13 @@ impl Solid {
  props.extend_from_slice(p);
  }
  let gl = unsafe {
- native::manifold_meshgl(props.as_ptr,
+ native::manifold_meshgl(props.as_ptr(),
  mesh.positions.len,
  3,
- mesh.indices.as_ptr,
+ mesh.indices.as_ptr(),
  mesh.triangle_count,)
  };
- if gl.is_null {
+ if gl.is_null() {
  return Err(ManifoldError::Empty);
  }
  let solid = Self::wrap(unsafe { native::manifold_of_meshgl(gl) });
@@ -264,7 +264,7 @@ impl Solid {
  #[cfg(feature = "manifold-ffi")]
  {
  let gl = unsafe { native::manifold_get_meshgl(self.ptr) };
- if gl.is_null {
+ if gl.is_null() {
  return Err(ManifoldError::Empty);
  }
  let result = (|| {
@@ -282,7 +282,7 @@ impl Solid {
  std::slice::from_raw_parts(native::manifold_meshgl_tri_verts(gl),
  tri_len,)
  };
- let mut mesh = Mesh::new;
+ let mut mesh = Mesh::new();
  for i in 0..n_vert {
  let p = &props[i * n_prop..i * n_prop + 3];
  mesh.positions.push([p[0], p[1], p[2]]);
@@ -307,7 +307,7 @@ pub fn error_string(status: i32) -> Option<String> {
  #[cfg(feature = "manifold-ffi")]
  {
  let p = unsafe { native::manifold_error_string(status) };
- if p.is_null {
+ if p.is_null() {
  None
  } else {
  Some(unsafe { std::ffi::CStr::from_ptr(p) }
