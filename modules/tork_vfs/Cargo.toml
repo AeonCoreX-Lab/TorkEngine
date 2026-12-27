@@ -3,7 +3,17 @@ name = "tork_vfs"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Encrypted virtual file system and binary delta patcher for TorkEngine: own ChaCha20, SHA-256 and HMAC implementations, zero dependencies"
+description = "Encrypted virtual file system and binary delta patcher for TorkEngine: own ChaCha20, SHA-256 and HMAC implementations, zero dependencies by default; optional ML-KEM-768 pack-key wrapping behind the pqc feature"
+
+[features]
+default = []
+pqc = ["dep:ml-kem", "dep:chacha20poly1305", "dep:hkdf", "dep:sha2"]
+
+[dependencies]
+ml-kem = { version = "0.3", features = ["getrandom"], optional = true }
+chacha20poly1305 = { version = "0.10", optional = true }
+hkdf = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
 
 [profile.release]
 opt-level = 3
