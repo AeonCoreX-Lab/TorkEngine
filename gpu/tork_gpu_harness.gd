@@ -471,11 +471,15 @@ func _ensure_deform() -> bool:
 func apply_tier(tier: String) -> void:
 	match tier:
 		"mobile":
-			particle_count = 32768
-			ocean_size = 64
-			deform_size = 256
-			foliage_grid = Vector2i(64, 64)
-			gi_divisor = 4
+			# v3 phone test: 12-16 FPS at the sizes below x2.
+			# Halve every simulation field again; the visible
+			# cost is Forward+ + full-res postfx, handled by
+			# render scale/shadow settings in the test scene.
+			particle_count = 16384
+			ocean_size = 32
+			deform_size = 128
+			foliage_grid = Vector2i(32, 32)
+			gi_divisor = 6
 			enable_upscale_fsr = false
 		"balanced":
 			particle_count = 131072
