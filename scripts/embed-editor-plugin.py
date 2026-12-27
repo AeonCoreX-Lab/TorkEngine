@@ -46,7 +46,11 @@ def main() -> int:
         fh.write("\tconst char *path;\n\tconst char *content;\n\tunsigned long size;\n};\n\n")
         fh.write("static const TorkEmbeddedFile kTorkEditorPluginFiles[] = {\n")
         for rel, content in entries:
-            fh.write(f'\t{{ "{rel}", R"{DELIM}({content}){DELIM}", {len(content.encode("utf-8"))} }},\n')
+            # MSVC caps a single string literal at 16380 chars
+            # (error C2026); emit adjacent raw-string chunks.
+            chunks = [content[i:i + 8000] for i in range(0, len(content), 8000)] or [""]
+            joined = " ".join(f'R"{DELIM}({c}){DELIM}"' for c in chunks)
+            fh.write(f'\t{{ "{rel}", {joined}, {len(content.encode("utf-8"))} }},\n')
         fh.write("};\n")
     print(f"embed-editor-plugin: embedded {len(entries)} plugin files -> {OUT}")
     return 0
