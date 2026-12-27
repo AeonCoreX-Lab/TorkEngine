@@ -105,7 +105,7 @@ impl SoloudEngine {
  self.sample_rate
  }
  pub fn channels(&self) -> u32 {
- self.channels
+ self.channels()
  }
 
  /// Start a sample; returns the voice handle.
@@ -121,14 +121,14 @@ impl SoloudEngine {
  }
  }
 
- /// Pull `out.len` interleaved mixed samples.
+ /// Pull `out.len()` interleaved mixed samples.
  pub fn mix(&mut self, out: &mut [f32]) {
  #[cfg(feature = "soloud-ffi")]
  {
  // Soloud_mix counts frames, not interleaved samples.
- let frames = out.len / self.channels.max(1) as usize;
+ let frames = out.len() / self.channels().max(1) as usize;
  unsafe {
- native::Soloud_mix(self.ptr, out.as_mut_ptr, frames as u32)
+ native::Soloud_mix(self.ptr, out.as_mut_ptr(), frames as u32)
  }
  }
  #[cfg(not(feature = "soloud-ffi"))]
@@ -146,7 +146,7 @@ impl Drop for SoloudEngine {
  // mixing in CI; the engine is process-lifetime in
  // practice (documented limit).
  if !self.ptr.is_null() {
- self.ptr = std::ptr::null_mut;
+ self.ptr = std::ptr::null_mut();
  }
  }
 }
@@ -160,7 +160,7 @@ impl Sample {
  return Err(SoloudError::LoadFailed);
  }
  let rc = unsafe {
- native::Wav_loadMem(ptr, bytes.as_ptr(), bytes.len as u32)
+ native::Wav_loadMem(ptr, bytes.as_ptr(), bytes.len() as u32)
  };
  if rc != 0 {
  unsafe { native::Wav_destroy(ptr) };
@@ -189,6 +189,6 @@ impl Drop for Sample {
  // the pin, so the sample object intentionally lives
  // for the process lifetime (documented limit; samples
  // are engine-lifetime assets in practice).
- self.ptr = std::ptr::null_mut;
+ self.ptr = std::ptr::null_mut();
  }
 }
