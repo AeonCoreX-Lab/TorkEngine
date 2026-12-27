@@ -4,6 +4,7 @@ name: native-manifold
 # is opt-in; the own SDF core stays the default backend.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-manifold.yml"
