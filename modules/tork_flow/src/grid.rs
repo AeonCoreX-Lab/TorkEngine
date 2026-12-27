@@ -25,6 +25,11 @@ pub struct FlowSettings {
     pub pressure_iterations: usize,
     /// Hard speed cap (world units/s) as a blow-up guard.
     pub max_speed: f32,
+    /// Worker threads for the slab-parallel kernels: 0 = auto
+    /// (available parallelism), 1 = serial. Results are bitwise
+    /// identical for any value; small grids stay serial
+    /// regardless (see `parallel::PARALLEL_MIN_CELLS`).
+    pub threads: usize,
 }
 
 impl Default for FlowSettings {
@@ -39,6 +44,7 @@ impl Default for FlowSettings {
             ambient_temperature: 0.0,
             pressure_iterations: 30,
             max_speed: 20.0,
+            threads: 0,
         }
     }
 }
@@ -67,6 +73,17 @@ pub struct FlowGrid {
     pub(crate) velocity: Vec<Vec3>,
     pub(crate) obstacle: Vec<bool>,
     pub(crate) emitters: Vec<Emitter>,
+    // Reused kernel scratch (allocated lazily on first step, then
+    // kept): advection targets, curl, divergence and the two
+    // Jacobi pressure buffers. ~44 bytes/cell on top of the
+    // fields, in exchange for zero allocation per step.
+    pub(crate) scratch_velocity: Vec<Vec3>,
+    pub(crate) scratch_density: Vec<f32>,
+    pub(crate) scratch_temperature: Vec<f32>,
+    pub(crate) scratch_curl: Vec<Vec3>,
+    pub(crate) scratch_divergence: Vec<f32>,
+    pub(crate) scratch_pressure: Vec<f32>,
+    pub(crate) scratch_pressure_next: Vec<f32>,
 }
 
 impl FlowGrid {
@@ -82,6 +99,13 @@ impl FlowGrid {
             velocity: vec![Vec3::ZERO; n],
             obstacle: vec![false; n],
             emitters: Vec::new(),
+            scratch_velocity: Vec::new(),
+            scratch_density: Vec::new(),
+            scratch_temperature: Vec::new(),
+            scratch_curl: Vec::new(),
+            scratch_divergence: Vec::new(),
+            scratch_pressure: Vec::new(),
+            scratch_pressure_next: Vec::new(),
         }
     }
 
@@ -96,6 +120,39 @@ impl FlowGrid {
     }
     pub fn set_settings(&mut self, settings: FlowSettings) {
         self.settings = settings;
+    }
+
+    /// Threads the kernels will actually use: the configured
+    /// count (0 = available parallelism), capped by the number
+    /// of z-slabs and a hard maximum, and forced to 1 on grids
+    /// too small to amortise thread spawning.
+    pub fn effective_threads(&self) -> usize {
+        let cells = self.dims[0] * self.dims[1] * self.dims[2];
+        if cells < crate::parallel::PARALLEL_MIN_CELLS {
+            return 1;
+        }
+        let want = if self.settings.threads == 0 {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+        } else {
+            self.settings.threads
+        };
+        want.clamp(1, crate::parallel::MAX_THREADS)
+            .min(self.dims[2])
+    }
+
+    pub(crate) fn ensure_scratch(&mut self) {
+        let n = self.dims[0] * self.dims[1] * self.dims[2];
+        if self.scratch_velocity.len() != n {
+            self.scratch_velocity = vec![Vec3::ZERO; n];
+            self.scratch_density = vec![0.0; n];
+            self.scratch_temperature = vec![self.settings.ambient_temperature; n];
+            self.scratch_curl = vec![Vec3::ZERO; n];
+            self.scratch_divergence = vec![0.0; n];
+            self.scratch_pressure = vec![0.0; n];
+            self.scratch_pressure_next = vec![0.0; n];
+        }
     }
     /// World-space size of the domain (origin is the min corner).
     pub fn world_size(&self) -> Vec3 {
@@ -386,4 +443,38 @@ fn weight(frac: [f32; 3], dx: i32, dy: i32, dz: i32) -> f32 {
     let wy = if dy == 0 { 1.0 - frac[1] } else { frac[1] };
     let wz = if dz == 0 { 1.0 - frac[2] } else { frac[2] };
     wx * wy * wz
+}
+
+/// Flat index of (x, y, z); x fastest, then y, then z.
+pub(crate) fn index(dims: [usize; 3], x: usize, y: usize, z: usize) -> usize {
+    (z * dims[1] + y) * dims[0] + x
+}
+
+/// Velocity at a possibly out-of-bounds cell: zero outside the
+/// domain and inside obstacles (the closed-wall / solid rule
+/// every stencil in this crate shares).
+pub(crate) fn velocity_or_zero(
+    velocity: &[Vec3],
+    obstacle: &[bool],
+    dims: [usize; 3],
+    x: i32,
+    y: i32,
+    z: i32,
+) -> Vec3 {
+    if x >= 0
+        && y >= 0
+        && z >= 0
+        && (x as usize) < dims[0]
+        && (y as usize) < dims[1]
+        && (z as usize) < dims[2]
+    {
+        let i = index(dims, x as usize, y as usize, z as usize);
+        if obstacle[i] {
+            Vec3::ZERO
+        } else {
+            velocity[i]
+        }
+    } else {
+        Vec3::ZERO
+    }
 }
