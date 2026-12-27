@@ -1,10 +1,22 @@
 # tork_flow — grid fluid (Rust)
 
 Grid-based smoke/fire-style fluid, own implementation from the
-published grid-fluid method (Stam, "Stable Fluids", SIGGRAPH
-1999; Fedkiw, Stam & Jensen, "Visual Simulation of Smoke",
-SIGGRAPH 2001, for buoyancy/vorticity confinement) — the same
-family of solver NVIDIA Flow belongs to.
+published grid-fluid method — the same family of solver NVIDIA
+Flow belongs to. Primary sources studied for this module
+(ideas reimplemented in TorkEngine's own modular style, no code
+copied):
+
+- Jos Stam, "Stable Fluids", SIGGRAPH 1999 — semi-Lagrangian
+  advection + projection splitting, unconditional stability.
+  <http://graphics.cs.cmu.edu/courses/15-869-F08/lec/10/ns.pdf>
+- Ronald Fedkiw, Jos Stam & Henrik Wann Jensen, "Visual
+  Simulation of Smoke", SIGGRAPH 2001 — thermal buoyancy force
+  and vorticity confinement on coarse grids.
+  <http://web.stanford.edu/class/cs237d/smoke.pdf>
+- Robert Bridson & Matthias Müller-Fischer, "Fluid Simulation",
+  SIGGRAPH 2007 course notes — operator splitting, discrete
+  divergence/pressure-gradient pairing, boundary conditions,
+  Jacobi vs Gauss-Seidel trade-offs.
 
 > **Licence caution:** NVIDIA Flow is proprietary NVIDIA software
 > under its own licence. It is **not** a dependency of this
@@ -33,10 +45,25 @@ What is in it:
   gradient so `div(grad(p))` is exactly the compact Laplacian
   being solved (no checkerboard null space); obstacles and the
   closed domain walls are Neumann boundaries.
-- Deterministic step: fixed loop order, no randomness, no wall
-  clock — same initial state and step sequence reproduce
-  bit-for-bit. `step(dt)`, `step_batch(frames, dt)`, trilinear
-  field sampling, and `stats()` (total/max density, max
+- **Multithreaded step** (`FlowSettings::threads`, 0 = auto,
+  1 = serial): every kernel — emitters, buoyancy, vorticity
+  confinement, advection, each Jacobi sweep, dissipation,
+  boundaries — is split into contiguous z-slabs over scoped
+  threads. Jacobi is kept over Gauss-Seidel precisely because
+  each new iterate reads only the old one, so output cells are
+  independent. Arithmetic per cell is unchanged, so results are
+  **bitwise identical at any thread count** (full-field test at
+  1/2/3/4/auto threads). Grids under 32,768 cells stay serial
+  (thread spawn would dominate); `effective_threads()` reports
+  the capped count actually used. Reductions (`stats`,
+  `mean_abs_divergence`) stay serial so summation order never
+  depends on thread count. Scratch buffers (advection targets,
+  curl, divergence, pressure pair, ~44 bytes/cell) are reused:
+  stepping allocates nothing after the first step.
+- Deterministic step: no randomness, no wall clock — same
+  initial state and step sequence reproduce bit-for-bit.
+  `step(dt)`, `step_batch(frames, dt)`, trilinear field
+  sampling, and `stats()` (total/max density, max
   temperature/speed, kinetic energy, centre of mass).
 
 API sketch:
@@ -50,37 +77,46 @@ grid.add_emitter(
     Emitter::sphere(Vec3::new(1.2, 0.3, 1.2), 0.25, 5.0, 4.0)
         .with_velocity(Vec3::new(0.0, 0.6, 0.0)),
 );
-grid.step(1.0 / 60.0);
+grid.step(1.0 / 60.0); // threads: auto by default
 let density = grid.sample_density(Vec3::new(1.2, 1.0, 1.2)); // render however
 ```
 
-Tests: 9 (mass roughly conserved without dissipation + downwind
+Tests: 11 (mass roughly conserved without dissipation + downwind
 drift against projection return flow, mass decays with
 dissipation, hot blob rises vs cold control, emitter adds
 density/heat and plume rises, one-cell wall blocks wind-driven
 smoke vs open control, projection reduces divergence, vorticity
 confinement keeps swirl speed above plain advection, trilinear
-sampling + obstacle mask, bitwise determinism).
+sampling + obstacle mask, bitwise determinism, full-field
+bitwise parallel-vs-serial at 1/2/3/4/auto threads,
+effective-thread caps + small-grid serial).
 Run: `cargo test --release`.
 
-Bench (2026-12-26, this VM: AMD EPYC, 1.5 shared CPUs under
-parallel load, dt = 1/60, default settings incl. 30 pressure
-iterations, emitter plume): `cargo run --release --example bench`
+Bench (2026-12-27, this VM: AMD EPYC, 1.5 shared CPUs under
+parallel load from other agents, dt = 1/60, default settings
+incl. 30 pressure iterations, emitter plume, 60 frames after
+warm-up): `cargo run --release --example bench`
 
-- 24x32x24 (18,432 cells): 15.1 ms/frame
-- 32x48x32 (49,152 cells): 38.2 ms/frame
-- 48x64x48 (147,456 cells): 115.3 ms/frame
+| grid | cells | serial | auto (4 threads) |
+|---|---|---|---|
+| 24x32x24 | 18,432 | 11.9 ms/frame | serial (below threshold) |
+| 32x48x32 | 49,152 | 51.2 ms/frame | 32.9 ms/frame |
+| 48x64x48 | 147,456 | 112.4 ms/frame | 83.6 ms/frame |
 
-Scaling is ~linear in cell count. Absolute numbers are inflated
-by the shared/throttled VM — re-measure on target hardware
-before quoting them elsewhere. The pressure projection is the
-dominant cost; fewer Jacobi iterations trade incompressibility
-for speed.
+Serial and parallel totals are identical (bitwise). Reruns on
+this VM vary widely with neighbour load (serial alone swung
+11.6–17.2 ms at 18k cells between runs) and the 1.5-CPU quota
+caps parallel gain well below the thread count — re-measure on
+target hardware before quoting. Scaling is ~linear in cell
+count; the pressure projection dominates, and fewer Jacobi
+iterations trade incompressibility for speed.
 
-Honest limits: **CPU reference implementation**, single-threaded
-`f32` — no GPU compute port yet (same math, queued); that port
-is where game-scale grids become per-frame. Closed-box domain
-only (no open/outflow boundaries), collocated grid (not
+Honest limits: **CPU implementation**, multithreaded `f32` —
+no GPU compute port yet (same math, queued); that port is
+where game-scale grids become per-frame. Threads are spawned
+per kernel via `std::thread::scope` (no persistent pool yet),
+which is why small grids stay serial. Closed-box domain only
+(no open/outflow boundaries), collocated grid (not
 MAC/staggered), no fuel/combustion chemistry or temperature
 colour ramp, no two-way rigid-body coupling, no rendering
 (sample the fields however you like). Semi-Lagrangian advection
