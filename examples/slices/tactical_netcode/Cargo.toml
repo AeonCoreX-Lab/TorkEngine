@@ -1,0 +1,12 @@
+[package]
+name = "slice_tactical_netcode"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless vertical slice: tork_compnet 128-tick server logic over tork_net loopback"
+
+[dependencies]
+tork_compnet = { path = "../../../modules/tork_compnet" }
+# Plaintext core only: this slice proves channel + server-logic wiring,
+# not the Noise IK secure transport (covered by tork_net's own tests).
+tork_net = { path = "../../../modules/tork_net", default-features = false }
