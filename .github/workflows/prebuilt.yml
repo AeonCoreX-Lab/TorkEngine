@@ -22,6 +22,9 @@ jobs:
   editor:
     uses: ./.github/workflows/build-linux.yml
 
+  editor-macos-arm64:
+    uses: ./.github/workflows/build-macos-arm64.yml
+
   native-basis:
     uses: ./.github/workflows/native-basis.yml
 
