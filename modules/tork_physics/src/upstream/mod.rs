@@ -67,7 +67,7 @@ macro_rules! upstream_world {
  inner: crate::upstream::FfiWorld::new($backend, $vtable, gravity,),
  }
  }
- pub fn earth -> Self {
+ pub fn earth() -> Self {
  Self::new(crate::Vec3(0.0, -9.81, 0.0))
  }
  }
