@@ -4,6 +4,7 @@ name: native-synth
 # Both are opt-in; the own synth stays the default tier.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-synth.yml"
