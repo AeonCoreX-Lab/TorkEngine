@@ -46,6 +46,22 @@ extern "C" {
     fn vkGetDeviceProcAddr(device: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
+/// SDK debug-checking message sink. Required whenever the
+/// DEBUG_CHECKING flag is set: the SDK calls it during context
+/// creation, and a null callback segfaults (proven in CI).
+unsafe extern "C" fn fsr_message(_msg_type: u32, message: *const u16) {
+    if message.is_null() {
+        return;
+    }
+    let mut units = Vec::new();
+    let mut ptr = message;
+    while *ptr != 0 && units.len() < 1024 {
+        units.push(*ptr);
+        ptr = ptr.add(1);
+    }
+    eprintln!("[TorkFsr] {}", String::from_utf16_lossy(&units));
+}
+
 /// Local (non-SDK) error codes, distinct from FfxErrorCode.
 const ERR_NO_CONTEXT: i64 = -1000;
 const ERR_BAD_PARAMS: i64 = -1001;
@@ -183,7 +199,7 @@ impl TorkFsrUpscaler {
                     width: max_width as u32,
                     height: max_height as u32,
                 },
-                fp_message: None,
+                fp_message: Some(fsr_message),
                 backend_interface,
             };
             let mut context = FfxContext::boxed_zeroed();
