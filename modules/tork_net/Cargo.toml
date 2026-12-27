@@ -12,9 +12,12 @@ description = "Reliable/unreliable UDP channel for TorkEngine: sequence numbers,
 #   x25519-dalek      BSD-3-Clause        (RFC 7748 X25519)
 #   hkdf, sha2        MIT OR Apache-2.0   (RFC 5869 / FIPS 180-4)
 #   rand_core         MIT OR Apache-2.0   (OS CSPRNG access)
+# The opt-in `pqc` feature adds hybrid X25519+ML-KEM-768 key
+# exchange (ml-kem, Apache-2.0 OR MIT, pre-1.0, unaudited).
 # Build with --no-default-features for the zero-dependency core.
 [features]
 default = ["secure"]
+pqc = ["secure", "dep:ml-kem"]
 secure = [
     "dep:chacha20poly1305",
     "dep:x25519-dalek",
@@ -29,6 +32,7 @@ x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
 hkdf = { version = "0.12", optional = true }
 sha2 = { version = "0.10", optional = true }
 rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+ml-kem = { version = "0.3", features = ["getrandom"], optional = true }
 
 [[example]]
 name = "bench_secure"
