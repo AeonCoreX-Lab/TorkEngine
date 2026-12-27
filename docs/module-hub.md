@@ -38,7 +38,7 @@ never_default = false       # true for restricted backends
 
 [compatibility]
 engine = "0.1.x"
-platforms = ["linux-x86_64", "windows-x86_64", "android-arm64", "macos-arm64", "googlebook-x86_64", "googlebook-arm64"]
+platforms = ["linux-x86_64", "windows-x86_64", "android-arm64", "macos-arm64", "linux-arm64", "windows-arm64"]
 
 [dependencies]
 tork_physics = ">=0.1.0"
