@@ -62,6 +62,9 @@ extends CompositorEffect
 @export var deform_max_depth: float = 0.5
 
 @export_group("GI / postfx / FSR")
+## GI resolution divisor: 2 = half res (desktop), 4 = quarter
+## res (mobile tier; GI is low-frequency, quarter res is enough).
+@export var gi_divisor: int = 2
 @export var gi_intensity: float = 0.35
 @export var gi_radius_px: float = 64.0
 @export var postfx_gi_strength: float = 0.6
@@ -411,7 +414,8 @@ func _step(pass_name: String, uniform_set: RID, push: PackedByteArray,
 
 
 func _ensure_screen_textures(internal_size: Vector2i) -> bool:
-	var gi_size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
+	var d := clampi(gi_divisor, 1, 8)
+	var gi_size := Vector2i(maxi(internal_size.x / d, 1), maxi(internal_size.y / d, 1))
 	if enable_gi and gi_size != _gi_size:
 		_free_rid(_gi_texture)
 		_gi_texture = _make_texture(gi_size.x, gi_size.y,
@@ -456,6 +460,48 @@ func _ensure_deform() -> bool:
 	_deform_texture = _make_texture(deform_size, deform_size,
 			RenderingDevice.DATA_FORMAT_R32G32_SFLOAT)
 	return _deform_texture.is_valid()
+
+
+## Quality tiers (phone test 2026-12-27: all passes at desktop
+## sizes gave 8-9 FPS on a budget phone). Mobile keeps every
+## pass but at phone sizes and drops the redundant FSR shader
+## pass (postfx already sharpens; running both is two full-res
+## passes + two blits). Balanced raises sizes; AllOn restores
+## the original stress test. Runtime toggle, no rebuild.
+func apply_tier(tier: String) -> void:
+	match tier:
+		"mobile":
+			particle_count = 32768
+			ocean_size = 64
+			deform_size = 256
+			foliage_grid = Vector2i(64, 64)
+			gi_divisor = 4
+			enable_upscale_fsr = false
+		"balanced":
+			particle_count = 131072
+			ocean_size = 128
+			deform_size = 512
+			foliage_grid = Vector2i(128, 128)
+			gi_divisor = 2
+			enable_upscale_fsr = false
+		_:
+			particle_count = 262144
+			ocean_size = 128
+			deform_size = 512
+			foliage_grid = Vector2i(128, 128)
+			gi_divisor = 2
+			enable_upscale_fsr = true
+	# Force resource rebuild at the new sizes next frame.
+	_ocean_built_size = 0
+	_gi_size = Vector2i.ZERO
+	if _rd != null:
+		for rid in [_bend_buffer, _particle_buffer,
+				_foliage_uniform_set, _particle_uniform_set]:
+			_free_rid(rid)
+		_bend_buffer = RID()
+		_particle_buffer = RID()
+		_foliage_uniform_set = RID()
+		_particle_uniform_set = RID()
 
 
 ## Deterministic Phillips-style h0(k) spectrum, generated once on
