@@ -43,7 +43,8 @@ changes live in a small, reviewable layer on top:
 - `editor/` — the Tork editor plugin (module panel, ECS inspector,
  PCG and sequencer docks, Tork theme)
 - `scripts/` — fetch upstream, apply patches, build, smoke-test, export
-- `examples/` — smoke projects, benchmarks, and a playable slice
+- `examples/` — smoke projects, benchmarks, a playable slice, and
+ three vertical-slice wiring harnesses (`examples/slices/`)
 - `docs/` — architecture, roadmap, licence audit, and design studies
 
 On an upstream update the pin moves and the patches re-apply, so
@@ -107,7 +108,10 @@ conflicts stay small. See
  `modules/tork_session/`) — reliable/unreliable UDP channels with
  fragmentation, ack/retransmit, and congestion control, plus a
  Noise IK encrypted transport (X25519 + ChaCha20-Poly1305, replay
- window) and an end-to-end-encrypted relay; versioned
+ window) and an end-to-end-encrypted relay, plus an opt-in
+ post-quantum hybrid handshake (X25519 + ML-KEM-768, HKDF-SHA-384,
+ `pqc` feature, default off — see [`docs/pqc.md`](docs/pqc.md));
+ versioned
  CRC-checked saves, dirty-flag delta replication, interest filtering,
  rollback netcode, and replay/observer support.
 - **Data and assets** — FlatBuffers serialisation (verified on load),
@@ -120,10 +124,22 @@ conflicts stay small. See
  inspector, PCG graph dock, sequencer timeline dock, in-editor
  modeling core (primitives, extrusion, lathe, SDF booleans), scene
  diff/asset locks, and a debug overlay with gizmos and perf graphs.
+ The **Tork theme** (dark navy, orange accent) is the editor's
+ default colour preset on desktop and Android, and the plugin is
+ embedded in the editor binary: opening a project installs and
+ enables the docks automatically, once, with no manual addon copy.
+ The editor layout itself stays Godot's, so Godot plugins keep
+ working.
 - **Playable slice** (`examples/playable_slice/`) — a small end-to-end
  project seed with a deterministic headless self-test
  (`PLAYABLE_SLICE_OK collected=5/5`) running through real Jolt
  physics.
+- **Vertical slices** (`examples/slices/`) — three deterministic
+ headless wiring harnesses: drive-and-destroy (vehicle, deformable
+ tracks, fracture), living crowd (ORCA agents, dynamic navmesh
+ replanning, 10,000-agent stress measured), and tactical netcode
+ (128-tick clock, lag-compensation rewind, anti-wallhack culling).
+ Logic-wiring proofs, labelled as such — not playable scenes.
 - **Multiplatform export** — Linux, Windows, macOS arm64, Android
  (arm64), and Googlebook OS presets with GDExtension support,
  verified as produced artifacts in CI. Native first; web is for
@@ -143,8 +159,10 @@ conflicts stay small. See
  decentralised plugin/asset store: no store server, one TOML entry per
  package in a public index, publish by pull request with automated
  validation and maintainer manual approval (no auto-merge), mandatory
- Ed25519 signature and verified publisher identity, Orama search, and
- editor browsing next to the Godot Asset Library. Mirrors can be hosted
+ Ed25519 signature with an additive post-quantum ML-DSA-65 hybrid
+ leg, verified publisher identity, a crates.io-style sparse index
+ for single-package metadata fetches, Orama search, and editor
+ browsing next to the Godot Asset Library. Mirrors can be hosted
  by anyone. See [`docs/asset-store.md`](docs/asset-store.md).
 - **TorkForge** ([repo](https://github.com/AeonCoreX-Lab/TorkForge),
  GPL-3.0) — a separate Android build-environment app that helps build
@@ -166,7 +184,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 
 | Category | Modules | Integrated | Representative entries |
 | --- | ---: | ---: | --- |
-| Core runtime & data | 13 | 13 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
+| Core runtime & data | 14 | 14 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
 | Rendering & GPU | 16 | 15 | GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
 | World, terrain & procedural | 10 | 9 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
 | Physics, fluids & destruction | 11 | 11 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction |
@@ -176,7 +194,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Audio, narrative & music | 6 | 5 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
 | Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
-| **Total** | **88** | **84** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+| **Total** | **89** | **85** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
 this repo. Where a module is currently a CPU reference or logic layer
@@ -300,8 +318,11 @@ What is **not** done or not yet verified, stated plainly (detail:
  Software License, is descriptor-only/queued, and has no
  Linux/Android Vulkan library; FSR is the default upscale path.
 - **Many genre/world modules are CPU logic layers** with GPU, editor,
- or net wiring still queued, as noted per module. They are tested
- logic, not yet wired into a shipped game loop.
+ or net wiring still queued, as noted per module. Three
+ vertical-slice harnesses (`examples/slices/`) now wire
+ vehicle/fracture/deform, crowd/navmesh and 128-tick netcode
+ together deterministically, but they are headless logic proofs,
+ not playable Godot scenes or a shipped game loop.
 - **Exports are verified as CI artifacts, and the playable slice APK
  has been installed and playtested on a real Android phone.** The
  branded editor binary is re-run verified in CI and the editor docks
@@ -316,10 +337,19 @@ What is **not** done or not yet verified, stated plainly (detail:
   is CI-built and debug-signed; a full human phone editing session is
   still to be verified (see `docs/android-editor.md`).
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
- test vectors); key management is queued. Do not treat it as
- production-grade security yet.
-- Crash reporting has consent, redaction, and an on-disk queue, but
- no minidump capture yet.
+ test vectors). Key generation, XOR-split obfuscated shares and
+ build-time embedding exist, and an ML-KEM-768 key-wrap suite is
+ available behind the `pqc` feature, but splitting is obfuscation,
+ not secrecy. Do not treat it as production-grade security yet.
+- **Post-quantum support is hybrid and opt-in.** The ML-KEM/ML-DSA
+ crates are pre-1.0 and unaudited; classical paths stay the
+ default, the netcode hybrid needs Noise identity binding at the
+ call site, and official Tork Store entries have not yet been
+ re-signed with the ML-DSA leg. See [`docs/pqc.md`](docs/pqc.md).
+- Crash reporting has consent, redaction, an on-disk queue, and a
+ `TORKDMP1` minidump container (TorkEngine's own format, not
+ Microsoft MDMP) capturing panics; native crashes are not captured
+ yet.
 
 ## Licence and attribution
 
@@ -385,7 +415,8 @@ licences from source before relying on it for a release.
 - [`docs/android-editor.md`](docs/android-editor.md) — official Android editor app: branding, build, limits
 - [`docs/prebuilt.md`](docs/prebuilt.md) — prebuilt editor and heavy-backend pack: download, unpack, enable
 - [`docs/module-hub.md`](docs/module-hub.md) — Tork Module Hub: manifests, resolver, `tork.lock`, offline cache, download-on-demand
-- [`docs/asset-store.md`](docs/asset-store.md) — Tork Store: decentralised plugin/asset index, PR publishing, editor browse next to the Godot Asset Library ([website](https://aeoncorex-lab.github.io/tork-store/))
+- [`docs/asset-store.md`](docs/asset-store.md) — Tork Store: decentralised plugin/asset index, PR publishing, mandatory signing with ML-DSA-65 hybrid leg, sparse index, editor browse next to the Godot Asset Library ([website](https://aeoncorex-lab.github.io/tork-store/))
+- [`docs/pqc.md`](docs/pqc.md) — post-quantum hybrid: ML-KEM-768 netcode/VFS, ML-DSA-65 store leg, crypto-suite registry, honest limits
 - [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute; [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
 - [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
@@ -403,7 +434,7 @@ licences from source before relying on it for a release.
 branding/ logo, splash, app icon
 docs/ architecture, roadmap, licence audit, studies
 editor/ Tork editor plugin
-examples/ smoke, bench, playable slice, addon smokes
+examples/ smoke, bench, playable slice, vertical slices, addon smokes
 gpu/ RenderingDevice compositor harness + compute shaders
 modules/ TorkEngine's own Rust modules (tork_*)
 patches/ numbered patches over pinned Godot upstream
