@@ -128,8 +128,8 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. The registry holds **88 modules:
-84 integrated** (real implementation in this repo, tests passing),
+and default state. The registry holds **89 modules:
+85 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
 (Intel XeSS).
@@ -340,6 +340,7 @@ licences from source before relying on it for a release.
 - [`docs/gpu-wiring.md`](docs/gpu-wiring.md) — RenderingDevice compute passes and their proof level
 - [`docs/releasing.md`](docs/releasing.md) — version policy and pre-tag checklist
 - [`docs/prebuilt.md`](docs/prebuilt.md) — prebuilt editor and heavy-backend pack: download, unpack, enable
+- [`docs/module-hub.md`](docs/module-hub.md) — Tork Module Hub: manifests, resolver, `tork.lock`, offline cache, download-on-demand
 - [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute; [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
 - [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
