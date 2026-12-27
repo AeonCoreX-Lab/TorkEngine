@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install scons
-        run: pip install scons
+        run: pip install scons zstandard
       - name: Fetch pinned upstream
         shell: bash
         run: sh scripts/fetch-upstream.sh
