@@ -33,6 +33,30 @@ Zero dependencies. Modules:
   finite non-zero motion-vector scale, depth conventions
   (reverse-Z, infinite far, near/far planes), FOV in `(0, 180)`,
   history-reset flag. One error variant per field.
+- `temporal` — own temporal accumulation / reprojection core
+  (CPU reference) + `shaders/temporal_upscale.glsl`, the compute
+  shader implementing the same math contract. Per output pixel:
+  Lanczos-2 upsample of the jittered render colour,
+  nearest-depth dilation of depth + motion vectors (3x3),
+  motion-vector reprojection of display-resolution history
+  (colour + sample weight + linear depth, ping-ponged),
+  depth-ratio disocclusion rejection (asymmetric: history from
+  a nearer occluder is rejected hard, camera dolly keeps
+  history), YCoCg history clamp (union of Karis min/max and
+  Salvi variance boxes, excess also cuts confidence),
+  reactive/transparency masks dilated by 3x3 maximum and
+  suppressing history, sample-weighted accumulation (a frame
+  counts for its jittered Lanczos sample weight, capped at the
+  jitter phase count clamped to 32), manual pre-exposure
+  normalised out of history, jitter-in-motion-vector
+  correction, reset/resize handling and per-frame diagnostics
+  (mean current weight, disoccluded/reactive/history-used
+  fractions). Inputs are validated totally on the CPU; on error
+  history is untouched. A XeSS descriptor is refused outright:
+  FSR is the default, XeSS is opt-in only and never silently
+  served by FSR math. Technique sources are cited in
+  `src/temporal/mod.rs` (AMD FSR2/FSR 3.1 manuals, Karis 2014,
+  Salvi 2016, Akeley & Su 2006); ideas only, no AMD code copied.
 - `descriptor` — one frame's pass: backend, quality mode,
   input/output sizes, jitter offset, params, callback stage.
   Maps onto Godot `CompositorEffect` (`effect_callback_type`
@@ -66,7 +90,7 @@ pass.validate_with_scale(decision.scale).unwrap();
 let push_constants = pass.push_constants();
 ```
 
-## Tests (24 + 1 doctest, all passing)
+## Tests (39 + 1 doctest, all passing)
 
 Quality factors/scales/pixel fractions, render sizes at
 1080p/4K/odd sizes, name round-trip, Halton known values, phase
@@ -80,7 +104,20 @@ validation path, push-constant layout, plus SDK dispatch:
 pin/version, FFI layout sizes/offsets vs the pinned headers,
 quality-mode enum values, context flags, dispatch field fill,
 missing-resource/scalar rejection, XeSS opt-in at every layer,
-quality-name correspondence, per-platform availability.
+quality-name correspondence, per-platform availability, plus
+temporal: kernel known values (Lanczos-2, YCoCg round-trip,
+jitter correction), depth linearisation conventions,
+disocclusion-vs-dolly depth confidence, nearest-depth dilation
++ mask maximum, static convergence and weight cap, jittered
+aliasing-edge reconstruction beating single-frame Lanczos
+against ground truth, motion-vector reprojection beating
+zero vectors on a panning edge, depth-rejected disocclusion
+(no ghost), history clamp killing stale shading, reactive and
+transparency mask suppression (alpha ordering none < half <
+full), reset and out-of-bounds motion, exposure normalisation,
+FSR-default / XeSS-refusal, bad-frame rejection leaving
+history untouched, and the CPU<->GLSL push-constant (96 B,
+offsets) and binding contract.
 
 `cargo test --release` in this directory. (In this VM `/tmp` was
 full during the first run and the doctest harness failed to write
@@ -95,9 +132,16 @@ everything. Not a code issue.)
 - jitter `next_offset`: ~10 ns/op
 - descriptor build + validate + push constants: ~64 ns/op
 - `render_size` for all five modes: ~40 ns/op
+- temporal accumulate 1280x720 -> 1920x1080 (CPU reference,
+  full reprojection/clamp path): ~0.5-0.7 s/frame on this
+  shared VM (run-to-run variance is large; 1.5 shared CPUs)
 
-Per-frame CPU cost of the whole pass logic is well under a
-microsecond; it will never be the frame-time problem.
+Per-frame CPU cost of the pass *logic* is well under a
+microsecond; it will never be the frame-time problem. The
+temporal CPU reference is a correctness oracle and small-size
+fallback, **not** a realtime 1080p path — production runs the
+GLSL shader on the GPU. Its cost is dominated by per-pixel
+Lanczos/clamp math that the shader does in parallel.
 
 ## Native SDK link (`fsr-sdk` feature)
 
@@ -129,14 +173,33 @@ runs the descriptor suite plus the native smoke test.
 
 ## Honest limits
 
-- **No GPU dispatch yet.** The Vulkan backend library
+- **No GPU dispatch yet — two routes, both queued.**
+  (1) AMD SDK dispatch: the Vulkan backend library
   (`ffx_backend_vk`) needs FidelityFX_SC-generated shader
   blobs (Windows tool, above) and dispatching needs native
   Vulkan handles (device/command buffer/images) extracted from
   Godot's RenderingDevice via GDExtension or an upstream patch.
+  That is why true FSR 3.1 temporal dispatch is queued, not
+  done. (2) Own temporal shader: `shaders/temporal_upscale.glsl`
+  implements the CPU reference's math with a documented
+  binding/push-constant contract, but the compositor harness
+  still has to bind it (history ping-pong surfaces, colour/
+  depth/motion/mask inputs) and run it on a GPU. This VM has
+  no `glslangValidator`, so SPIR-V compilation is **not**
+  verified here; the contract test pins bindings, push-field
+  order and kernel function names against the Rust side only.
   One renderer rule stands: the pass runs on Godot's
   RenderingDevice; there is no second renderer path. No GPU
   run, image or timing is claimed.
+- **Own temporal core is not FSR 3.1.** No pixel locks (thin
+  features like 1px lines can lose history to the clamp —
+  measured worse than single-frame on a synthetic thin-line
+  scene), no luminance pyramid / auto-exposure estimation
+  (manual exposure is normalised; auto is a no-op), no
+  shading-change detection, no RCAS (sharpening stays a
+  separate pass), no velocity-based rejection. Quality is
+  proven only on synthetic CPU scenes (aliasing edge, panning
+  edge, disocclusion, masks), not on game content.
   `examples/fsr_compositor/` wires the real Godot pass
   (post-transparent callback, motion vectors, depth, reactive
   mask + own RCAS-style sharpening compute, blit back) around
