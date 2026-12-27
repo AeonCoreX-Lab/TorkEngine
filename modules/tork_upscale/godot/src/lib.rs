@@ -46,6 +46,67 @@ extern "C" {
     fn vkGetDeviceProcAddr(device: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
+/// Proc-addr shim handed to the SDK instead of the raw loader
+/// entry point. The FidelityFX Vulkan backend decides
+/// capabilities from physical-device extension *presence* and
+/// then loads the KHR/EXT-suffixed entry points; the engine
+/// device enables the Vulkan 1.3 core versions of those
+/// features, so the suffixed names resolve to null and the
+/// backend calls through a null pointer in context creation
+/// (proven in CI). Fall back to the core name for every
+/// suffixed entry point the backend may request.
+unsafe extern "C" fn fsr_get_device_proc_addr(
+    device: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
+    let ptr = vkGetDeviceProcAddr(device, name);
+    if !ptr.is_null() || name.is_null() {
+        return ptr;
+    }
+    let requested = std::ffi::CStr::from_ptr(name).to_bytes();
+    const ALIASES: &[(&[u8], &[u8])] = &[
+        (b"vkGetBufferMemoryRequirements2KHR", b"vkGetBufferMemoryRequirements2\0"),
+        (b"vkGetImageMemoryRequirements2KHR", b"vkGetImageMemoryRequirements2\0"),
+        (b"vkGetImageSparseMemoryRequirements2KHR", b"vkGetImageSparseMemoryRequirements2\0"),
+        (b"vkCmdPipelineBarrier2KHR", b"vkCmdPipelineBarrier2\0"),
+        (b"vkQueueSubmit2KHR", b"vkQueueSubmit2\0"),
+        (b"vkCmdSetEvent2KHR", b"vkCmdSetEvent2\0"),
+        (b"vkCmdWaitEvents2KHR", b"vkCmdWaitEvents2\0"),
+        (b"vkCmdWriteTimestamp2KHR", b"vkCmdWriteTimestamp2\0"),
+        (b"vkCmdResetEvent2KHR", b"vkCmdResetEvent2\0"),
+        (b"vkGetDescriptorSetLayoutSupportKHR", b"vkGetDescriptorSetLayoutSupport\0"),
+        (b"vkGetBufferDeviceAddressKHR", b"vkGetBufferDeviceAddress\0"),
+        (b"vkGetBufferOpaqueCaptureAddressKHR", b"vkGetBufferOpaqueCaptureAddress\0"),
+        (b"vkGetDeviceMemoryOpaqueCaptureAddressKHR", b"vkGetDeviceMemoryOpaqueCaptureAddress\0"),
+        (b"vkCreateRenderPass2KHR", b"vkCreateRenderPass2\0"),
+        (b"vkCmdBeginRenderPass2KHR", b"vkCmdBeginRenderPass2\0"),
+        (b"vkCmdNextSubpass2KHR", b"vkCmdNextSubpass2\0"),
+        (b"vkCmdEndRenderPass2KHR", b"vkCmdEndRenderPass2\0"),
+        (b"vkGetSemaphoreCounterValueKHR", b"vkGetSemaphoreCounterValue\0"),
+        (b"vkWaitSemaphoresKHR", b"vkWaitSemaphores\0"),
+        (b"vkSignalSemaphoreKHR", b"vkSignalSemaphore\0"),
+        (b"vkGetPhysicalDeviceFeatures2KHR", b"vkGetPhysicalDeviceFeatures2\0"),
+        (b"vkGetPhysicalDeviceProperties2KHR", b"vkGetPhysicalDeviceProperties2\0"),
+    ];
+    for (suffixed, core) in ALIASES {
+        if requested == *suffixed {
+            let ptr = vkGetDeviceProcAddr(device, core.as_ptr() as *const c_char);
+            eprintln!(
+                "[TorkFsr] proc-addr alias {} -> {} = {:p}",
+                String::from_utf8_lossy(suffixed),
+                String::from_utf8_lossy(core),
+                ptr
+            );
+            return ptr;
+        }
+    }
+    eprintln!(
+        "[TorkFsr] proc-addr unresolved: {}",
+        String::from_utf8_lossy(requested)
+    );
+    ptr
+}
+
 /// SDK debug-checking message sink. Required whenever the
 /// DEBUG_CHECKING flag is set: the SDK calls it during context
 /// creation, and a null callback segfaults (proven in CI).
@@ -165,7 +226,7 @@ impl TorkFsrUpscaler {
             let mut device_context = VkDeviceContext {
                 vk_device: handle(vk_device),
                 vk_physical_device: handle(vk_physical_device),
-                vk_device_proc_addr: vkGetDeviceProcAddr as *mut c_void,
+                vk_device_proc_addr: fsr_get_device_proc_addr as *mut c_void,
             };
             let mut backend_interface = FfxInterface::zeroed();
             let err = sys::ffxGetInterfaceVK(

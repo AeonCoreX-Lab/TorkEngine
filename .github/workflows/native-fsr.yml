@@ -24,7 +24,6 @@ name: native-fsr
 # pinned CMakeLists files) with g++.
 on:
   workflow_dispatch:
-  workflow_call:
   push:
     paths:
       - ".github/workflows/native-fsr.yml"
@@ -256,8 +255,9 @@ jobs:
             upstream/servers/rendering/rendering_device_commons.h
           echo "PATCH 0002 APPLIED"
 
-      - name: Cache scons build
-        uses: actions/cache@v4
+      - name: Restore scons cache
+        id: scons-cache
+        uses: actions/cache/restore@v4
         with:
           path: upstream/.scons_cache
           key: scons-template-${{ hashFiles('upstream.json') }}
@@ -270,6 +270,13 @@ jobs:
           scons platform=linuxbsd target=template_debug arch=x86_64 \
             use_lld=yes disable_path_overrides=no -j"$(nproc)"
           ls -la bin/
+
+      - name: Save scons cache
+        if: always() && steps.scons-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-template-${{ hashFiles('upstream.json') }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
