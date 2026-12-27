@@ -525,6 +525,65 @@ func _ocean_steps() -> Array:
 	])
 	steps.append(_step("ocean_assemble", assemble_set, _ocean_push(ocean_amplitude),
 			_groups(Vector3i(n, n, 1), Vector3i(8, 8, 1)), true))
+	return steps
+
+
+## Build this frame's pass list in tork_gpu schedule order.
+func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
+	var steps: Array = []
+	if enable_ocean and _ensure_ocean():
+		steps.append_array(_ocean_steps())
+	if enable_deform and _ensure_deform() and not _deform_stamps.is_empty():
+		var deform_set := _cached_set("deform_stamp", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
+		])
+		for i in _deform_stamps.size():
+			var s: Vector4 = _deform_stamps[i]
+			var push := PackedFloat32Array([
+				s.x, s.y, s.z, s.z, s.w,
+				_deform_stamp_darkens[i], deform_max_depth, 0.0,
+			]).to_byte_array()
+			steps.append(_step("deform_stamp", deform_set, push,
+					_groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
+					i > 0))
+		_deform_stamps.clear()
+		_deform_stamp_darkens.clear()
+	if enable_hiz and _ensure_hiz(depth, internal_size):
+		for level in _hiz_textures.size():
+			var src_size := internal_size if level == 0 else _hiz_sizes[level - 1]
+			var dst_size := _hiz_sizes[level]
+			# Level 0 converts Godot reverse-Z depth to the tork_hiz
+			# convention; later levels read the pyramid as-is.
+			var push := PackedFloat32Array([
+				float(src_size.x), float(src_size.y),
+				float(dst_size.x), float(dst_size.y),
+				1.0 if level == 0 else 0.0, 0.0,
+			]).to_byte_array()
+			steps.append(_step("hiz_downsample", _hiz_uniform_sets[level], push,
+					_groups(Vector3i(dst_size.x, dst_size.y, 1), Vector3i(8, 8, 1)),
+					level > 0))
+	if enable_foliage:
+		var cells := foliage_grid.x * foliage_grid.y
+		var push := PackedFloat32Array([
+			dt, float(cells), float(foliage_grid.x),
+			foliage_origin.x, foliage_origin.y, foliage_cell_size,
+			foliage_spring_k, foliage_damping,
+			float(mini(interactors.size(), 8)), foliage_max_displacement,
+		]).to_byte_array()
+		steps.append(_step("foliage_bend", _foliage_uniform_set, push,
+				_groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
+	if enable_particles:
+		var push := PackedFloat32Array([
+			dt, float(particle_count), particle_gravity, particle_drag, _time,
+			float(foliage_grid.x), float(foliage_grid.y),
+			foliage_origin.x, foliage_origin.y, foliage_cell_size,
+			particle_sway, emitter_radius, emitter_y,
+		]).to_byte_array()
+		# Reads the bend buffer foliage_bend just wrote: barrier,
+		# as the frame graph schedules it.
+		steps.append(_step("particle_integrate", _particle_uniform_set, push,
+				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
+				enable_foliage))
 	if (enable_gi or enable_postfx or enable_upscale_fsr) \
 			and color.is_valid() and _ensure_screen_textures(internal_size):
 		var screen_groups := _groups(
@@ -589,65 +648,6 @@ func _ocean_steps() -> Array:
 			])
 			steps.append(_step("upscale_blit", fsr_blit_set, PackedByteArray(),
 					screen_groups, true))
-	return steps
-
-
-## Build this frame's pass list in tork_gpu schedule order.
-func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
-	var steps: Array = []
-	if enable_ocean and _ensure_ocean():
-		steps.append_array(_ocean_steps())
-	if enable_deform and _ensure_deform() and not _deform_stamps.is_empty():
-		var deform_set := _cached_set("deform_stamp", [
-			_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
-		])
-		for i in _deform_stamps.size():
-			var s: Vector4 = _deform_stamps[i]
-			var push := PackedFloat32Array([
-				s.x, s.y, s.z, s.z, s.w,
-				_deform_stamp_darkens[i], deform_max_depth, 0.0,
-			]).to_byte_array()
-			steps.append(_step("deform_stamp", deform_set, push,
-					_groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
-					i > 0))
-		_deform_stamps.clear()
-		_deform_stamp_darkens.clear()
-	if enable_hiz and _ensure_hiz(depth, internal_size):
-		for level in _hiz_textures.size():
-			var src_size := internal_size if level == 0 else _hiz_sizes[level - 1]
-			var dst_size := _hiz_sizes[level]
-			# Level 0 converts Godot reverse-Z depth to the tork_hiz
-			# convention; later levels read the pyramid as-is.
-			var push := PackedFloat32Array([
-				float(src_size.x), float(src_size.y),
-				float(dst_size.x), float(dst_size.y),
-				1.0 if level == 0 else 0.0, 0.0,
-			]).to_byte_array()
-			steps.append(_step("hiz_downsample", _hiz_uniform_sets[level], push,
-					_groups(Vector3i(dst_size.x, dst_size.y, 1), Vector3i(8, 8, 1)),
-					level > 0))
-	if enable_foliage:
-		var cells := foliage_grid.x * foliage_grid.y
-		var push := PackedFloat32Array([
-			dt, float(cells), float(foliage_grid.x),
-			foliage_origin.x, foliage_origin.y, foliage_cell_size,
-			foliage_spring_k, foliage_damping,
-			float(mini(interactors.size(), 8)), foliage_max_displacement,
-		]).to_byte_array()
-		steps.append(_step("foliage_bend", _foliage_uniform_set, push,
-				_groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
-	if enable_particles:
-		var push := PackedFloat32Array([
-			dt, float(particle_count), particle_gravity, particle_drag, _time,
-			float(foliage_grid.x), float(foliage_grid.y),
-			foliage_origin.x, foliage_origin.y, foliage_cell_size,
-			particle_sway, emitter_radius, emitter_y,
-		]).to_byte_array()
-		# Reads the bend buffer foliage_bend just wrote: barrier,
-		# as the frame graph schedules it.
-		steps.append(_step("particle_integrate", _particle_uniform_set, push,
-				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
-				enable_foliage))
 	return steps
 
 
