@@ -24,6 +24,7 @@ name: native-fsr
 # pinned CMakeLists files) with g++.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-fsr.yml"
