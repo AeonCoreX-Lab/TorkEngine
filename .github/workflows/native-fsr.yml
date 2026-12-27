@@ -259,7 +259,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: upstream/.scons_cache
-          key: scons-template-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+          key: scons-template-${{ hashFiles('upstream.json') }}
 
       - name: Build TorkEngine template (patched RenderingDevice)
         env:

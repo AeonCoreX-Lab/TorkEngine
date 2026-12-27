@@ -45,7 +45,7 @@ index 138adf0..5e1c963 100644
  			const CommandQueue *queue_info = (const CommandQueue *)p_driver_id.id;
  			return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].queue;
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eceb8b7..c3ddf4f 100644
+index eceb8b7..2aa4bd8 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -1303,6 +1303,61 @@ Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void
@@ -72,7 +72,7 @@ index eceb8b7..c3ddf4f 100644
 +	const Variant *args[1] = { &arg };
 +	Variant ret;
 +	Callable::CallError error;
-+	userdata->callback.call(args, 1, ret, error);
++	userdata->callback.callp(args, 1, ret, error);
 +	userdata->device->current_driver_callback_command_buffer = RDD::CommandBufferID();
 +	memdelete(userdata);
 +}
@@ -156,7 +156,7 @@ index eceb8b7..c3ddf4f 100644
  	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_TEXTURE);
  	BIND_ENUM_CONSTANT(DRIVER_RESOURCE_TEXTURE_VIEW);
 diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
-index f54a109..ee14007 100644
+index f54a109..69d1e70 100644
 --- a/servers/rendering/rendering_device.h
 +++ b/servers/rendering/rendering_device.h
 @@ -84,6 +84,13 @@ private:
@@ -195,6 +195,15 @@ index f54a109..ee14007 100644
  	/*****************/
  	/**** TEXTURE ****/
  	/*****************/
+@@ -2047,6 +2069,8 @@ private:
+ 
+ VARIANT_ENUM_CAST_EXT(RenderingDeviceEnums::DeviceType, RenderingDevice::DeviceType)
+ VARIANT_ENUM_CAST(RenderingDevice::DriverResource)
++VARIANT_ENUM_CAST(RenderingDevice::CallbackResourceType)
++VARIANT_ENUM_CAST(RenderingDevice::CallbackResourceUsage)
+ VARIANT_ENUM_CAST(RenderingDevice::ShaderStage)
+ VARIANT_ENUM_CAST(RenderingDevice::ShaderLanguage)
+ VARIANT_ENUM_CAST(RenderingDevice::CompareOperator)
 diff --git a/servers/rendering/rendering_device_commons.h b/servers/rendering/rendering_device_commons.h
 index 0e40f75..5f98b7a 100644
 --- a/servers/rendering/rendering_device_commons.h
