@@ -6,6 +6,7 @@ name: native-quirrel
 # No prebuilt binary is used; everything builds from source.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-quirrel.yml"
