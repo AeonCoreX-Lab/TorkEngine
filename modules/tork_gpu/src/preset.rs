@@ -111,7 +111,7 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
         ))?;
         let height = graph.add_resource(ResourceDesc::texture("ocean_height", n, n, 4))?;
         graph.add_pass(
-            PassDesc::new("ocean_spectrum", "gpu/shaders/ocean_spectrum.glsl")
+            PassDesc::new("ocean_spectrum", "gpu/shaders/ocean_evolve.glsl")
                 .module("tork_ocean")
                 .workgroup([8, 8, 1])
                 .extent2d(n, n)
@@ -135,7 +135,7 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
         let state = graph.add_resource(
             ResourceDesc::buffer("deform_state", config.deform_items as u64 * 32).imported(),
         )?;
-        let mut pass = PassDesc::new("deform_update", "gpu/shaders/deform_update.glsl")
+        let mut pass = PassDesc::new("deform_update", "gpu/shaders/deform_stamp.glsl")
             .module("tork_deform")
             .workgroup([64, 1, 1])
             .extent1d(config.deform_items.max(1))
