@@ -13,6 +13,8 @@ build.
 |---|---|
 | `torkengine-<version>-source.tar.gz` | Full source archive |
 | `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64) |
+| `torkengine-macos-arm64-editor.tar.gz` | Branded TorkEngine editor `.app` (macOS arm64 / Apple Silicon) |
+| `macos-arm64-template.zip` | macOS arm64 release export template |
 | `tork-heavy-backends-linux-x64.tar.gz` | Heavy-backend pack (below) |
 | `SHA256SUMS.txt` | Checksums for the prebuilt assets |
 
@@ -75,8 +77,12 @@ attaches the editor and heavy-backend pack to the GitHub Release.
 
 ## Limits
 
-- Prebuilt assets are currently **Linux x64** only. Windows, macOS
-  and Android heavy backends still build from source.
+- Prebuilt editor/template assets cover **Linux x64** and
+  **macOS arm64** (Apple Silicon, built on the `macos-15` arm64
+  runner). The heavy-backend pack is Linux x64 only for now;
+  Windows, macOS and Android heavy backends still build from
+  source. macOS builds are unsigned/not notarized yet, so
+  Gatekeeper may require right-click Open on first launch.
 - The pack is built from the same pinned sources as a source build;
   it changes who compiles the SDK, not what is compiled.
 - Restricted components keep their rules: FleX/XeSS absent and never
