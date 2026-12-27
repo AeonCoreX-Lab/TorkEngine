@@ -1,0 +1,76 @@
+name: build-macos-arm64
+# Manual only: a full editor + template build is heavy.
+on:
+  workflow_dispatch:
+  workflow_call:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify arm64 runner
+        run: |
+          uname -m
+          test "$(uname -m)" = "arm64"
+      - name: Install scons
+        run: pip3 install --break-system-packages scons
+      - name: Fetch pinned upstream
+        run: sh scripts/fetch-upstream.sh
+      - name: Apply TorkEngine patches
+        run: sh scripts/apply-patches.sh
+      - name: Cache scons build
+        uses: actions/cache@v4
+        with:
+          path: upstream/.scons_cache
+          key: scons-macos-arm64-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+      - name: Build editor + release template (arm64)
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
+        run: sh scripts/build-macos.sh
+      - name: Package editor .app and export template
+        run: |
+          set -eu
+          ls upstream/bin/
+          EDITOR_BIN=$(ls upstream/bin/tork*editor*arm64* upstream/bin/tork*macos* 2>/dev/null | head -1)
+          TEMPLATE_BIN=$(ls upstream/bin/*template_release*arm64* | head -1)
+          echo "editor: $EDITOR_BIN template: $TEMPLATE_BIN"
+          file "$EDITOR_BIN" "$TEMPLATE_BIN"
+          file "$EDITOR_BIN" | grep -q arm64
+          rm -rf TorkEngine.app macos-template
+          cp -R upstream/misc/dist/macos_tools.app TorkEngine.app
+          mkdir -p TorkEngine.app/Contents/MacOS
+          cp "$EDITOR_BIN" TorkEngine.app/Contents/MacOS/TorkEngine
+          chmod +x TorkEngine.app/Contents/MacOS/TorkEngine
+          cp upstream/misc/dist/macos_tools.app/Contents/Info_arm64.plist TorkEngine.app/Contents/Info.plist || true
+          mkdir -p macos-template
+          cp -R upstream/misc/dist/macos_template.app macos-template/TorkEngineTemplate.app
+          mkdir -p macos-template/TorkEngineTemplate.app/Contents/MacOS
+          cp "$TEMPLATE_BIN" macos-template/TorkEngineTemplate.app/Contents/MacOS/TorkEngineTemplate
+          chmod +x macos-template/TorkEngineTemplate.app/Contents/MacOS/TorkEngineTemplate
+          cd macos-template && zip -qr ../macos-arm64-template.zip TorkEngineTemplate.app && cd ..
+          tar -czf torkengine-macos-arm64-editor.tar.gz TorkEngine.app
+          shasum -a 256 torkengine-macos-arm64-editor.tar.gz macos-arm64-template.zip
+      - name: Verify branding + headless smoke
+        run: |
+          BIN=TorkEngine.app/Contents/MacOS/TorkEngine
+          "$BIN" --headless --version
+          "$BIN" --headless --help > /tmp/help.txt 2>&1 || true
+          grep -q 'TorkEngine' /tmp/help.txt
+          grep -q 'AeonCoreX (TorkEngine)' /tmp/help.txt
+          echo "BRANDING OK macos arm64"
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust ECS (arm64 dylib) + smoke
+        run: |
+          sh scripts/build-ecs.sh
+          ls modules/tork_ecs/bin/
+          sh scripts/install-ecs.sh examples/smoke
+          TorkEngine.app/Contents/MacOS/TorkEngine --headless --import --path examples/smoke || true
+          TorkEngine.app/Contents/MacOS/TorkEngine --headless --path examples/smoke --quit-after 5
+          echo "MACOS_ARM64_SMOKE_OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torkengine-macos-arm64
+          path: |
+            torkengine-macos-arm64-editor.tar.gz
+            macos-arm64-template.zip
