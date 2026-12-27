@@ -29,8 +29,8 @@ impl ReactPhysics3DStyleWorld {
  pub fn new(gravity: Vec3) -> Self {
  Self {
  gravity,
- bodies: Bodies::new,
- warm_start: std::collections::HashMap::new,
+ bodies: Bodies::new(),
+ warm_start: std::collections::HashMap::new(),
  }
  }
 
