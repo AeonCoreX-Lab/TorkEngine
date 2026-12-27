@@ -8,6 +8,7 @@ name: native-daslang
 # with every optional upstream module disabled.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-daslang.yml"
