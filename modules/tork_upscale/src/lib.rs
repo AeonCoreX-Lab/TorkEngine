@@ -48,15 +48,17 @@
 //!   pixel locks, luminance pyramid or shading-change logic).
 //!
 //! Honest status: this crate does not contain AMD's FSR 3.1 shader
-//! code and does not dispatch anything on a GPU yet. Two routes
-//! remain queued, for different reasons: (1) the AMD SDK dispatch
-//! needs the Vulkan backend's FidelityFX_SC-generated shader
-//! blobs (Windows-only tool) plus native Vulkan handles extracted
-//! from Godot's RenderingDevice (GDExtension or upstream patch);
-//! (2) the own temporal shader needs the compositor harness to
-//! bind it (history ping-pong surfaces, motion-vector/depth/
-//! mask inputs) and a GPU run to verify. Neither is claimed
-//! done. See the crate README for the full limit list.
+//! code. The AMD SDK dispatch (component + Vulkan backend built
+//! from the pinned source, shader blobs from TorkEngine's own
+//! glslang/SPIR-V-reflection generator) is proven end to end on
+//! Mesa lavapipe — CPU Vulkan, not a real-GPU visual or
+//! performance proof. Still queued: (1) in-engine SDK dispatch,
+//! which needs native Vulkan handles extracted from Godot's
+//! RenderingDevice (GDExtension or upstream patch); (2) the own
+//! temporal shader, which needs the compositor harness to bind
+//! it (history ping-pong surfaces, motion-vector/depth/mask
+//! inputs) and a real-GPU run to verify. See the crate README
+//! for the full limit list.
 //!
 //! ```rust
 //! use tork_upscale::{CompositorPassDescriptor, JitterSequence, QualityMode};
