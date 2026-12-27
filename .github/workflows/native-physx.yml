@@ -10,6 +10,7 @@ name: native-physx
 # pin) — no NVIDIA binary enters the artifact.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-physx.yml"
