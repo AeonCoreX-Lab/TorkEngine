@@ -14,6 +14,12 @@ process.
 
 ### Added
 
+- Tork Store: decentralised plugin/asset store in its own index
+  repository (AeonCoreX-Lab/tork-store) with PR publishing,
+  automated entry validation, maintainer manual approval, an
+  Astro + React website, and editor Tork Hub dock browsing next
+  to the Godot Asset Library. See `docs/asset-store.md`.
+
 - Official Android editor support: branded TorkEngine editor APK
   (app name, application id `org.aeoncorex.torkengine.editor`, launcher
   icon/splash from `branding/`) built by the `build-android-editor` CI
