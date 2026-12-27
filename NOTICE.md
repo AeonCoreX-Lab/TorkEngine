@@ -7,3 +7,12 @@ Godot Engine project, the Godot Foundation, or W4 Games. "Godot" and the
 Godot logo are trademarks of their respective owners and are not used as
 TorkEngine branding; references to Godot in this repository are factual
 attribution only.
+
+## Godot Engine (upstream base)
+
+Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md in
+the upstream source). Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+The full upstream licence text ships in the Godot source as `LICENSE.txt`
+and must be preserved in any distribution. Third-party components bundled
+with Godot keep their own licences (see upstream `COPYRIGHT.txt`).
