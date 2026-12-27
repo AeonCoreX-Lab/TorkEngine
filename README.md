@@ -147,10 +147,11 @@ conflicts stay small. See
  editor app and the Linux editor in the pKVM Linux environment) are
  documented in [`docs/googlebook.md`](docs/googlebook.md); the official
   Android editor is documented in [`docs/android-editor.md`](docs/android-editor.md).
-- **Platform support** — editor builds in CI for Linux x64, Windows
- x86_64, macOS arm64 (Apple Silicon) and Android (official editor app,
- arm64 + x86_64); Linux arm64 and Windows arm64 editor workflows exist
- and are being brought to green. Game exports target Linux, Windows,
+- **Platform support** — editor builds are CI-proven green for Linux
+ x64, Linux arm64, Windows x86_64, Windows arm64, macOS arm64 (Apple
+ Silicon) and Android (official editor app, arm64 + x86_64), each with
+ branding verification and a headless smoke run. Game exports target
+ Linux, Windows,
  macOS arm64, Android arm64 and Googlebook OS. Heavy-backend prebuilt
  packs currently ship for Linux x64; other platforms build backends
  from source for now.
