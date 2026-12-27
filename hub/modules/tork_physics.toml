@@ -1,0 +1,18 @@
+# Example index manifest. Artifact URL/checksum are format
+# placeholders; real pack checksums ship with each release
+# (SHA256SUMS.txt) and are pinned into tork.lock at resolve time.
+[module]
+name = "tork_physics"
+version = "0.1.0"
+description = "Physics core, Jolt default backend"
+licence = "MIT"
+tier = "compile-time"
+default_enabled = true
+never_default = false
+
+[compatibility]
+engine = "0.1.x"
+platforms = ["linux-x86_64", "windows-x86_64", "android-arm64"]
+
+[build]
+distribution = "builtin"
