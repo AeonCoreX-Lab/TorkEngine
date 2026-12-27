@@ -82,10 +82,12 @@ conflicts stay small. See
  limits below).
 - **GPU layer** (`modules/tork_gpu/`, `gpu/`) — a frame graph (passes,
  barriers, resource lifetimes, dispatch sizing, PSO pre-warm plan)
- over `RenderingDevice`, plus a `CompositorEffect` harness whose
- Hi-Z, foliage-bend, and particle compute shaders are SPIR-V
- compile-verified. FSR 3.1 is the default upscale path; XeSS is
- opt-in only.
+ over `RenderingDevice`, plus a `CompositorEffect` harness with
+ 11 compute passes (Hi-Z, foliage-bend, particles, FFT ocean, RVT
+ deformation, screen-space GI, post effects, FSR reactive mask +
+ sharpening) wired to real `RenderingDevice` dispatch and SPIR-V
+ compile-verified in CI. FSR 3.1 is the default upscale path; XeSS
+ is opt-in only. See [`docs/gpu-wiring.md`](docs/gpu-wiring.md).
 - **World and simulation systems** — world streaming and LOD rings,
  data-driven content blocks, an asset dependency graph, crowd
  navigation (own ORCA implementation), dynamic navmesh tiles,
@@ -94,7 +96,9 @@ conflicts stay small. See
  traffic, base automation, competitive netcode, and more).
 - **Networking and session** (`modules/tork_net/`,
  `modules/tork_session/`) — reliable/unreliable UDP channels with
- fragmentation, ack/retransmit, and congestion control; versioned
+ fragmentation, ack/retransmit, and congestion control, plus a
+ Noise IK encrypted transport (X25519 + ChaCha20-Poly1305, replay
+ window) and an end-to-end-encrypted relay; versioned
  CRC-checked saves, dirty-flag delta replication, interest filtering,
  rollback netcode, and replay/observer support.
 - **Data and assets** — FlatBuffers serialisation (verified on load),
@@ -214,6 +218,10 @@ needs your own). Details: [`docs/export.md`](docs/export.md).
 | `.github/workflows/module-tests.yml` | push + manual | Headless Rust module test suite |
 | `.github/workflows/export.yml` | manual dispatch | Linux + Windows artifacts and Android APK export |
 | `.github/workflows/steam-audio.yml` | push + manual | Steam Audio v4.8.1 native build from source, IPP off, symbol/linkage checks |
+| `.github/workflows/gpu-shaders.yml` | push + manual | SPIR-V compile + wiring assertions for the GPU compute passes |
+| `.github/workflows/playable-android.yml` | manual dispatch | Playable slice Android APK (branding assertions included) |
+| `.github/workflows/native-*.yml` | manual dispatch | Pinned native SDK/VM source builds + link/run proofs (daslang, Quirrel, PhysX, Basis, Manifold, libpd/SoLoud, FSR) |
+| `.github/workflows/release.yml` | tag push | Release audit + GitHub Release from the changelog section |
 
 ## Honest limits
 
@@ -239,10 +247,9 @@ What is **not** done or not yet verified, stated plainly (detail:
  CPU entry points and lavapipe dispatch proven; in-engine
  dispatch still needs RenderingDevice native handles.
  daslang AOT/JIT are not linked (explicit error).
-- **Steam Audio native build** (source build, IPP off) is wired in CI;
- the first dispatch failed on a wrong script path, the workflow is
- fixed, and the re-dispatch result is pending. The pure-Rust spatial
- fallback works today.
+- **Steam Audio native build** (source build, IPP off) is verified in
+ CI with symbol and IPP-linkage checks. The pure-Rust spatial
+ fallback also works today.
 - **PhysX is optional only.** The SDK is built from pinned source
  (`ovphysx-0.8.1`, Apache-2.0 `physx/`) in the `native-physx`
  workflow and the upstream contract tests pass there; it requires
@@ -256,9 +263,11 @@ What is **not** done or not yet verified, stated plainly (detail:
 - **Many genre/world modules are CPU logic layers** with GPU, editor,
  or net wiring still queued, as noted per module. They are tested
  logic, not yet wired into a shipped game loop.
-- **Exports are verified as CI artifacts.** Real-phone install and
- playtest, a visual editor check of the branded binary, and branded-
- binary re-runs of the addon smokes are still manual steps.
+- **Exports are verified as CI artifacts, and the playable slice APK
+ has been installed and playtested on a real Android phone.** The
+ branded editor binary is re-run verified in CI and the editor docks
+ are screenshot-checked; a full human editor session and Windows/macOS
+ branded builds are still unverified.
 - **The encrypted VFS crypto is unaudited** (ChaCha20+HMAC from RFC
  test vectors); key management is queued. Do not treat it as
  production-grade security yet.
@@ -324,6 +333,10 @@ licences from source before relying on it for a release.
 - [`docs/module-toggles.md`](docs/module-toggles.md) — the two-tier module on/off rule
 - [`docs/export.md`](docs/export.md) — export presets, local export, CI
 - [`docs/asset-pipeline.md`](docs/asset-pipeline.md) — asset validation and manifesting
+- [`docs/gpu-wiring.md`](docs/gpu-wiring.md) — RenderingDevice compute passes and their proof level
+- [`docs/releasing.md`](docs/releasing.md) — version policy and pre-tag checklist
+- [`CHANGELOG.md`](CHANGELOG.md) — unreleased changes (Keep a Changelog)
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute; [`SECURITY.md`](SECURITY.md) — private vulnerability reporting
 - [`docs/licence-audit.md`](docs/licence-audit.md) — third-party licence audit
 - [`docs/upstream-sync.md`](docs/upstream-sync.md) — moving the upstream pin
 - [`docs/step-b-verification.md`](docs/step-b-verification.md) — Terrain3D/ozz/Steam Audio verification notes
