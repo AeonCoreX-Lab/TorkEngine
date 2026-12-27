@@ -120,7 +120,7 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. the registry holds **88 modules:
+and default state. The registry holds **88 modules:
 84 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
