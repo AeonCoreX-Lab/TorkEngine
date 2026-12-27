@@ -36,7 +36,7 @@ macro_rules! capnp_struct {
  pub struct $owned;
 
  impl capnp::introspect::Introspect for $owned {
- fn introspect -> capnp::introspect::Type {
+ fn introspect() -> capnp::introspect::Type {
  // Placeholder: no compiler, so no reflection schema.
  // Encode/decode never consults this.
  capnp::introspect::TypeVariant::AnyPointer.into
@@ -74,7 +74,7 @@ macro_rules! capnp_struct {
  impl SetterInput<$owned> for $reader<'_> {
  fn set_pointer_builder(mut pointer: PointerBuilder<'_>,
  value: Self,
- canonicalize: bool,) -> capnp::Result<> {
+ canonicalize: bool,) -> capnp::Result<()> {
  pointer.set_struct(&value.reader, canonicalize)
  }
  }
@@ -156,13 +156,13 @@ pub struct CapnpEncoder {
 }
 
 impl Default for CapnpEncoder {
- fn default -> Self {
+ fn default() -> Self {
  Self::new
  }
 }
 
 impl CapnpEncoder {
- pub fn new -> Self {
+ pub fn new() -> Self {
  // Evaluation-only: leak a 1 MiB scratch buffer so the
  // allocator can be reused across encodes without a
  // self-referential struct. One encoder per bench run.
@@ -182,7 +182,7 @@ impl CapnpEncoder {
 /// Encode with Cap'n Proto's packed encoding (zero-byte compression).
 pub fn encode_capnp_packed(save: &SaveData) -> Vec<u8> {
  let message = build_message(capnp::message::Builder::new_default, save);
- let mut out = Vec::new;
+ let mut out = Vec::new();
  capnp::serialize_packed::write_message(&mut out, &message).expect("write to Vec");
  out
 }
