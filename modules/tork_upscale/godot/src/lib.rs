@@ -158,7 +158,9 @@ impl TorkFsrUpscaler {
         // SAFETY: handles come from RenderingDevice
         // get_driver_resource on the live engine device.
         unsafe {
+            eprintln!("[TorkFsr] create device={vk_device:#x} physical={vk_physical_device:#x} max={max_width}x{max_height}");
             let scratch_size = sys::ffxGetScratchMemorySizeVK(handle(vk_physical_device), 1);
+            eprintln!("[TorkFsr] scratch_size={scratch_size}");
             let mut scratch = vec![0u64; (scratch_size + 15) / 16 * 2];
             let mut device_context = VkDeviceContext {
                 vk_device: handle(vk_device),
@@ -173,6 +175,7 @@ impl TorkFsrUpscaler {
                 scratch_size,
                 1,
             );
+            eprintln!("[TorkFsr] ffxGetInterfaceVK err={err}");
             if err != FFX_OK {
                 return err as i64;
             }
@@ -203,7 +206,9 @@ impl TorkFsrUpscaler {
                 backend_interface,
             };
             let mut context = FfxContext::boxed_zeroed();
+            eprintln!("[TorkFsr] calling ContextCreate flags={flags:#x}");
             let err = sys::ffxFsr3UpscalerContextCreate(&mut *context, &description);
+            eprintln!("[TorkFsr] ContextCreate err={err}");
             if err != FFX_OK {
                 return err as i64;
             }
