@@ -5,18 +5,26 @@ extends VBoxContainer
 ##
 ## Honest scope: this dock reads the lockfile and the cache
 ## directory and shows what is cached, what would be downloaded,
-## and what needs no download. It does not fetch anything itself;
-## the hub tooling performs downloads and verifies each pack
-## against the lockfile SHA-256 pin before caching it
-## (modules/tork_hub, docs/module-hub.md).
+## and what needs no download. It also browses the decentralised
+## Tork Store index (docs/asset-store.md) next to a link to the
+## Godot Asset Library. Installing is done by the hub tooling,
+## which verifies every pack against the lockfile SHA-256 pin
+## before caching it (modules/tork_hub, docs/module-hub.md).
 
 const HubModel := preload("res://addons/tork_editor/src/hub_model.gd")
 
 const LOCKFILE_PATH := "res://tork.lock"
 const CACHE_SETTING := "tork/hub_cache_path"
+const STORE_INDEX_SETTING := "tork/store_index_url"
+const STORE_INDEX_URL := "https://raw.githubusercontent.com/AeonCoreX-Lab/tork-store/main/index.json"
+const STORE_WEB_URL := "https://aeoncorex-lab.github.io/tork-store/"
+const GODOT_ASSET_LIBRARY_URL := "https://godotengine.org/asset-library/asset"
 
 var _status: Label
 var _list: ItemList
+var _store_status: Label
+var _store_list: ItemList
+var _http: HTTPRequest
 
 
 func _init() -> void:
@@ -41,7 +49,74 @@ func _ready() -> void:
 	refresh.pressed.connect(refresh_plan)
 	add_child(refresh)
 
+	var store_title := Label.new()
+	store_title.text = "Tork Store (decentralised index)"
+	add_child(store_title)
+
+	_store_status = Label.new()
+	_store_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_store_status.text = "Browse plugins, assets and modules published " \
+			+ "from their authors' own repositories."
+	add_child(_store_status)
+
+	_store_list = ItemList.new()
+	_store_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_store_list)
+
+	var browse := Button.new()
+	browse.text = "Browse Tork Store"
+	browse.pressed.connect(_browse_store)
+	add_child(browse)
+
+	var store_web := Button.new()
+	store_web.text = "Open Tork Store Website"
+	store_web.pressed.connect(func() -> void: OS.shell_open(STORE_WEB_URL))
+	add_child(store_web)
+
+	var godot_lib := Button.new()
+	godot_lib.text = "Godot Asset Library"
+	godot_lib.pressed.connect(
+			func() -> void: OS.shell_open(GODOT_ASSET_LIBRARY_URL))
+	add_child(godot_lib)
+
+	_http = HTTPRequest.new()
+	_http.request_completed.connect(_on_store_index_loaded)
+	add_child(_http)
+
 	refresh_plan()
+
+
+func _browse_store() -> void:
+	var url := String(ProjectSettings.get_setting(
+			STORE_INDEX_SETTING, STORE_INDEX_URL))
+	_store_status.text = "Loading store index..."
+	var err := _http.request(url)
+	if err != OK:
+		_store_status.text = "Could not start index request (error %d). " % err \
+				+ "Check the network or open the store website."
+
+
+func _on_store_index_loaded(result: int, response_code: int,
+		_headers: PackedStringArray, body: PackedByteArray) -> void:
+	_store_list.clear()
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		_store_status.text = "Store index unavailable (HTTP %d). " % response_code \
+				+ "The index is a public git repository; a project can " \
+				+ "point tork/store_index_url at its own mirror."
+		return
+	var parsed := HubModel.parse_store_index(body.get_string_from_utf8())
+	if not parsed.ok:
+		_store_status.text = "Store index error: " + String(parsed.error)
+		return
+	_store_status.text = "%d package(s) in the index. Installing runs " \
+			% parsed.packages.size() \
+			+ "through the Module Hub with checksum verification."
+	for pkg in parsed.packages:
+		var label := "%s %s [%s, %s]" % [pkg.title, pkg.version,
+				pkg.kind, pkg.licence]
+		if pkg.never_default:
+			label += " — opt-in only"
+		_store_list.add_item(label)
 
 
 func _cache_digests() -> Dictionary:
