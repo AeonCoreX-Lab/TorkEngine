@@ -1,0 +1,100 @@
+name: Bug report
+description: Something in TorkEngine does not work as expected
+title: "[Bug]: "
+labels: ["need-triage", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. One issue per bug, and please search
+        existing issues first. A minimal reproduction project makes a
+        fix far more likely.
+  - type: input
+    id: version
+    attributes:
+      label: TorkEngine version or commit
+      description: Contents of the VERSION file, or the commit hash you built from.
+      placeholder: "0.1.0-dev (commit abc1234)"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - Windows
+        - macOS
+        - Android
+        - iOS
+        - Web
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Editor
+        - Rendering / GPU passes
+        - ECS / core modules
+        - Physics
+        - Scripting (daslang / GDScript / Quirrel / Lua)
+        - Audio
+        - Networking
+        - Export / build pipeline
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, starting from a clean project where possible.
+      placeholder: |
+        1. Open ...
+        2. Enable module ...
+        3. Run ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include error messages, logs, or screenshots where they help.
+    validations:
+      required: true
+  - type: textarea
+    id: mrp
+    attributes:
+      label: Minimal reproduction project
+      description: >
+        Link or attach the smallest project that triggers the bug, with
+        everything unrelated removed. If the bug needs no project,
+        say so and explain why.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is one bug, not several unrelated problems.
+          required: true
