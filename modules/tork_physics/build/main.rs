@@ -256,7 +256,7 @@ fn main() {
  build_bullet();
  }
  if feature_enabled("reactphysics3d-upstream") {
- build_reactphysics3d();
+ build_reactphysics3d;
  }
  if feature_enabled("newton-upstream") {
  build_newton();
