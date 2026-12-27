@@ -721,14 +721,27 @@ func _halton(index: int, base: int) -> float:
 	return result
 
 
+# Patch-0002 API is called dynamically so this script still
+# parses on an unpatched binary (gpu-shaders CI parse check
+# uses the official Godot build). Enum values are the
+# RenderingDevice.DriverResource / CallbackResourceUsage
+# ordinals from the patched headers.
+const DRIVER_RESOURCE_LOGICAL_DEVICE := 0
+const DRIVER_RESOURCE_PHYSICAL_DEVICE := 1
+const DRIVER_RESOURCE_TEXTURE := 6
+const DRIVER_RESOURCE_TEXTURE_DATA_FORMAT := 8
+const CALLBACK_USAGE_TEXTURE_SAMPLE := 13
+const CALLBACK_USAGE_STORAGE_IMAGE_READ_WRITE := 15
+
+
 func _native_handle(rid: RID) -> int:
-	return _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_TEXTURE, rid)
+	return _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_TEXTURE, rid, 0)
 
 
 func _native_format(rid: RID) -> int:
-	return _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_TEXTURE_DATA_FORMAT, rid)
+	return _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_TEXTURE_DATA_FORMAT, rid, 0)
 
 
 func _on_fsr_sdk_callback(command_buffer: int) -> void:
@@ -747,10 +760,10 @@ func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
 	if _fsr_sdk_size != internal_size:
 		_fsr_sdk.destroy()
 		var err: int = _fsr_sdk.create(
-				_rd.get_driver_resource(
-						RenderingDevice.DRIVER_RESOURCE_LOGICAL_DEVICE),
-				_rd.get_driver_resource(
-						RenderingDevice.DRIVER_RESOURCE_PHYSICAL_DEVICE),
+				_rd.call("get_driver_resource",
+						DRIVER_RESOURCE_LOGICAL_DEVICE, RID(), 0),
+				_rd.call("get_driver_resource",
+						DRIVER_RESOURCE_PHYSICAL_DEVICE, RID(), 0),
 				internal_size.x, internal_size.y,
 				true, fsr_sdk_debug, true)
 		if err != 0:
@@ -798,12 +811,12 @@ func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
 	var resources: Array = []
 	for rid in [color, depth, velocity]:
 		resources.append({"rid": rid,
-				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE})
+				"usage": CALLBACK_USAGE_TEXTURE_SAMPLE})
 	for rid in [_fsr_dilated_depth, _fsr_dilated_motion,
 			_fsr_reconstructed_depth, _fsr_sharpened]:
 		resources.append({"rid": rid,
-				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE})
-	var err := _rd.driver_callback_add_callable(
+				"usage": CALLBACK_USAGE_STORAGE_IMAGE_READ_WRITE})
+	var err: int = _rd.call("driver_callback_add_callable",
 			Callable(self, "_on_fsr_sdk_callback"), resources)
 	if err != OK:
 		_fsr_sdk_failed = true

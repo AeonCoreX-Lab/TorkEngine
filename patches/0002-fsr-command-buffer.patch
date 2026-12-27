@@ -45,7 +45,7 @@ index 138adf0..5e1c963 100644
  			const CommandQueue *queue_info = (const CommandQueue *)p_driver_id.id;
  			return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].queue;
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eceb8b7..2762e02 100644
+index eceb8b7..c3ddf4f 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -1303,6 +1303,61 @@ Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void
@@ -125,10 +125,12 @@ index eceb8b7..2762e02 100644
  		case DRIVER_RESOURCE_COMMAND_QUEUE:
  			driver_id = main_queue.id;
  			break;
-@@ -9499,6 +9562,8 @@ void RenderingDevice::_bind_methods() {
+@@ -9498,7 +9561,9 @@ void RenderingDevice::_bind_methods() {
+ 
  	ClassDB::bind_method(D_METHOD("get_memory_usage", "type"), &RenderingDevice::get_memory_usage);
  
- 	ClassDB::bind_method(D_METHOD("get_driver_resource", "resource", "rid", "index"), &RenderingDevice::get_driver_resource);
+-	ClassDB::bind_method(D_METHOD("get_driver_resource", "resource", "rid", "index"), &RenderingDevice::get_driver_resource);
++	ClassDB::bind_method(D_METHOD("get_driver_resource", "resource", "rid", "index"), &RenderingDevice::get_driver_resource, DEFVAL(RID()), DEFVAL(0));
 +	// TorkEngine patch 0002.
 +	ClassDB::bind_method(D_METHOD("driver_callback_add_callable", "callback", "resources"), &RenderingDevice::driver_callback_add_callable);
  

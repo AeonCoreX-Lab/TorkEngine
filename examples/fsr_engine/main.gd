@@ -19,6 +19,16 @@ extends Node
 const RENDER_SIZE := Vector2i(320, 180)
 const OUTPUT_SIZE := Vector2i(480, 270)
 const INPUT_COLOR := Color(0.25, 0.5, 0.75, 1.0)
+# Patch-0002 API via dynamic calls + enum ordinals, so the
+# script parses on an unpatched binary too (it then fails
+# cleanly on the has_method check below).
+const DRIVER_RESOURCE_LOGICAL_DEVICE := 0
+const DRIVER_RESOURCE_PHYSICAL_DEVICE := 1
+const DRIVER_RESOURCE_COMMAND_BUFFER := 4
+const DRIVER_RESOURCE_TEXTURE := 6
+const DRIVER_RESOURCE_TEXTURE_DATA_FORMAT := 8
+const CALLBACK_USAGE_TEXTURE_SAMPLE := 13
+const CALLBACK_USAGE_STORAGE_IMAGE_READ_WRITE := 15
 
 var _rd: RenderingDevice
 var _fsr: Object
@@ -55,14 +65,13 @@ func _make_texture(name: String, format: RenderingDevice.DataFormat,
 
 
 func _handle(name: String) -> int:
-	return _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_TEXTURE, _textures[name])
+	return _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_TEXTURE, _textures[name], 0)
 
 
 func _format(name: String) -> int:
-	return _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_TEXTURE_DATA_FORMAT,
-			_textures[name])
+	return _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_TEXTURE_DATA_FORMAT, _textures[name], 0)
 
 
 func _on_driver_callback(command_buffer: int, frame: int) -> void:
@@ -70,8 +79,8 @@ func _on_driver_callback(command_buffer: int, frame: int) -> void:
 	# command buffer, and get_driver_resource agrees inside
 	# the callback (and only there).
 	_callback_handles_ok = command_buffer != 0 \
-			and _rd.get_driver_resource(
-					RenderingDevice.DRIVER_RESOURCE_COMMAND_BUFFER) \
+			and _rd.call("get_driver_resource",
+					DRIVER_RESOURCE_COMMAND_BUFFER, RID(), 0) \
 					== command_buffer
 	var params := {
 		"command_buffer": command_buffer,
@@ -139,10 +148,10 @@ func _run() -> int:
 		return _fail("texture creation failed")
 
 	_fsr = ClassDB.instantiate("TorkFsrUpscaler")
-	var device := _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_LOGICAL_DEVICE)
-	var physical := _rd.get_driver_resource(
-			RenderingDevice.DRIVER_RESOURCE_PHYSICAL_DEVICE)
+	var device: int = _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_LOGICAL_DEVICE, RID(), 0)
+	var physical: int = _rd.call("get_driver_resource",
+			DRIVER_RESOURCE_PHYSICAL_DEVICE, RID(), 0)
 	if device == 0 or physical == 0:
 		return _fail("native device handles are 0 (not Vulkan?)")
 	var err: int = _fsr.create(device, physical,
@@ -156,15 +165,15 @@ func _run() -> int:
 	var resources: Array = []
 	for name in ["color", "depth", "motion"]:
 		resources.append({"rid": _textures[name],
-				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE})
+				"usage": CALLBACK_USAGE_TEXTURE_SAMPLE})
 	for name in ["dilated_depth", "dilated_motion",
 			"reconstructed_depth", "output"]:
 		resources.append({"rid": _textures[name],
-				"usage": RenderingDevice.CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE})
+				"usage": CALLBACK_USAGE_STORAGE_IMAGE_READ_WRITE})
 
 	for frame in 2:
 		_callback_handles_ok = false
-		err = _rd.driver_callback_add_callable(
+		err = _rd.call("driver_callback_add_callable",
 				Callable(self, "_on_driver_callback").bind(frame),
 				resources)
 		if err != OK:
@@ -177,8 +186,8 @@ func _run() -> int:
 				or _dispatch_errors[frame] != 0:
 			return _fail("FSR dispatch error %s" % str(_dispatch_errors))
 		# Outside the callback the handle must be gone.
-		if _rd.get_driver_resource(
-				RenderingDevice.DRIVER_RESOURCE_COMMAND_BUFFER) != 0:
+		if _rd.call("get_driver_resource",
+				DRIVER_RESOURCE_COMMAND_BUFFER, RID(), 0) != 0:
 			return _fail("command buffer handle leaked outside callback")
 
 	var data := _rd.texture_get_data(_textures["output"], 0)
