@@ -37,6 +37,9 @@ fn resources() -> FsrResources {
         exposure: FfxResource::null(),
         reactive: dummy_resource(),
         transparency_and_composition: FfxResource::null(),
+        dilated_depth: dummy_resource(),
+        dilated_motion_vectors: dummy_resource(),
+        reconstructed_prev_nearest_depth: dummy_resource(),
         output: dummy_resource(),
     }
 }
@@ -166,12 +169,13 @@ fn dispatch_description_fills_every_field_from_descriptor() {
     assert!((desc.camera_fov_angle_vertical - 60.0f32.to_radians()).abs() < 1e-6);
     assert_eq!(desc.view_space_to_meters_factor, 1.0);
     assert_eq!(desc.flags, 0);
-    // Optional inputs pass through; shared resources stay null.
+    // Optional inputs pass through; the shared resources are
+    // required application allocations and pass through too.
     assert!(desc.exposure.is_null());
     assert!(!desc.reactive.is_null());
-    assert!(desc.dilated_depth.is_null());
-    assert!(desc.dilated_motion_vectors.is_null());
-    assert!(desc.reconstructed_prev_nearest_depth.is_null());
+    assert!(!desc.dilated_depth.is_null());
+    assert!(!desc.dilated_motion_vectors.is_null());
+    assert!(!desc.reconstructed_prev_nearest_depth.is_null());
 
     // Zero sharpness disables the RCAS pass in the SDK.
     pass.params.sharpness = 0.0;
