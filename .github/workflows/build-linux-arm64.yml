@@ -15,12 +15,12 @@ jobs:
       - name: Fetch pinned upstream
         run: sh scripts/fetch-upstream.sh
       - name: Apply TorkEngine patches
-        run: sh scripts/apply-patches.sh
+        run: sh -x scripts/apply-patches.sh
       - name: Cache scons build
         uses: actions/cache@v4
         with:
           path: upstream/.scons_cache
-          key: scons-arm64-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+          key: scons-${{ hashFiles('upstream.json', 'patches/*.patch') }}
       - name: Build editor (headless-capable)
         env:
           SCONS_CACHE: ${{ github.workspace }}/upstream/.scons_cache
