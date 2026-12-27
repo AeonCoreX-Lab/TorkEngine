@@ -39,10 +39,12 @@ compiles through `shader_compile_spirv_from_source` at runtime,
 so the same files work copied into a game project (adjust the
 exported `shader_dir`).
 
-The remaining standard-frame passes (ocean FFT, deform, GI,
-postfx, FSR upscale) already have descriptors in the Rust preset
-(`tork_gpu::standard_frame`); their shaders join this pass list as
-they land. FSR is the default upscale backend; XeSS is opt-in
+All standard-frame passes are now wired (2026-12-27): ocean FFT
+(evolve/IFFT/assemble), deform stamps, GI interval gather, postfx
+(GI composite + CAS + contact darkening) and the FSR reactive-mask
++ sharpen pass join Hi-Z/foliage/particles in one pass list.
+New passes are runtime toggles, off by default. See
+`docs/gpu-wiring.md` for sources and honest limits. FSR is the default upscale backend; XeSS is opt-in
 only and is never configured here. Physics defaults to Jolt;
 there is no FleX pass.
 
