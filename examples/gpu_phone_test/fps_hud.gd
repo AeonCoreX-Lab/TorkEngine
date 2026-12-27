@@ -11,6 +11,8 @@ signal pass_pressed
 var _label: Label
 var _frames: Array[float] = []
 var _held: Dictionary = {}
+var _tier_name := "mobile"
+var _tier_button: Button
 
 
 func _ready() -> void:
@@ -34,10 +36,11 @@ func _ready() -> void:
 	jump.pressed.connect(func() -> void: jump_pressed.emit())
 	add_child(jump)
 	var tier := Button.new()
-	tier.text = "TIER"
+	_tier_button = tier
+	tier.text = "TIER: mobile"
 	tier.position = Vector2(1080, 12)
 	tier.size = Vector2(170, 80)
-	tier.add_theme_font_size_override("font_size", 32)
+	tier.add_theme_font_size_override("font_size", 24)
 	tier.pressed.connect(func() -> void: tier_pressed.emit())
 	add_child(tier)
 	var pass_btn := Button.new()
@@ -74,5 +77,10 @@ func _process(delta: float) -> void:
 		avg += f
 		worst = maxf(worst, f)
 	avg /= maxf(1.0, float(_frames.size()))
-	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nTier mobile default - TIER cycles, PASS COST probes one pass" % [
-		Engine.get_frames_per_second(), avg * 1000.0, worst * 1000.0]
+	_label.text = "FPS %d  avg %.1f ms  worst %.1f ms\nTier: %s - TIER cycles, PASS COST probes one pass" % [
+		Engine.get_frames_per_second(), avg * 1000.0, worst * 1000.0, _tier_name]
+
+func set_tier(tier_name: String) -> void:
+	_tier_name = tier_name
+	if _tier_button != null:
+		_tier_button.text = "TIER: " + tier_name
