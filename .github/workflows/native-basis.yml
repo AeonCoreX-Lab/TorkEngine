@@ -5,6 +5,7 @@ name: native-basis
 # any binary that links it. No prebuilt binary is used.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     paths:
       - ".github/workflows/native-basis.yml"
