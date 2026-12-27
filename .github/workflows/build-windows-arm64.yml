@@ -35,8 +35,8 @@ jobs:
         run: |
           set -eu
           ls upstream/bin/
-          EDITOR_BIN=$(ls upstream/bin/tork*editor*.exe | head -1)
-          TEMPLATE_BIN=$(ls upstream/bin/*template_release*.exe | head -1)
+          EDITOR_BIN=$(ls upstream/bin/tork*editor*.exe | grep -v '\.console\.exe' | head -1)
+          TEMPLATE_BIN=$(ls upstream/bin/*template_release*.exe | grep -v '\.console\.exe' | head -1)
           echo "editor: $EDITOR_BIN template: $TEMPLATE_BIN"
           mkdir -p torkengine-windows-editor
           cp "$EDITOR_BIN" torkengine-windows-editor/TorkEngine.exe
