@@ -1,0 +1,40 @@
+; TorkEngine phone GPU test: playable slice scene with every GPU
+; compute pass enabled (Hi-Z, foliage, particles, ocean FFT, deform,
+; GI, postfx, FSR upscale) plus an FPS counter, for real-device
+; GPU verification. Forward+ (Vulkan RenderingDevice) is required:
+; CompositorEffect compute passes do not exist on Compatibility.
+; One renderer (Godot RenderingDevice), FSR default upscale,
+; XeSS/FleX never default, Jolt default physics.
+
+config_version=5
+
+[application]
+
+config/name="TorkEngine GPU Test"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.043, 0.114, 0.227, 1)
+boot_splash/image="res://splash.png"
+boot_splash/fullsize=true
+boot_splash/use_filter=true
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation="landscape"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="forward_plus"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.35, 0.55, 0.75, 1)
