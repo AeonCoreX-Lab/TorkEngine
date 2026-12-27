@@ -41,10 +41,11 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
  workflow — component + Vulkan backend source-built, shader
  blobs from TorkEngine's own generator
  (`modules/tork_upscale/native/gen_fsr_blobs.py`), two-frame
- dispatch + readback. Wiring it into this harness still needs
- native Vulkan handles from RenderingDevice
- (GDExtension/upstream patch), and lavapipe is not a real-GPU
- visual or performance proof.
+ dispatch + readback. It is wired into this harness through a patch-layer driver
+ callback that exposes the frame graph's native command buffer
+ (`patches/0002-fsr-command-buffer.patch`); dispatch is proven
+ on lavapipe, which is not a real-GPU visual or performance
+ proof for the SDK path.
 
 ## Verification
 
@@ -52,12 +53,26 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
  compiles to SPIR-V with glslangValidator; harness wiring
  assertions; Godot 4.8 headless import parse-check.
 - `cargo test` in `modules/tork_gpu` covers frame-graph logic.
+- **Real-device proof:** `examples/gpu_phone_test` runs this pass
+ set on a Redmi 15C through Godot's Mobile renderer (Forward
+ Mobile, Vulkan RenderingDevice; desktop keeps Forward+ for
+ comparison). After scalability-tier tuning — render scale,
+ shadow cascade/atlas sizing, reduced simulation fields,
+ half-rate simulation passes, motion-vector buffer only when FSR
+ needs it — the scene holds **60 FPS on the mobile and balanced
+ tiers** in device playtesting, with box collision and orb
+ collection working. Earlier all-on desktop-sized settings ran
+ at 8–9 FPS on the same phone; the tiers, not a capability
+ change, closed the gap.
 
 ## Honest limits
 
-- **No real-GPU dispatch verified yet** (dev VM and CI runners
- have no GPU). Compile + wiring proven; visual/device proof
- needs phone/Kaggle run. Do not claim GPU-run until then.
+- The 60 FPS figure is this test scene on one budget phone, not a
+ guarantee for arbitrary games or devices. The all-on tier remains
+ a stress setting.
+- The FSR 3.1 SDK temporal dispatch is proven in-engine on Mesa
+ lavapipe (CPU Vulkan), not yet on a real GPU; the phone test
+ exercises the shader upscale pass.
 - gi_update is the screen-space stage, not the full 3D cascade /
  brick solver of tork_gi's CPU reference.
 - Ocean displacement/normal textures are exposed for material
