@@ -70,8 +70,12 @@ jobs:
         run: |
           BIN=/tmp/godot/Godot_v4.8-stable_linux.x86_64
           "$BIN" --headless --import --path examples/gpu_phone_test || true
-          "$BIN" --headless --path examples/gpu_phone_test --check-only --script res://main.gd || true
-          echo "parse check done (export is the hard gate)"
+          # Hard gate: a GDScript parse error must fail the build,
+          # not ship a blue-screen APK (v2 duplicate-local bug).
+          for script in res://main.gd res://fps_hud.gd res://tork_gpu_harness.gd; do
+            "$BIN" --headless --path examples/gpu_phone_test --check-only --script "$script"
+          done
+          echo "PARSE OK"
       - name: Export GPU phone test APK
         run: |
           BIN=/tmp/godot/Godot_v4.8-stable_linux.x86_64
