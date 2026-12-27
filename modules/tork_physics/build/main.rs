@@ -39,7 +39,7 @@ fn build_bullet {
  // BulletDynamics, LinearMath. Extras, examples/
  // ThirdPartyLibs, Bullet3* (OpenCL) and clew are excluded
  // by licence and by need.
- let mut sources = Vec::new;
+ let mut sources = Vec::new();
  for dir in ["BulletCollision", "BulletDynamics", "LinearMath"] {
  compile::collect_cpp(&src.join("src").join(dir), &mut sources);
  }
@@ -56,7 +56,7 @@ fn build_bullet {
 fn build_reactphysics3d {
  let pin = pin("reactphysics3d");
  let src = fetch::resolve_source(pin);
- let mut sources = Vec::new;
+ let mut sources = Vec::new();
  compile::collect_cpp(&src.join("src"), &mut sources);
  assert!(!sources.is_empty,
  "no ReactPhysics3D sources under {}",
@@ -126,7 +126,7 @@ fn newton_layout(src: &std::path::Path,) -> (Vec<PathBuf>,
  // Top-level.cpp per directory only (upstream CMake globs
  // non-recursively); recursive collection would pull in the
  // dExtensions solver variants.
- let mut sources = Vec::new;
+ let mut sources = Vec::new();
  for dir in &include_dirs {
  if let Ok(entries) = std::fs::read_dir(dir) {
  let mut paths: Vec<PathBuf> = entries
@@ -208,7 +208,7 @@ fn build_physx {
  // Link every PhysX static library present, in a stable
  // order, plus our bridge archive.
  println!("cargo:rustc-link-search=native={}", lib_dir.display);
- let mut libs: Vec<String> = Vec::new;
+ let mut libs: Vec<String> = Vec::new();
  if let Ok(entries) = std::fs::read_dir(&lib_dir) {
  for entry in entries.flatten {
  let name = entry.file_name.to_string_lossy.to_string;
