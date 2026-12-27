@@ -35,14 +35,28 @@
 //!   symbol boundary. Binary-only under the Intel Simplified
 //!   Software License; never a default, never required, no Intel
 //!   struct layouts re-declared.
+//! - [`temporal`]: own temporal accumulation / reprojection core
+//!   (motion-vector reprojection, nearest-depth dilation,
+//!   depth-ratio disocclusion rejection, reactive/transparency
+//!   masks, YCoCg variance-clipped history, Lanczos-2 upsample,
+//!   jitter and exposure handling) as a CPU reference, plus
+//!   `shaders/temporal_upscale.glsl`, the compute shader
+//!   implementing the same math contract for Godot's
+//!   RenderingDevice. Informed by AMD's published FSR technique
+//!   descriptions and the temporal-supersampling literature; no
+//!   AMD code copied, and not a claim of FSR 3.1 quality (no
+//!   pixel locks, luminance pyramid or shading-change logic).
 //!
 //! Honest status: this crate does not contain AMD's FSR 3.1 shader
-//! code and does not dispatch anything on a GPU. The remaining
-//! step is native-handle extraction from Godot's RenderingDevice
-//! (GDExtension or upstream patch) plus linking the SDK build;
-//! `examples/fsr_compositor/` wires the real Godot pass around an
-//! own RCAS-style sharpening + reactive-mask compute shader in the
-//! meantime. See the crate README for the full limit list.
+//! code and does not dispatch anything on a GPU yet. Two routes
+//! remain queued, for different reasons: (1) the AMD SDK dispatch
+//! needs the Vulkan backend's FidelityFX_SC-generated shader
+//! blobs (Windows-only tool) plus native Vulkan handles extracted
+//! from Godot's RenderingDevice (GDExtension or upstream patch);
+//! (2) the own temporal shader needs the compositor harness to
+//! bind it (history ping-pong surfaces, motion-vector/depth/
+//! mask inputs) and a GPU run to verify. Neither is claimed
+//! done. See the crate README for the full limit list.
 //!
 //! ```rust
 //! use tork_upscale::{CompositorPassDescriptor, JitterSequence, QualityMode};
@@ -61,6 +75,7 @@ pub mod fsr_sdk;
 pub mod jitter;
 pub mod params;
 pub mod quality;
+pub mod temporal;
 pub mod xess;
 
 pub use descriptor::{Backend, CallbackStage, CompositorPassDescriptor, DescriptorError};
