@@ -488,3 +488,26 @@ RenderingDevice), FleX/XeSS never default.
 - libpd (0.16.1, BSD-3-Clause) + SoLoud (pinned commit,
  zlib/libpng): patch render / sample mix proven behind
  `libpd-ffi` / `soloud-ffi`; own synth stays default tier.
+
+## Module Hub, prebuilt distribution and real-device GPU proof
+
+- Tork Module Hub (`tork_hub`, registry 89 modules / 85 integrated):
+  module manifests, dependency resolver, `tork.lock` lockfile,
+  content-addressed offline cache with SHA-256 pin verification, and
+  an editor download-on-demand dock. No own server: manifests live in
+  the repo and prebuilt packs ship as release assets.
+- Prebuilt system: releases carry the branded editor plus a
+  heavy-backend pack (Basis, daslang, FSR, Manifold, source-built
+  PhysX, Quirrel, libpd/SoLoud, Steam Audio IPP-off) with checksums,
+  so enabling a heavy backend needs no local engine rebuild. FleX and
+  XeSS are never in the pack and never default; default physics stays
+  Jolt, daslang default with GDScript alongside.
+- Licence: TorkEngine's own work is MIT (`LICENSE`, detected as MIT
+  by GitHub); Godot attribution is preserved in `NOTICE.md`.
+- Real-device GPU proof: `examples/gpu_phone_test` runs the GPU pass
+  set on a Redmi 15C through Godot's Mobile renderer and holds
+  **60 FPS on the mobile and balanced scalability tiers** in device
+  playtesting, collision and orb collection working. FSR 3.1 SDK
+  temporal dispatch is proven in-engine on Mesa lavapipe through the
+  patch-layer command-buffer callback; SDK dispatch on a real GPU
+  and broader device coverage remain queued.
