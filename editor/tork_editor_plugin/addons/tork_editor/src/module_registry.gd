@@ -2,7 +2,7 @@
 extends RefCounted
 ## Mirror of the Rust module registry (modules/tork_modules/src/lib.rs,
 ## MODULES) for the editor panel: name, two-tier classification, and
-## default. Re-synced against the Rust table (88 entries;
+## default. Re-synced against the Rust table (89 entries;
 ## the previous 36-entry mirror had drifted: it missed daslang
 ## Scripting and every module added after the editor plugin, and
 ## several tiers had changed on the Rust side).
@@ -130,6 +130,7 @@ const MODULES: Array = [
 	["daslang Scripting", TIER_COMPILE_TIME, true],
 	["Quirrel Scripting", TIER_COMPILE_TIME, false],
 	["Lua Scripting", TIER_COMPILE_TIME, false],
+	["Tork Module Hub", TIER_RUNTIME, true],
 ]
 
 
