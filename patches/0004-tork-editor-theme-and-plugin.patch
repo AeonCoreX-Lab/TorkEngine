@@ -1,0 +1,111 @@
+diff --git a/editor/editor_node.cpp b/editor/editor_node.cpp
+--- a/editor/editor_node.cpp
++++ b/editor/editor_node.cpp
+@@ -31,5 +31,6 @@
+ #include "editor_node.h"
++#include "editor/tork_editor_install.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+ #include "core/extension/gdextension_manager.h"
+@@ -1300,6 +1301,7 @@ void EditorNode::_execute_upgrades() {
+ 
+ void EditorNode::init_plugins() {
+ 	_initializing_plugins = true;
++	tork_install_editor_plugin();
+ 	Vector<String> addons;
+ 	if (ProjectSettings::get_singleton()->has_setting("editor_plugins/enabled")) {
+ 		addons = GLOBAL_GET("editor_plugins/enabled");
+diff --git a/editor/settings/editor_settings.cpp b/editor/settings/editor_settings.cpp
+--- a/editor/settings/editor_settings.cpp
++++ b/editor/settings/editor_settings.cpp
+@@ -620,7 +620,7 @@
+ 	// Theme
+ 	EDITOR_SETTING_BASIC(Variant::BOOL, PROPERTY_HINT_ENUM, "interface/theme/follow_system_theme", false, "")
+ 	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "interface/theme/style", "Modern", "Modern,Classic")
+-	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "interface/theme/color_preset", "Default", "Default,Breeze Dark,Godot 2,Godot 3,Gray,Light,Solarized (Dark),Solarized (Light),Black (OLED),Custom")
++	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "interface/theme/color_preset", "Tork", "Tork,Default,Breeze Dark,Godot 2,Godot 3,Gray,Light,Solarized (Dark),Solarized (Light),Black (OLED),Custom")
+ 	EDITOR_SETTING_BASIC(Variant::STRING, PROPERTY_HINT_ENUM, "interface/theme/spacing_preset", "Default", "Compact,Default,Spacious,Custom")
+ 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_ENUM, "interface/theme/icon_and_font_color", 0, "Auto,Dark,Light")
+ 	EDITOR_SETTING_BASIC(Variant::COLOR, PROPERTY_HINT_NONE, "interface/theme/base_color", Color(0.14, 0.14, 0.14), "")
+diff --git a/editor/themes/editor_theme_manager.cpp b/editor/themes/editor_theme_manager.cpp
+--- a/editor/themes/editor_theme_manager.cpp
++++ b/editor/themes/editor_theme_manager.cpp
+@@ -326,5 +326,8 @@
+ 			// Please use alphabetical order if you're adding a new color preset here.
+-			if (config.preset == "Black (OLED)") {
++			if (config.preset == "Tork") {
++				preset_accent_color = Color(1.0, 0.478, 0.102);
++				preset_base_color = Color(0.043, 0.114, 0.227);
++			} else if (config.preset == "Black (OLED)") {
+ 				preset_accent_color = Color(0.45, 0.75, 1.0);
+ 				preset_base_color = Color(0, 0, 0);
+ 				// The contrast rate value is irrelevant on a fully black theme.
+diff --git a/editor/tork_editor_install.h b/editor/tork_editor_install.h
+new file mode 100644
+--- /dev/null
++++ b/editor/tork_editor_install.h
+@@ -0,0 +1,15 @@
++#pragma once
++
++// TorkEngine: install the bundled Tork editor plugin (module panel,
++// ECS inspector, PCG canvas, Sequencer, Hub dock, Tork theme) into
++// the opened project on first run and enable it, so the desktop and
++// Android editors show the Tork docks without a manual copy step.
++// The plugin sources are embedded at build time by
++// scripts/embed-editor-plugin.py from
++// editor/tork_editor_plugin/addons/tork_editor/.
++//
++// Runs once per project: the project setting
++// tork/editor/plugin_auto_installed records that it happened, so
++// deleting addons/tork_editor/ afterwards is respected and the
++// plugin is not silently reinstalled.
++void tork_install_editor_plugin();
+diff --git a/editor/tork_editor_install.cpp b/editor/tork_editor_install.cpp
+new file mode 100644
+--- /dev/null
++++ b/editor/tork_editor_install.cpp
+@@ -0,0 +1,43 @@
++#include "tork_editor_install.h"
++
++#include "core/config/project_settings.h"
++#include "core/io/dir_access.h"
++#include "core/io/file_access.h"
++#include "core/string/print_string.h"
++#include "editor/tork_editor_plugin_embedded.gen.h"
++
++void tork_install_editor_plugin() {
++	ProjectSettings *ps = ProjectSettings::get_singleton();
++	if (ps == nullptr) {
++		return;
++	}
++	if (bool(ps->get_setting("tork/editor/plugin_auto_installed", false))) {
++		return;
++	}
++
++	const String plugin_cfg = "res://addons/tork_editor/plugin.cfg";
++	if (!FileAccess::exists(plugin_cfg)) {
++		for (const TorkEmbeddedFile &file : kTorkEditorPluginFiles) {
++			const String path = String("res://addons/tork_editor/") + file.path;
++			DirAccess::make_dir_recursive_absolute(path.get_base_dir());
++			Ref<FileAccess> out = FileAccess::open(path, FileAccess::WRITE);
++			if (out.is_null()) {
++				print_error("TorkEngine: could not write editor plugin file " + path);
++				return;
++			}
++			out->store_buffer(reinterpret_cast<const uint8_t *>(file.content), file.size);
++		}
++		print_line("TorkEngine: installed the Tork editor plugin into addons/tork_editor/.");
++	}
++
++	PackedStringArray enabled;
++	if (ps->has_setting("editor_plugins/enabled")) {
++		enabled = ps->get("editor_plugins/enabled");
++	}
++	if (!enabled.has("tork_editor")) {
++		enabled.push_back("tork_editor");
++		ps->set("editor_plugins/enabled", enabled);
++	}
++	ps->set("tork/editor/plugin_auto_installed", true);
++	ps->save();
++}
