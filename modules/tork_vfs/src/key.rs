@@ -469,7 +469,7 @@ mod tests {
             .map(|s| {
                 let mut share = [0u8; KEY_LEN];
                 for (i, b) in share.iter_mut().enumerate() {
-                    *b = ((s + 1) as u8).wrapping_mul(61).wrapping_add(i as u8 * 13);
+                    *b = ((s + 1) as u8).wrapping_mul(61).wrapping_add((i as u8).wrapping_mul(13));
                 }
                 share
             })
