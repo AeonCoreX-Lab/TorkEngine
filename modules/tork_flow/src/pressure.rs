@@ -9,126 +9,165 @@
 //! div(grad(p)) exactly the compact 6-neighbour Laplacian the Jacobi
 //! solver inverts (central/central would leave a checkerboard null
 //! space and project poorly).
+//!
+//! Jacobi (rather than Gauss-Seidel) is kept deliberately: every
+//! cell of the new iterate reads only the old iterate, so each
+//! sweep is slab-parallel with bitwise thread-count-invariant
+//! results (see `parallel`). The price is slower convergence per
+//! sweep than Gauss-Seidel; the iteration count is the knob.
+//! Divergence/pressure buffers are reused scratch.
 
-use crate::grid::FlowGrid;
+use crate::grid::{index, velocity_or_zero, FlowGrid};
 use crate::math::Vec3;
+use crate::parallel::run_slabs;
+
+fn neighbour_p(
+    pressure: &[f32],
+    obstacle: &[bool],
+    dims: [usize; 3],
+    x: i32,
+    y: i32,
+    z: i32,
+    own: f32,
+) -> f32 {
+    if x >= 0
+        && y >= 0
+        && z >= 0
+        && (x as usize) < dims[0]
+        && (y as usize) < dims[1]
+        && (z as usize) < dims[2]
+    {
+        let i = index(dims, x as usize, y as usize, z as usize);
+        if obstacle[i] {
+            own // Neumann: no gradient into the solid.
+        } else {
+            pressure[i]
+        }
+    } else {
+        own
+    }
+}
 
 pub(crate) fn project(grid: &mut FlowGrid) {
     let iterations = grid.settings.pressure_iterations;
     if iterations == 0 {
         return;
     }
-    let [nx, ny, nz] = grid.dims;
+    let dims = grid.dims;
+    let slab = dims[0] * dims[1];
     let h = grid.cell_size;
-    let n = nx * ny * nz;
-
-    let vel = |grid: &FlowGrid, x: i32, y: i32, z: i32| -> Vec3 {
-        if grid.in_bounds(x, y, z) {
-            let i = grid.idx(x as usize, y as usize, z as usize);
-            if grid.obstacle[i] {
-                Vec3::ZERO
-            } else {
-                grid.velocity[i]
-            }
-        } else {
-            Vec3::ZERO
-        }
-    };
+    let threads = grid.effective_threads();
 
     // Divergence of the current velocity field.
-    let mut divergence = vec![0.0f32; n];
-    for z in 0..nz {
-        for y in 0..ny {
-            for x in 0..nx {
-                let i = grid.idx(x, y, z);
-                if grid.obstacle[i] {
-                    continue;
+    let mut divergence = std::mem::take(&mut grid.scratch_divergence);
+    {
+        let velocity = &grid.velocity;
+        let obstacle = &grid.obstacle;
+        run_slabs(&mut divergence, dims[2], threads, |z0, chunk| {
+            let vel = |x: i32, y: i32, z: i32| {
+                velocity_or_zero(velocity, obstacle, dims, x, y, z)
+            };
+            let base = z0 * slab;
+            let mut j = 0;
+            for z in z0..z0 + chunk.len() / slab {
+                for y in 0..dims[1] {
+                    for x in 0..dims[0] {
+                        if obstacle[base + j] {
+                            chunk[j] = 0.0;
+                        } else {
+                            let (x, y, z) = (x as i32, y as i32, z as i32);
+                            chunk[j] = ((vel(x, y, z).x - vel(x - 1, y, z).x)
+                                + (vel(x, y, z).y - vel(x, y - 1, z).y)
+                                + (vel(x, y, z).z - vel(x, y, z - 1).z))
+                                / h;
+                        }
+                        j += 1;
+                    }
                 }
-                let (x, y, z) = (x as i32, y as i32, z as i32);
-                divergence[i] = ((vel(grid, x, y, z).x - vel(grid, x - 1, y, z).x)
-                    + (vel(grid, x, y, z).y - vel(grid, x, y - 1, z).y)
-                    + (vel(grid, x, y, z).z - vel(grid, x, y, z - 1).z))
-                    / h;
             }
-        }
+        });
     }
 
     // Jacobi iterations for laplacian(p) = divergence.
-    let mut pressure = vec![0.0f32; n];
-    let mut next = vec![0.0f32; n];
-    let neighbour_p = |pressure: &[f32], grid: &FlowGrid, x: i32, y: i32, z: i32, own: f32| -> f32 {
-        if grid.in_bounds(x, y, z) {
-            let i = grid.idx(x as usize, y as usize, z as usize);
-            if grid.obstacle[i] {
-                own // Neumann: no gradient into the solid.
-            } else {
-                pressure[i]
-            }
-        } else {
-            own
-        }
-    };
-    for _ in 0..iterations {
-        for z in 0..nz {
-            for y in 0..ny {
-                for x in 0..nx {
-                    let i = grid.idx(x, y, z);
-                    if grid.obstacle[i] {
-                        next[i] = 0.0;
-                        continue;
+    let mut pressure = std::mem::take(&mut grid.scratch_pressure);
+    let mut next = std::mem::take(&mut grid.scratch_pressure_next);
+    pressure.fill(0.0);
+    {
+        let obstacle = &grid.obstacle;
+        for _ in 0..iterations {
+            run_slabs(&mut next, dims[2], threads, |z0, chunk| {
+                let base = z0 * slab;
+                let mut j = 0;
+                for z in z0..z0 + chunk.len() / slab {
+                    for y in 0..dims[1] {
+                        for x in 0..dims[0] {
+                            let i = base + j;
+                            if obstacle[i] {
+                                chunk[j] = 0.0;
+                            } else {
+                                let own = pressure[i];
+                                let (x, y, z) = (x as i32, y as i32, z as i32);
+                                let sum = neighbour_p(&pressure, obstacle, dims, x + 1, y, z, own)
+                                    + neighbour_p(&pressure, obstacle, dims, x - 1, y, z, own)
+                                    + neighbour_p(&pressure, obstacle, dims, x, y + 1, z, own)
+                                    + neighbour_p(&pressure, obstacle, dims, x, y - 1, z, own)
+                                    + neighbour_p(&pressure, obstacle, dims, x, y, z + 1, own)
+                                    + neighbour_p(&pressure, obstacle, dims, x, y, z - 1, own);
+                                chunk[j] = (sum - divergence[i] * h * h) / 6.0;
+                            }
+                            j += 1;
+                        }
                     }
-                    let own = pressure[i];
-                    let (x, y, z) = (x as i32, y as i32, z as i32);
-                    let sum = neighbour_p(&pressure, grid, x + 1, y, z, own)
-                        + neighbour_p(&pressure, grid, x - 1, y, z, own)
-                        + neighbour_p(&pressure, grid, x, y + 1, z, own)
-                        + neighbour_p(&pressure, grid, x, y - 1, z, own)
-                        + neighbour_p(&pressure, grid, x, y, z + 1, own)
-                        + neighbour_p(&pressure, grid, x, y, z - 1, own);
-                    next[i] = (sum - divergence[i] * h * h) / 6.0;
                 }
-            }
+            });
+            std::mem::swap(&mut pressure, &mut next);
         }
-        std::mem::swap(&mut pressure, &mut next);
     }
 
     // Subtract the pressure gradient.
-    for z in 0..nz {
-        for y in 0..ny {
-            for x in 0..nx {
-                let i = grid.idx(x, y, z);
-                if grid.obstacle[i] {
-                    grid.velocity[i] = Vec3::ZERO;
-                    continue;
+    {
+        let FlowGrid {
+            velocity, obstacle, ..
+        } = grid;
+        run_slabs(velocity, dims[2], threads, |z0, chunk| {
+            let base = z0 * slab;
+            let mut j = 0;
+            for z in z0..z0 + chunk.len() / slab {
+                for y in 0..dims[1] {
+                    for x in 0..dims[0] {
+                        let i = base + j;
+                        if obstacle[i] {
+                            chunk[j] = Vec3::ZERO;
+                        } else {
+                            let own = pressure[i];
+                            let (x, y, z) = (x as i32, y as i32, z as i32);
+                            let grad = Vec3::new(
+                                neighbour_p(&pressure, obstacle, dims, x + 1, y, z, own) - own,
+                                neighbour_p(&pressure, obstacle, dims, x, y + 1, z, own) - own,
+                                neighbour_p(&pressure, obstacle, dims, x, y, z + 1, own) - own,
+                            ) * (1.0 / h);
+                            chunk[j] = chunk[j] - grad;
+                        }
+                        j += 1;
+                    }
                 }
-                let own = pressure[i];
-                let (x, y, z) = (x as i32, y as i32, z as i32);
-                let grad = Vec3::new(
-                    neighbour_p(&pressure, grid, x + 1, y, z, own) - own,
-                    neighbour_p(&pressure, grid, x, y + 1, z, own) - own,
-                    neighbour_p(&pressure, grid, x, y, z + 1, own) - own,
-                ) * (1.0 / h);
-                grid.velocity[i] = grid.velocity[i] - grad;
             }
-        }
+        });
     }
+
+    grid.scratch_divergence = divergence;
+    grid.scratch_pressure = pressure;
+    grid.scratch_pressure_next = next;
 }
 
 /// Mean absolute divergence over fluid cells (diagnostic / tests).
+/// Serial on purpose: a parallel reduction would change the
+/// summation order with thread count.
 pub fn mean_abs_divergence(grid: &FlowGrid) -> f32 {
     let [nx, ny, nz] = grid.dims;
     let h = grid.cell_size;
     let vel = |x: i32, y: i32, z: i32| -> Vec3 {
-        if grid.in_bounds(x, y, z) {
-            let i = grid.idx(x as usize, y as usize, z as usize);
-            if grid.obstacle[i] {
-                Vec3::ZERO
-            } else {
-                grid.velocity[i]
-            }
-        } else {
-            Vec3::ZERO
-        }
+        velocity_or_zero(&grid.velocity, &grid.obstacle, grid.dims, x, y, z)
     };
     let mut sum = 0.0f32;
     let mut count = 0usize;
