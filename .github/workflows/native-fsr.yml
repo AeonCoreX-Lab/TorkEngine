@@ -387,7 +387,7 @@ jobs:
           i=0
           for src in $sources; do
             i=$((i+1))
-            "$CXX" -std=c++17 -O0 -fPIC -fno-lto -fvisibility=default -fshort-wchar -w \
+            "$CXX" -std=c++17 -O2 -fPIC -fno-lto -fvisibility=default -fshort-wchar -w \
               -include modules/tork_upscale/native/tork_fsr_compat.h \
               -Ifsr-src/sdk/include -Ifsr-src/sdk/src/shared \
               -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-android-build.log || {
@@ -404,7 +404,7 @@ jobs:
           i=0
           for src in $vk_sources; do
             i=$((i+1))
-            "$CXX" -std=c++17 -O0 -fPIC -fno-lto -fvisibility=default -fshort-wchar -w \
+            "$CXX" -std=c++17 -O2 -fPIC -fno-lto -fvisibility=default -fshort-wchar -w \
               -include modules/tork_upscale/native/tork_fsr_compat.h \
               -DFFX_FSR3UPSCALER \
               -Ifsr-src/sdk/include -Ifsr-src/sdk/src/components \
@@ -424,7 +424,7 @@ jobs:
           done
           for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
             "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -qE " [TtWw] $sym" \
-              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-vk-objs/1.o | grep -i "ffxget" | head -20 | while IFS= read -r line; do echo "::error::nm: $line"; done; exit 1; }
+              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-vk-objs/1.o | wc -l; "$BIN/llvm-nm" fsr-vk-objs/1.o | grep -c " T "; "$BIN/llvm-nm" --defined-only fsr-vk-objs/1.o | awk '{print $3}' | sort | head -30 | while IFS= read -r line; do echo "::error::nm: $line"; done; exit 1; }
           done
           file fsr-objs/1.o
           echo "FSR ANDROID LIBS OK"
