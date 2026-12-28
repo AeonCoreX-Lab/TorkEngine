@@ -67,6 +67,20 @@ extends CompositorEffect
 ## upscale backend; XeSS is never a default.
 @export var enable_fsr_sdk: bool = false
 @export var fsr_sdk_debug: bool = false
+## Android/other mobile: the SDK temporal dispatch is explicit
+## per-project opt-in only (tork_upscale::policy + dispatch_gate);
+## without this acknowledgement the phone-verified shader pass
+## runs and the reason is logged + reported in get_fsr_stats().
+## Desktop/console need no opt-in. XeSS is never a default and
+## is not configured here.
+@export var fsr_sdk_mobile_opt_in: bool = false
+## True only when the camera projection really is jittered by
+## the Halton offset passed to the dispatch. Godot's compositor
+## cannot jitter the projection from here, so the honest default
+## is false: the dispatch then receives a zero jitter offset
+## instead of accumulating samples at positions they were never
+## rendered at.
+@export var fsr_sdk_jitter_applied: bool = false
 
 @export_group("Ocean FFT")
 @export var ocean_size: int = 128
@@ -187,6 +201,9 @@ var _fsr_sdk_size: Vector2i = Vector2i.ZERO
 var _fsr_sdk_frame: int = 0
 var _fsr_sdk_failed: bool = false
 var _fsr_sdk_params: Dictionary = {}
+var _fsr_sdk_dispatches: int = 0
+var _fsr_fallback_reason: String = ""
+var _fsr_fallback_logged: String = ""
 var _work_size: Vector2i = Vector2i.ZERO
 var _deform_texture: RID
 var _deform_stamps: Array = [] # Vector4 center_xy, radius, depth + darken in w2
@@ -1462,9 +1479,59 @@ func _upload_interactors() -> void:
 ## and until a dispatch fails (then the shader pass takes
 ## over from the next frame).
 func _fsr_sdk_active() -> bool:
-	return enable_fsr_sdk and not _fsr_sdk_failed and _rd != null \
-			and _rd.has_method("driver_callback_add_callable") \
-			and ClassDB.class_exists("TorkFsrUpscaler")
+	if not enable_fsr_sdk:
+		_fsr_fallback_reason = "disabled"
+		return false
+	if _fsr_sdk_failed:
+		_fsr_fallback_reason = "dispatch_failed"
+		return false
+	if _rd == null:
+		_fsr_fallback_reason = "no_vulkan_device"
+		return false
+	# Mobile gate (tork_upscale::dispatch_gate): Android/other
+	# mobile run the phone-verified shader pass unless the
+	# project explicitly opted in to the SDK dispatch there.
+	if (OS.has_feature("android") or OS.has_feature("mobile")) \
+			and not fsr_sdk_mobile_opt_in:
+		_fsr_fallback_reason = "mobile_without_opt_in"
+		_log_fsr_fallback_once()
+		return false
+	if not _rd.has_method("driver_callback_add_callable"):
+		_fsr_fallback_reason = "unpatched_binary"
+		_log_fsr_fallback_once()
+		return false
+	if not ClassDB.class_exists("TorkFsrUpscaler"):
+		_fsr_fallback_reason = "extension_missing"
+		_log_fsr_fallback_once()
+		return false
+	_fsr_fallback_reason = ""
+	return true
+
+
+func _log_fsr_fallback_once() -> void:
+	if _fsr_fallback_logged == _fsr_fallback_reason:
+		return
+	_fsr_fallback_logged = _fsr_fallback_reason
+	push_warning("TorkGpu: FSR SDK dispatch not active (%s); "
+			% _fsr_fallback_reason
+			+ "shader upscale pass runs instead")
+
+
+## FSR state for debug overlays / device verification runs:
+## which path is live, how many SDK dispatches recorded, and
+## why the shader pass is running when it is.
+func get_fsr_stats() -> Dictionary:
+	return {
+		"sdk_requested": enable_fsr_sdk,
+		"sdk_active": _fsr_sdk_active(),
+		"sdk_dispatches": _fsr_sdk_dispatches,
+		"sdk_failed": _fsr_sdk_failed,
+		"mobile_opt_in": fsr_sdk_mobile_opt_in,
+		"jitter_applied": fsr_sdk_jitter_applied,
+		"fallback_reason": _fsr_fallback_reason,
+		"platform_mobile": OS.has_feature("android")
+				or OS.has_feature("mobile"),
+	}
 
 
 func _halton(index: int, base: int) -> float:
@@ -1504,6 +1571,8 @@ func _native_format(rid: RID) -> int:
 func _on_fsr_sdk_callback(command_buffer: int) -> void:
 	_fsr_sdk_params["command_buffer"] = command_buffer
 	var err: int = _fsr_sdk.dispatch(_fsr_sdk_params)
+	if err == 0:
+		_fsr_sdk_dispatches += 1
 	if err != 0:
 		_fsr_sdk_failed = true
 		push_error("TorkGpu: FSR SDK dispatch failed (%d); " % err
@@ -1553,8 +1622,12 @@ func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
 		"render_height": internal_size.y,
 		"output_width": internal_size.x,
 		"output_height": internal_size.y,
-		"jitter_x": _halton(_fsr_sdk_frame, 2) - 0.5,
-		"jitter_y": _halton(_fsr_sdk_frame, 3) - 0.5,
+		# Zero unless the projection really used the offset
+		# (fsr_sdk_jitter_applied); see the export's comment.
+		"jitter_x": (_halton(_fsr_sdk_frame, 2) - 0.5)
+				if fsr_sdk_jitter_applied else 0.0,
+		"jitter_y": (_halton(_fsr_sdk_frame, 3) - 0.5)
+				if fsr_sdk_jitter_applied else 0.0,
 		"sharpness": fsr_sharpness,
 		"frame_time_ms": dt * 1000.0,
 		"reset": _fsr_sdk_frame == 1,
