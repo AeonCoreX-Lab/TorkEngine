@@ -68,7 +68,9 @@ process.
 
 - GPU phone-test scene verified on a real Redmi 15C through the
   Mobile renderer: 60 FPS on the mobile and balanced scalability
-  tiers, collision and orb collection working. FSR 3.1 SDK temporal
+  tiers (FSR shader pass off there), 31 FPS on the all-on stress
+  tier with the FSR shader pass on, collision and orb collection
+  working. FSR 3.1 SDK temporal
   dispatch is proven in-engine on lavapipe; SDK dispatch on a real
   GPU is still queued. Module maturity varies and is tracked
   honestly in `docs/production-readiness.md`.
