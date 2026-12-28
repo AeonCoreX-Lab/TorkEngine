@@ -49,6 +49,11 @@ fn main() {
     // -fno-rtti: upstream libDaScript is built without RTTI, so
     // the bridge must not reference typeinfo for das:: types.
     cmd.args(["-std=c++17", "-O2", "-fPIC", "-fno-rtti", "-Wall", "-Wextra", "-c"]);
+    // Upstream NEON vecmath header relies on lax vector
+    // conversions on aarch64 (GCC rejects them by default).
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") {
+        cmd.arg("-flax-vector-conversions");
+    }
 
     cmd.arg(format!("-I{}", PathBuf::from(&include_dir).join("include").display()));
     cmd.arg(format!("-I{include_dir}"));
