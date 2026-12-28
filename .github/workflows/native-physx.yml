@@ -22,7 +22,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
       # PhysX pin: ovphysx-0.8.1 (SDK 5.13.0), physx/LICENSE.md
@@ -85,7 +93,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libphysx-linux-x64-ovphysx-0.8.1-source-built-apache2
+          name: libphysx-linux-${{ matrix.arch }}-ovphysx-0.8.1-source-built-apache2
           path: physx-artifact/
           if-no-files-found: error
 
