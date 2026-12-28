@@ -69,6 +69,10 @@ fn main() {
     println!("cargo:rustc-link-lib=static=tork_bridge");
     println!("cargo:rustc-link-lib=static=sqmodules");
     println!("cargo:rustc-link-lib=static=sqstdlib");
+    // libsquirrel and libquirrel-compiler reference each other;
+    // repeat squirrel after the compiler so single-pass linkers
+    // (arm64 ld) resolve both directions.
+    println!("cargo:rustc-link-lib=static=squirrel");
     println!("cargo:rustc-link-lib=static=quirrel-compiler");
     println!("cargo:rustc-link-lib=static=squirrel");
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
