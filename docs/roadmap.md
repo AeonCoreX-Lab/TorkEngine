@@ -53,7 +53,11 @@ terrain heightmap streaming,
 network replication layer, in-engine profiler overlay.
 Better-than-Godot, queued: parallel system executor with access
 conflict detection (Bevy-style), deterministic simulation mode,
-hot-reload of data + systems.
+hot-reload of data + systems. The executor takes an explicit
+task-graph form (RavEngine/Taskflow study 2026-12-28): ECS,
+render-prep and audio work declared as a dependency graph over
+`tork_tasks`, so cross-domain parallelism is scheduled and
+profiled as one graph instead of three ad-hoc thread pools.
 
 ## Module expansion plan (user order 2026-12-26, from Gemini lists)
 
@@ -77,6 +81,10 @@ until its registry status says so.
    binary-only) are **never defaults** and never required;
    own PBF/XPBD and FSR paths come first. Same caution for any
    non-open component (e.g. Steam Audio prebuilt IPP).
+   Licence is checked per backend/platform, not just per repo
+   (DiligentEngine study 2026-12-28: Apache-2.0 core, but its
+   Metal backend is commercial-licence only — a repo-level
+   licence check would have missed that).
 
 ### Step B — data and assets
 4. **Assimp** — done: `modules/tork_import` (native OBJ/glTF
@@ -105,6 +113,8 @@ until its registry status says so.
     licence to verify (expected zlib).
 11. **ThorVG / RmlUi** (vector UI / HTML-CSS game UI) — licences
     to verify (expected MIT); evaluate against Godot Control.
+    (RavEngine study 2026-12-28 uses RmlUi + SVG in production
+    shape; merged here, no separate entry.)
 12. **Wasmtime / LuaJIT modding** (sandboxed game mods) —
     licences to verify (Wasmtime expected Apache-2.0 with LLVM
     exception; LuaJIT expected MIT); sandbox limits documented
@@ -137,6 +147,11 @@ any claim:
 - **Precompiled shader pack + loading pack**: shaders compiled
   at export/cook time into a pack; first-load pack with the
   assets needed for the first playable frame, rest streamed.
+  Editor side: incremental shader recompilation (only changed
+  shaders/permutations rebuild, RavEngine study 2026-12-28);
+  our GLSL/SPIR-V path stays — DiligentEngine's HLSL-everywhere
+  discipline is borrowed as validation rigour, not as a language
+  switch.
 - **Texture group atlas + ASTC + mip hints**: group textures by
   use into atlases, ASTC compression on mobile, per-texture mip
   bias/streaming hints in the asset pipeline (`tork_assets`).
@@ -144,6 +159,15 @@ any claim:
   visibility queries, quadtree for 2D spatial partitioning,
   occlusion culling feeding the RVT page requests
   (`tork_deform` pages) and world streaming (`tork_stream`).
+  GPU-driven form (RavEngine study 2026-12-28, validating the
+  Borealis/meshlet direction): one compute cull pass doing
+  frustum + depth-pyramid (Hi-Z) occlusion + LOD selection,
+  writing indirect draw commands — no CPU per-object draw
+  submission. CPU references exist (`tork_hiz`, `tork_meshlet`);
+  the queued work is the real GPU dispatch on RenderingDevice
+  with measured frame-time proof, not a new culling design.
+  Clustered lighting is NOT rebuilt: Godot Forward+ already
+  owns it (see `docs/borealis-study.md`).
 - **Morph / reduced LOD**: morph-target LOD and aggressively
   reduced far LODs (meshoptimizer pipeline already integrated).
 - **Opus voice**: Opus codec for voice chat (licence to verify
@@ -268,6 +292,14 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   globals, dirty generations, std140 packing, weather presets.
 - GI `modules/tork_gi` (10 tests): Brixelizer-style sparse SDF
   bricks + 2D radiance cascades, own implementation, GPU queued.
+  Runtime tier choice (WickedEngine study 2026-12-28, which
+  ships DDGI + Surfel GI + VXGI + SSGI selectable at runtime):
+  one GI interface with quality tiers selectable per project/
+  device at runtime (SSGI low tier in `tork_postfx` up to the
+  SDF-brick/cascade tier), one standardised default — tiers are
+  a scalability ladder, not competing GI systems. Queued with
+  the GPU port; no tier is claimed working until it runs on a
+  real GPU with measured cost.
 - Flow `modules/tork_flow` (9 tests): grid fluid CPU reference;
   Flow proprietary — never default, licence review before upstream.
 - Motion matching `modules/tork_motion` (8 tests): database,
@@ -332,7 +364,16 @@ upstream use.
   origin, atmosphere parameters (8); JSBSim (LGPL) and Cesium
   Native are optional compile-time profile entries, verify
   licence before linking, never default.
-- GTA/mega-city: `tork_crowdvat` VAT/impostor crowd LOD (8),
+- GTA/mega-city: `tork_crowdvat` VAT/impostor crowd LOD (8)
+  — far-impostor + cluster-LOD extension queued (WickedEngine
+  study 2026-12-28): the same impostor technique generalised
+  from crowds to far terrain/props/vegetation, and meshlet
+  clusters (`tork_meshlet`) given a cluster-LOD hierarchy so
+  distant zoo terrain and props collapse to impostors/clusters
+  instead of full geometry. Terrain chunk scale stays
+  consistent across LOD rings (`tork_stream`) so impostor and
+  cluster transitions do not pop. Queued; cook-time impostor
+  generation + measured draw-call/frame-time proof required,
   `tork_crash` vehicle vertex deformation + breakable joints (8),
   `tork_wanted` witness/wanted/perimeter AI (9),
   `tork_megacity` predictive streaming, buoyancy, interest
@@ -393,6 +434,13 @@ RenderingDevice), FleX/XeSS never default.
 - GPU: `modules/tork_gpu` frame graph (20 tests + doctest) and
   `gpu/` CompositorEffect harness; Hi-Z/foliage/particle compute
   shaders SPIR-V compile-verified, dispatch needs a real GPU.
+  Frame-graph hardening queued (DiligentEngine study
+  2026-12-28): automatic resource-state tracking/transitions
+  between passes, shader-resource binding grouped by update
+  frequency (per-frame / per-pass / per-object), multithreaded
+  command generation, and validation-layer-clean runs as a CI
+  gate. Bindless + mesh-shader paths stay an optional hardware
+  tier over the indirect-draw path, never a requirement.
 - Editor: PCG graph dock + sequencer timeline dock; plugin harness
   47/47 headless.
 - Session: `modules/tork_session` save/replication/interest
@@ -510,7 +558,9 @@ never default.
 - **VAT / GPU skinning** — in-progress: vertex-animation-texture
   crowd LOD done in `tork_crowdvat`; GPU skinning rides Godot's
   skeleton/skinning path, with a compute-skinning pass queued for
-  crowd-scale counts beyond the VAT tier.
+  crowd-scale counts beyond the VAT tier (RavEngine study
+  2026-12-28 confirms compute skinning as the crowd-scale path;
+  merged here, no separate entry).
 - **FSR real dispatch** — in-progress: own FSR shader pass runs on
   real phone GPU (31 FPS all-on measured on Redmi 15C); FSR 3.1 SDK
   temporal dispatch is proven on lavapipe only, Android/native
@@ -546,7 +596,11 @@ never default.
 - **Meshlets** — in-progress: `tork_meshlet` builds meshlet
   clusters (meshoptimizer, MIT) with conservative CPU culling
   reference (frustum sphere, normal-cone backface, indirect draw
-  commands); GPU mesh-shader/indirect dispatch wiring queued.
+  commands); GPU mesh-shader/indirect dispatch wiring queued
+  (RavEngine GPU-driven cull + DiligentEngine bindless/mesh-
+  shader study 2026-12-28 merged here: indirect dispatch is the
+  baseline every target gets, mesh shaders an optional tier
+  where hardware supports them).
 - **gpu-allocator** — already-covered-by-RenderingDevice: Godot's
   RenderingDevice owns Vulkan allocation in the one-renderer
   design; gpu-allocator only becomes relevant if a native Vulkan
@@ -689,3 +743,101 @@ Recast/Detour, Bruneton atmosphere, AMD Capsaicin and
 Real-ESRGAN (inactive) — each with the active alternative
 named above. No inactive/dead upstream is taken as a new
 dependency.
+
+## RavEngine / DiligentEngine / WickedEngine study (2026-12-28)
+
+Three engines studied from source (ideas only, no code copied;
+licences: RavEngine Apache-2.0, DiligentEngine Apache-2.0 with
+commercial-only Metal backend, WickedEngine MIT). None replaces
+the Godot base: RavEngine has no graphical editor and is early
+alpha, DiligentEngine is an RHI/framework rather than a game
+engine, WickedEngine has no Android. TorkEngine's editor +
+phone-proven path stays the base; the items below are the best
+of the three, reconciled against this roadmap. Production rule
+applies to every item: full production-grade implementation
+with tests and measured proof, or honest queued/in-progress
+status — no demo/stub ships, and nothing is claimed integrated
+until the registry and a real-device run say so.
+
+### Merged into existing items (no duplicate entry)
+- GPU-driven cull compute + indirect draw + depth pyramid
+  (RavEngine) -> occlusion-culling item above; CPU references
+  `tork_hiz`/`tork_meshlet` exist, GPU dispatch queued.
+- Explicit task graph (RavEngine/Taskflow) -> parallel system
+  executor item above, over `tork_tasks`.
+- Resource-state tracking + binding-by-frequency +
+  multithreaded command generation + validation rigour
+  (DiligentEngine) -> `tork_gpu` frame-graph item above.
+- Multiple GI tiers selectable at runtime (WickedEngine) ->
+  `tork_gi` item above; one interface, one default, tiers as
+  a scalability ladder.
+- Far impostor + cluster LOD + terrain chunk-scale consistency
+  (WickedEngine) -> `tork_crowdvat`/`tork_meshlet`/`tork_stream`
+  item above.
+- Compute skinning, GPU particles (RavEngine) -> already queued
+  (VAT/GPU-skinning item; `tork_particle` compute port).
+- Incremental shader compile (RavEngine) -> shader-pack item
+  above. HLSL-everywhere (DiligentEngine) not adopted; GLSL/
+  SPIR-V stays, validation discipline borrowed.
+- Licence-per-backend check (DiligentEngine Metal) -> standing
+  licence caution in Step A.
+- RmlUi (RavEngine) -> Step D item 11. RPC components
+  (RavEngine) -> already covered by the s&box-study RPC item
+  for `tork_net`. Clustered forward+ lighting (RavEngine/
+  WickedEngine) -> not rebuilt, Godot Forward+ owns it.
+  PhysX/Steam Audio/GameNetworkingSockets/Jolt/Lua/ocean-FFT/
+  SPH/hair (all three) -> already integrated or queued above.
+
+### New items (genuinely not in the roadmap before)
+1. **BufferedVRAM ECS<->GPU mirror** (RavEngine) — queued.
+   ECS component data that the GPU consumes every frame
+   (transforms, instance data, skinning palettes) mirrored
+   into GPU buffers with per-chunk dirty tracking, so only
+   changed ranges upload, batched through the one FFI bridge
+   (`tork_bridge`) into RenderingDevice buffers. This is the
+   data path the GPU-driven cull/indirect-draw item feeds
+   from; without it, culling is GPU-side but uploads stay
+   CPU-per-object. Own implementation in the ECS/bridge layer;
+   zero per-frame heap allocation and measured upload bytes/
+   frame-time before any performance claim.
+2. **Order-independent transparency tier (MLAB-style)**
+   (RavEngine) — queued, optional tier. Moment-based layered
+   transparency for foliage/water/glass-heavy scenes where
+   sorted alpha breaks down; off by default, standard sorted
+   transparency stays the baseline. Ships only with measured
+   cost on a real GPU and a visual A/B against the baseline.
+3. **Lock-free snapshot spatial audio** (RavEngine) — queued
+   hardening of `tork_audio_spatial`. Audio thread reads an
+   immutable snapshot of emitter/listener state published
+   lock-free from the game thread, so spatialisation never
+   blocks or tears against gameplay updates. Applies to the
+   pure-Rust fallback first; Steam Audio path keeps its own
+   threading contract, opt-in and never default.
+4. **Editor terrain sculpt/paint tools** (WickedEngine) —
+   queued evaluation-first. Terrain3D's existing editor tools
+   are evaluated before any own implementation; own work only
+   fills measured gaps (paint layers feeding `tork_pcg` masks
+   and material-parameter globals), inside the existing editor
+   plugin, not a second editor.
+
+### Implement queue (in order)
+1. BufferedVRAM mirror (new item 1) — unblocks GPU cull data.
+2. GPU-driven cull + depth pyramid + indirect dispatch
+   (merged item) on RenderingDevice, real-GPU measured.
+3. `tork_gpu` resource-state/binding-by-frequency hardening +
+   validation-clean CI gate (merged item).
+4. Explicit task graph over `tork_tasks` for ECS/render/audio
+   (merged item).
+5. GI runtime tier choice with the `tork_gi` GPU port
+   (merged item).
+6. Far impostor + cluster LOD cook/runtime path (merged item).
+7. Lock-free snapshot audio (new item 3), incremental shader
+   compile (merged item).
+8. MLAB transparency tier (new item 2) and terrain sculpt/
+   paint evaluation (new item 4) — last, optional tiers.
+
+Honest status: every item in this section is queued or
+in-progress as marked; the only existing proof is the CPU
+references and SPIR-V compile checks already recorded above.
+No GPU dispatch, frame-time win, or visual result is claimed
+for any of them until measured on a real device.
