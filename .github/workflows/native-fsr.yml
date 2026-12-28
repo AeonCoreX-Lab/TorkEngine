@@ -424,7 +424,7 @@ jobs:
           done
           for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
             "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -q " T $sym" \
-              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -i ffx | head -20 | while IFS= read -r line; do echo "::error::nm: $line"; done; exit 1; }
+              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -i "ffxget\|ffxset" | head -20 | while IFS= read -r line; do echo "::error::nm: $line"; done; exit 1; }
           done
           file fsr-objs/1.o
           echo "FSR ANDROID LIBS OK"
