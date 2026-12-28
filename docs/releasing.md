@@ -1,9 +1,10 @@
 # Releasing TorkEngine
 
-TorkEngine is in internal development. The version in [`VERSION`](../VERSION)
-carries a `-dev` suffix (`0.1.0-dev`) and no public release exists yet.
-Cutting a public release is a maintainer decision, made deliberately —
-never by CI and never as a side effect of other work.
+Between releases the version in [`VERSION`](../VERSION) carries a `-dev`
+suffix. Cutting a public release is a maintainer decision, made
+deliberately — never by CI and never as a side effect of other work.
+0.x releases are published as GitHub pre-releases; 1.0.0 will be the
+first stable release.
 
 ## Version policy
 
