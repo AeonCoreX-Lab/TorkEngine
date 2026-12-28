@@ -328,3 +328,143 @@ jobs:
           fi
           grep -q FSR_ENGINE_DISPATCH_OK /tmp/fsr-engine.log
           echo "FSR ENGINE WIRING OK"
+
+  # Android arm64 cross-build: the SDK component + Vulkan
+  # backend and the TorkFsrUpscaler GDExtension compiled for
+  # aarch64-linux-android with the runner's NDK, so the Android
+  # dispatch path is build/link-proven in CI. This is NOT a
+  # device run: real-GPU Android verification is the checklist
+  # in docs/fsr-verification.md, and the harness keeps the
+  # shader pass as the mobile default until it passes there.
+  android-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FSR_TAG: v1.1.4
+      ANDROID_API: "24"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch FidelityFX SDK source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: ${{ env.FSR_TAG }}
+          path: fsr-src
+
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Advanced Micro Devices" fsr-src/sdk/LICENSE.txt
+          grep -q "Permission is hereby granted" fsr-src/sdk/LICENSE.txt
+
+      - name: Install glslang (host blob generation)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools
+
+      - name: Generate FSR shader blobs (own generator)
+        run: |
+          set -o pipefail
+          python3 modules/tork_upscale/native/gen_fsr_blobs.py \
+            --sdk fsr-src --out fsr-gen --jobs "$(nproc)" 2>&1 | tee fsr-gen.log
+          grep -q FSR_BLOBS_OK fsr-gen.log
+
+      - name: Apply TorkEngine patch layer to the Vulkan backend
+        run: patch -p1 -d fsr-src < modules/tork_upscale/native/patches/ffx-vk-linux.patch
+
+      - name: Cross-compile component + backend for Android arm64
+        run: |
+          set -o pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -n "$NDK" && test -d "$NDK" || { echo "::error::Android NDK not found on runner"; exit 1; }
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CXX="$BIN/aarch64-linux-android${ANDROID_API}-clang++"
+          echo "NDK: $NDK"
+          "$CXX" --version | head -1
+          mkdir -p fsr-artifact fsr-objs fsr-vk-objs
+          sources="fsr-src/sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp"
+          for src in fsr-src/sdk/src/shared/*.cpp; do sources="$sources $src"; done
+          i=0
+          for src in $sources; do
+            i=$((i+1))
+            "$CXX" -std=c++17 -O2 -fPIC -fshort-wchar -w \
+              -include modules/tork_upscale/native/tork_fsr_compat.h \
+              -Ifsr-src/sdk/include -Ifsr-src/sdk/src/shared \
+              -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-android-build.log || {
+              echo "::error::compiling $src failed"
+              grep -m 20 -E 'error:' fsr-android-build.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
+          done
+          "$BIN/llvm-ar" rcs fsr-artifact/libffx_fsr3upscaler.a fsr-objs/*.o
+          vk_sources="fsr-src/sdk/src/backends/vk/ffx_vk.cpp"
+          vk_sources="$vk_sources fsr-src/sdk/src/backends/shared/ffx_shader_blobs.cpp"
+          vk_sources="$vk_sources fsr-src/sdk/src/backends/shared/blob_accessors/ffx_fsr3upscaler_shaderblobs.cpp"
+          vk_sources="$vk_sources modules/tork_upscale/native/ffx_vk_linux_stubs.cpp"
+          i=0
+          for src in $vk_sources; do
+            i=$((i+1))
+            "$CXX" -std=c++17 -O2 -fPIC -fshort-wchar -w \
+              -include modules/tork_upscale/native/tork_fsr_compat.h \
+              -DFFX_FSR3UPSCALER \
+              -Ifsr-src/sdk/include -Ifsr-src/sdk/src/components \
+              -Ifsr-src/sdk/src/shared -Ifsr-src/sdk/src/backends/shared \
+              -Ifsr-gen \
+              -c "$src" -o "fsr-vk-objs/$i.o" 2>&1 | tee -a fsr-android-vk-build.log || {
+              echo "::error::compiling $src failed"
+              grep -m 20 -E 'error:' fsr-android-vk-build.log | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
+          done
+          "$BIN/llvm-ar" rcs fsr-artifact/libffx_backend_vk.a fsr-vk-objs/*.o
+          cp fsr-src/sdk/LICENSE.txt fsr-artifact/
+          for sym in ffxFsr3UpscalerContextCreate ffxFsr3UpscalerContextDispatch; do
+            "$BIN/llvm-nm" fsr-artifact/libffx_fsr3upscaler.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing (android)"; exit 1; }
+          done
+          for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
+            "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -q " T $sym\$" \
+              || { echo "::error::$sym missing (android)"; exit 1; }
+          done
+          file fsr-objs/1.o
+          echo "FSR ANDROID LIBS OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libffx-fsr3upscaler-vk-android-arm64-v1.1.4-mit
+          path: fsr-artifact/
+          if-no-files-found: error
+
+      - name: Install Rust + Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build TorkFsrUpscaler GDExtension for Android arm64
+        env:
+          TORK_FSR_SDK_LIB_DIR: ${{ github.workspace }}/fsr-artifact
+        run: |
+          set -o pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android${ANDROID_API}-clang++"
+          cargo build --release --target aarch64-linux-android \
+            --manifest-path modules/tork_upscale/godot/Cargo.toml \
+            2>&1 | tee /tmp/fsr-android-godot.log || {
+            grep -m 30 -E 'error' /tmp/fsr-android-godot.log \
+              | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          SO=$(find modules/tork_upscale/godot/target/aarch64-linux-android/release \
+            -name 'libtork_fsr_godot.so' | head -1)
+          test -n "$SO" || { echo "::error::android .so not produced"; exit 1; }
+          file "$SO"
+          mkdir -p fsr-android-ext
+          cp "$SO" fsr-android-ext/libtork_fsr_godot.android.so
+          echo "FSR ANDROID EXTENSION OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tork-fsr-gdextension-android-arm64
+          path: fsr-android-ext/
+          if-no-files-found: error
