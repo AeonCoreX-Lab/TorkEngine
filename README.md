@@ -21,7 +21,8 @@
 > (branded TorkEngine, arm64 + x86_64) builds in CI, macOS arm64 (Apple Silicon) editor + export template
 > build in CI on the `macos-15` arm64 runner, and a headless playable slice runs through real Jolt
 > physics, and the GPU phone-test scene holds 60 FPS on a real Redmi
-> 15C (mobile and balanced tiers, Mobile renderer). This is a
+> 15C (mobile and balanced tiers, Mobile renderer; 31 FPS on the
+> all-on stress tier with the FSR shader pass on). This is a
 > pre-release engine, not a finished product: some optional native
 > SDK links are still queued (see [Honest limits](#honest-limits)).
 > No claim of parity with any established commercial engine is made.
@@ -289,12 +290,17 @@ What is **not** done or not yet verified, stated plainly (detail:
  shader upscale pass) through Godot's Mobile renderer on a Redmi
  15C, holding **60 FPS on both the mobile and balanced scalability
  tiers** in device playtesting, with collision and orb collection
- working. That is a test-scene result on one budget phone, not a
+ working; the all-on stress tier, where the FSR shader pass is
+ on, runs at **31 FPS** on the same phone. The mobile and
+ balanced tiers keep that pass off and use post-effect sharpening
+ instead, so their 60 FPS is not an FSR result. That is a
+ test-scene result on one budget phone, not a
  guarantee for every game or device. The FSR 3.1 SDK temporal
  dispatch is proven end to end in-engine on Mesa lavapipe (CPU
  Vulkan) in CI — context, pipelines, two frames, readback — but
  the SDK dispatch path itself has not yet been run on a real GPU;
- the phone test uses the shader upscale pass.
+ the phone result above exercises the shader upscale pass only
+ on the all-on tier.
 - **Native SDK/VM links are CI-proven.**
  daslang, Quirrel, PhysX (source-built), Basis codec, Manifold,
  libpd and SoLoud are source-built from pinned, licence-verified
