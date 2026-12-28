@@ -34,6 +34,9 @@ jobs:
   editor-windows-arm64:
     uses: ./.github/workflows/build-windows-arm64.yml
 
+  editor-android:
+    uses: ./.github/workflows/build-android-editor.yml
+
   native-basis:
     uses: ./.github/workflows/native-basis.yml
 
@@ -61,6 +64,11 @@ jobs:
   pack:
     needs:
       - editor
+      - editor-macos-arm64
+      - editor-windows
+      - editor-linux-arm64
+      - editor-windows-arm64
+      - editor-android
       - native-basis
       - native-daslang
       - native-fsr
@@ -71,32 +79,56 @@ jobs:
       - steam-audio
     runs-on: ubuntu-24.04
     steps:
-      - name: Download heavy-backend artifacts
+      - name: Download heavy-backend artifacts (x64 + arm64)
         uses: actions/download-artifact@v4
         with:
           pattern: lib*
-          path: heavy-backends
+          path: heavy-backends-all
 
-      - name: Download editor artifact
+      - name: Download editor artifacts (all platforms)
         uses: actions/download-artifact@v4
         with:
-          name: torkengine-linux-editor
-          path: editor-bin
+          pattern: torkengine-*
+          path: editors-all
 
-      - name: Pack heavy backends with manifest and checksums
+      - name: Pack editors and heavy backends with manifest and checksums
         run: |
           set -eu
-          ls heavy-backends
-          {
-            echo "# TorkEngine heavy-backend pack (linux-x64)"
-            echo "# Built in CI from pinned sources; see docs/prebuilt.md"
-            echo "# FleX/XeSS are not included and are never defaults."
-            find heavy-backends -type f | sort
-          } > heavy-backends/MANIFEST.txt
-          tar -czf tork-heavy-backends-linux-x64.tar.gz heavy-backends
-          tar -czf torkengine-linux-editor.tar.gz editor-bin
-          sha256sum tork-heavy-backends-linux-x64.tar.gz \
-            torkengine-linux-editor.tar.gz > SHA256SUMS.txt
+          ls editors-all heavy-backends-all
+          # One editor archive per platform: Linux x64/arm64,
+          # Windows x64/arm64, macOS arm64, Android (APKs).
+          pack_editor() {
+            src="editors-all/$1"; out="$2"
+            test -d "$src" || { echo "missing editor artifact $1" >&2; exit 1; }
+            tar -czf "$out" -C editors-all "$1"
+          }
+          pack_editor torkengine-linux-editor        torkengine-linux-editor.tar.gz
+          pack_editor torkengine-linux-arm64-editor  torkengine-linux-arm64-editor.tar.gz
+          pack_editor torkengine-windows-x64         torkengine-windows-x64-editor.tar.gz
+          pack_editor torkengine-windows-arm64       torkengine-windows-arm64-editor.tar.gz
+          pack_editor torkengine-macos-arm64         torkengine-macos-arm64-editor.tar.gz
+          pack_editor torkengine-android-editor      torkengine-android-editor.tar.gz
+          # Heavy-backend pack per architecture (x86_64 + arm64).
+          for arch in x64 arm64; do
+            mkdir -p "pack-$arch/heavy-backends"
+            for d in heavy-backends-all/lib*-linux-$arch-*; do
+              test -d "$d" || { echo "no $arch backend artifacts" >&2; exit 1; }
+              cp -r "$d" "pack-$arch/heavy-backends/"
+            done
+            count=$(find "pack-$arch/heavy-backends" -mindepth 1 -maxdepth 1 -type d | wc -l)
+            test "$count" -eq 8 || {
+              echo "expected 8 $arch backends, got $count" >&2; exit 1; }
+            {
+              echo "# TorkEngine heavy-backend pack (linux-$arch)"
+              echo "# Built in CI from pinned sources; see docs/prebuilt.md"
+              echo "# FleX/XeSS are not included and are never defaults."
+              find "pack-$arch/heavy-backends" -type f | sort
+            } > "pack-$arch/heavy-backends/MANIFEST.txt"
+            tar -czf "tork-heavy-backends-linux-$arch.tar.gz" -C "pack-$arch" heavy-backends
+          done
+          sha256sum torkengine-*-editor.tar.gz \
+            tork-heavy-backends-linux-x64.tar.gz \
+            tork-heavy-backends-linux-arm64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload prebuilt release assets
@@ -104,6 +136,7 @@ jobs:
         with:
           name: tork-prebuilt-release-assets
           path: |
+            torkengine-*-editor.tar.gz
             tork-heavy-backends-linux-x64.tar.gz
-            torkengine-linux-editor.tar.gz
+            tork-heavy-backends-linux-arm64.tar.gz
             SHA256SUMS.txt
