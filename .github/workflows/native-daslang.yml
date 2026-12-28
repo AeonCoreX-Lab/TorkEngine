@@ -117,6 +117,10 @@ jobs:
         working-directory: modules/tork_daslang
         run: cargo test
 
+      - name: Bridge compiler on arm64 (NEON header needs clang)
+        if: matrix.arch == 'arm64'
+        run: echo "CXX=clang++" >> "$GITHUB_ENV"
+
       - name: Link-test tork_daslang (daslang-ffi)
         working-directory: modules/tork_daslang
         env:
