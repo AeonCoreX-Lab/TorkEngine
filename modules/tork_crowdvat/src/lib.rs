@@ -12,15 +12,26 @@
 //!   normalised texture values back to positions via clip bounds.
 //! - `impostor`: octahedral direction encode/decode for impostor
 //!   billboards, and view-grid frame selection.
+//! - `bake`: VAT baking — skinned frames -> normalised position /
+//!   normal texels, bounds, quantisation error, packed GPU layout.
+//! - `impostor_bake`: octahedral atlas baking — triangle soup ->
+//!   albedo/coverage + normal/depth atlas, CPU reference
+//!   rasteriser, packed GPU layout.
 //!
-//! Honest status: CPU-side math only. No baking tool (skeleton ->
-//! VAT texture), no shader, no renderer integration here; the
-//! caller owns textures and draw submission. See README.
+//! The GPU halves live in `gpu/shaders/vat_bake.glsl`,
+//! `vat_deform.glsl` and `impostor_bake.glsl`, driven by
+//! `gpu/tork_vat_bake_rd.gd` on Godot's RenderingDevice; the CPU
+//! encoders/rasteriser here are their ground truth. Draw
+//! submission (MultiMesh instancing) remains the caller's.
 
+pub mod bake;
 pub mod impostor;
+pub mod impostor_bake;
 pub mod lod;
 pub mod vat;
 
+pub use bake::{BakeError, VatBakePlan};
 pub use impostor::{octa_decode, octa_encode};
+pub use impostor_bake::{BakeTriangle, ImpostorBakePlan};
 pub use lod::{assign_budget, CrowdLod, LodSwitcher, LodThresholds};
 pub use vat::{VatClip, VatSample};
