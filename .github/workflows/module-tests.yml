@@ -24,6 +24,7 @@ jobs:
       matrix:
         module:
           - tork_gpu
+          - tork_gi
           - tork_session
           - tork_modules
           - tork_bridge
