@@ -424,7 +424,7 @@ jobs:
           done
           for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
             "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -qE " [TtWw] $sym" \
-              || { echo "::error::$sym missing (android): $("$BIN/llvm-nm" fsr-vk-objs/1.o | grep $sym)"; exit 1; }
+              || { echo "::error::$sym missing (android) members=$("$BIN/llvm-ar" t fsr-artifact/libffx_backend_vk.a | tr '\n' ',') archive_nm=$("$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -c $sym) obj_nm=$("$BIN/llvm-nm" fsr-vk-objs/1.o | grep $sym)"; exit 1; }
           done
           file fsr-objs/1.o
           echo "FSR ANDROID LIBS OK"
