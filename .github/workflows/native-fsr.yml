@@ -420,11 +420,11 @@ jobs:
           cp fsr-src/sdk/LICENSE.txt fsr-artifact/
           for sym in ffxFsr3UpscalerContextCreate ffxFsr3UpscalerContextDispatch; do
             "$BIN/llvm-nm" fsr-artifact/libffx_fsr3upscaler.a | grep -q " T $sym\$" \
-              || { echo "::error::$sym missing (android)"; exit 1; }
+              || { echo "::error::$sym missing (android) src=$(grep -c $sym fsr-src/sdk/src/backends/vk/ffx_vk.cpp) obj=$(strings fsr-vk-objs/1.o | grep -c $sym) nm=$("$BIN/llvm-nm" fsr-vk-objs/1.o | grep -c $sym)"; exit 1; }
           done
           for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
             "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -qE " [TtWw] $sym" \
-              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-vk-objs/1.o | wc -l; "$BIN/llvm-nm" fsr-vk-objs/1.o | grep -c " T "; "$BIN/llvm-nm" --defined-only fsr-vk-objs/1.o | awk '{print $3}' | sort | head -30 | while IFS= read -r line; do echo "::error::nm: $line"; done; exit 1; }
+              || { echo "::error::$sym missing (android) src=$(grep -c $sym fsr-src/sdk/src/backends/vk/ffx_vk.cpp) obj=$(strings fsr-vk-objs/1.o | grep -c $sym) nm=$("$BIN/llvm-nm" fsr-vk-objs/1.o | grep -c $sym)"; exit 1; }
           done
           file fsr-objs/1.o
           echo "FSR ANDROID LIBS OK"
