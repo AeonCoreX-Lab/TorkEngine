@@ -17,13 +17,16 @@ RenderingDevice); FleX and XeSS are never default.
  plus `gpu/` CompositorEffect harness with the full compute pass
  set (SPIR-V compile-verified). The GPU phone-test scene runs
  these passes on a real Redmi 15C through Godot's Mobile renderer
- at **60 FPS on the mobile and balanced scalability tiers** in
- device playtesting. FSR is the default upscale path; the FSR 3.1
+ at **60 FPS on the mobile and balanced scalability tiers** and
+ **31 FPS on the all-on stress tier** in device playtesting.
+ The FSR shader pass runs only on the all-on tier; the
+ mobile/balanced tiers use post-effect sharpening instead, so
+ their 60 FPS is not an FSR result. FSR is the default upscale path; the FSR 3.1
  SDK component + Vulkan backend are source-built in CI and
  in-engine temporal dispatch is proven on Mesa lavapipe (CPU
  Vulkan: context, pipelines, two frames, readback) — the SDK
- dispatch path itself is not yet real-GPU proven; the phone test
- uses the shader upscale pass.
+ dispatch path itself is not yet real-GPU proven; the phone
+ result exercises the shader upscale pass only on the all-on tier.
 - Distribution: Tork Module Hub (`tork_hub`) — module manifests,
  dependency resolver, `tork.lock` lockfile, content-addressed
  offline cache with SHA-256 pin verification, editor dock; and a
@@ -57,7 +60,8 @@ RenderingDevice); FleX and XeSS are never default.
 ## Still needs real-device verification (not claimed)
 
 - FSR 3.1 SDK temporal dispatch on a real GPU (the shader upscale
- pass is phone-verified; SDK dispatch is lavapipe-proven in-engine).
+ pass is phone-verified at 31 FPS on the all-on stress tier;
+ SDK dispatch is lavapipe-proven in-engine).
  Broader device coverage beyond the Redmi 15C test phone.
 - Steam Audio native IPP-off build + link test: CI success at
  ebd8ff4 (minimal deps only, AVX off for GCC 13).
