@@ -18,7 +18,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       # Quirrel pin: v4.57.4 cumulative update commit, licence
@@ -67,7 +75,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libquirrel-linux-x64-8d091e3-mit
+          name: libquirrel-linux-${{ matrix.arch }}-8d091e3-mit
           path: quirrel-artifact/
           if-no-files-found: error
 
