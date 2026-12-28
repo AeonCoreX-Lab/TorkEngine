@@ -17,7 +17,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       # Basis Universal pin: latest release tag, licence
@@ -76,7 +84,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libbasis-linux-x64-v2_50-apache2
+          name: libbasis-linux-${{ matrix.arch }}-v2_50-apache2
           path: basis-artifact/
           if-no-files-found: error
 
