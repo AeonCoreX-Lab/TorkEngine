@@ -39,7 +39,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       # FidelityFX SDK pin: FSR 3.1.4, licence verified
@@ -198,7 +206,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libffx-fsr3upscaler-vk-linux-x64-v1.1.4-mit
+          name: libffx-fsr3upscaler-vk-linux-${{ matrix.arch }}-v1.1.4-mit
           path: fsr-artifact/
           if-no-files-found: error
 
