@@ -13,6 +13,10 @@ on:
       - "modules/tork_gpu/**"
       - "modules/tork_gi/**"
       - "modules/tork_postfx/**"
+      - "modules/tork_pso/**"
+      - "modules/tork_texstream/**"
+      - "modules/tork_crowdvat/**"
+      - "modules/tork_upscale/**"
       - ".github/workflows/gpu-shaders.yml"
 jobs:
   shaders:
@@ -47,8 +51,9 @@ jobs:
               gi_update gi_voxelise gi_probe_classify gi_cascade \
               gi_cascade_sample ssgi_raymarch ssgi_denoise \
               postfx upscale_fsr upscale_blit hiz_downsample \
-              foliage_bend particle_integrate; do
-            grep -q "$pass" gpu/tork_gpu_harness.gd || { echo "::error::pass $pass not wired"; exit 1; }
+              foliage_bend particle_integrate vat_bake vat_deform \
+              impostor_bake texstream_resolve texstream_feedback; do
+            grep -rq "$pass" gpu/*.gd || { echo "::error::pass $pass not wired"; exit 1; }
             test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
           done
           echo "GPU WIRING OK"
@@ -72,6 +77,8 @@ jobs:
             echo "::error::lavapipe dispatch errors"; exit 1
           fi
           grep -q "GI_SELFTEST" /tmp/lavapipe.log || { echo "::error::GI self-test did not report"; exit 1; }
+          grep -q "CHUNK3_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk3 self-test (PSO/texstream/VAT/impostor/feedback) failed"; grep CHUNK3 /tmp/lavapipe.log; exit 1; }
+          echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
           import re, sys
           log = open("/tmp/lavapipe.log").read()
