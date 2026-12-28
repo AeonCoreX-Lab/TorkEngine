@@ -23,7 +23,15 @@ jobs:
   build-and-link-test:
     # Pinned runner image, never ubuntu-latest: the native build
     # must stay reproducible against a known toolchain/glibc.
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       # Steam Audio v4.8.1 pin (tag + commit, verified
@@ -135,7 +143,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libphonon-linux-x64-steam-audio-v4.8.1-ipp-off
+          name: libphonon-linux-${{ matrix.arch }}-steam-audio-v4.8.1-ipp-off
           path: phonon-artifact/
           if-no-files-found: error
 
