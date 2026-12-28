@@ -66,3 +66,20 @@ arbitrary inputs/lengths). Runs in CI via
 `.github/workflows/nextgen-tests.yml`. Dev-only: no shipping
 binary weight. Extending the same pattern to older modules is
 follow-up work, module by module.
+
+## Upstream activity check (2026-12-28)
+
+Rule: nothing inactive/dead gets added; a dead item is replaced
+by the best active alternative and recorded here.
+
+| Item | Last release | Last push/commit | Verdict |
+|---|---|---|---|
+| meshoptimizer | v1.3, 2026-09-25 | 2026-12-23 | active, kept |
+| meshopt crate | 0.7 (vendors meshoptimizer 1.3) | — | active; bumped 0.4 -> 0.7, tests pass |
+| gpu-allocator | 0.28.0, 2025-09-26 (no release in >1 year) | 2026-11-23 | slow, not dead; still rejected on architecture (above) |
+| vk-mem crate | 0.5.0, 2025-08-12 | — | inactive since 2025-08; replaced by VulkanMemoryAllocator upstream (v3.5.0, 2026-10-26, MIT) as the named alternative if native handles ever appear — still not added, same RenderingDevice conflict |
+| glam | 0.34.4, 2026-12-21 | — | active; bumped 0.30 -> 0.34, tests pass |
+| wide | 1.8.0, 2026-12-13 | 2026-12-17 | active, kept |
+| egui | 0.38.1, 2026-12-15 | 2026-12-18 | active, still duplicate of tork_debugui |
+| proptest | 1.12.0, 2026-10-10 | 2026-10 | passive maintenance, feature-complete; kept (dev-only, no shipping risk; it is the maintained standard for property testing in Rust) |
+| Utility AI / GOAP | own code (tork_ecosystem) | — | no upstream dependency |
