@@ -36,9 +36,11 @@ fn main() {
             match target_os.as_str() {
                 "macos" | "ios" => println!("cargo:rustc-link-lib=c++"),
                 // Android NDK: the SDK objects are clang++/libc++
-                // built; static libc++ avoids shipping
-                // libc++_shared.so beside the GDExtension.
-                "android" => println!("cargo:rustc-link-lib=static=c++_static"),
+                // built. Shared libc++: static libc++ duplicates
+                // rust_eh_personality against Rust std (proven in
+                // native-fsr android-arm64 CI), so
+                // libc++_shared.so ships beside the GDExtension.
+                "android" => println!("cargo:rustc-link-lib=c++_shared"),
                 "windows" => {}
                 _ => println!("cargo:rustc-link-lib=stdc++"),
             }
