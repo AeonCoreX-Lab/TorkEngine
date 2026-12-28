@@ -45,6 +45,10 @@ jobs:
           - tork_quirrel
           - tork_lua
           - tork_hub
+          - tork_upscale
+          - tork_pso
+          - tork_texstream
+          - tork_crowdvat
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
