@@ -31,6 +31,10 @@
 //!   (layout-verified against the upstream headers), context and
 //!   dispatch builders from a validated descriptor, FFI
 //!   declarations behind the off-by-default `fsr-sdk` feature.
+//! - [`dispatch_gate`]: real-device gate for the SDK dispatch —
+//!   device facts (Vulkan version, subgroup, float16, texture
+//!   cap) + mobile opt-in in, path + refusal/warning reasons out;
+//!   fails toward the phone-verified shader pass, never silently.
 //! - [`policy`]: platform policy — desktop/console prefer the
 //!   FSR 3.1 SDK temporal dispatch; Android/other mobile default
 //!   to the phone-verified shader upscale pass, with the SDK path
@@ -57,13 +61,14 @@
 //! from the pinned source, shader blobs from TorkEngine's own
 //! glslang/SPIR-V-reflection generator) is proven end to end on
 //! Mesa lavapipe — CPU Vulkan, not a real-GPU visual or
-//! performance proof. Still queued: (1) in-engine SDK dispatch,
-//! which needs native Vulkan handles extracted from Godot's
-//! RenderingDevice (GDExtension or upstream patch); (2) the own
-//! temporal shader, which needs the compositor harness to bind
-//! it (history ping-pong surfaces, motion-vector/depth/mask
-//! inputs) and a real-GPU run to verify. See the crate README
-//! for the full limit list.
+//! performance proof — including in-engine, through the
+//! patch-layer driver callback (`patches/0002`) and the
+//! `TorkFsrUpscaler` GDExtension. Still queued: a real-GPU run
+//! (desktop first, then Android hardware) against the checklist
+//! in `docs/fsr-verification.md`; until then Android defaults to
+//! the phone-verified shader pass and the SDK path there is
+//! explicit opt-in only. See the crate README for the full
+//! limit list.
 //!
 //! ```rust
 //! use tork_upscale::{CompositorPassDescriptor, JitterSequence, QualityMode};
@@ -77,6 +82,7 @@
 //! ```
 
 pub mod descriptor;
+pub mod dispatch_gate;
 pub mod drs;
 pub mod fsr_sdk;
 pub mod jitter;
