@@ -52,11 +52,17 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake flex bison
+          sudo apt-get install -y build-essential cmake flex bison clang
 
       - name: Build libDaScript from source (all optional modules off)
         run: |
           set -o pipefail
+          # Upstream NEON vecmath header does not compile with GCC
+          # on aarch64 (strict vector conversions); clang accepts
+          # it, as on macOS arm64.
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            export CC=clang CXX=clang++
+          fi
           cmake -S daslang-src -B daslang-build -DCMAKE_BUILD_TYPE=Release \
             -DDAS_CUDA_DISABLED=ON -DDAS_HV_DISABLED=ON \
             -DDAS_GLFW_DISABLED=ON -DDAS_IMGUI_DISABLED=ON \
