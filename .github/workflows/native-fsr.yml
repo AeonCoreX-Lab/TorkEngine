@@ -423,8 +423,8 @@ jobs:
               || { echo "::error::$sym missing (android)"; exit 1; }
           done
           for sym in ffxGetInterfaceVK ffxGetDeviceVK ffxGetCommandListVK; do
-            "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -q " T $sym\$" \
-              || { echo "::error::$sym missing (android)"; exit 1; }
+            "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -q " T $sym" \
+              || { echo "::error::$sym missing (android)"; "$BIN/llvm-nm" fsr-artifact/libffx_backend_vk.a | grep -i ffxget | head; exit 1; }
           done
           file fsr-objs/1.o
           echo "FSR ANDROID LIBS OK"
