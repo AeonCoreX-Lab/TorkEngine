@@ -150,3 +150,13 @@ func _report_gi() -> void:
 		stats["triangles"], stats["allocated_bricks"], stats["levels"],
 		stats["probes"], stats["rays"], gi["mean"], gi["max"],
 		gi["nonzero_fraction"]])
+	# Chunk-3 wiring (PSO cache, texture streaming, VAT/impostor
+	# baking, mip feedback): dispatch + readback assertions.
+	var rd := RenderingServer.get_rendering_device()
+	if rd != null:
+		var selftest := preload("res://tork_gpu_selftest.gd")
+		var report: Dictionary = selftest.run(rd)
+		print("CHUNK3_SELFTEST ok=%s failures=%s pso_hits=%d "
+				% [str(report["ok"]), str(report["failures"]),
+				int(report.get("pso_hits", 0))]
+				+ "impostor_covered=%d" % int(report.get("impostor_covered", 0)))
