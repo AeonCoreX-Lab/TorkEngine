@@ -155,8 +155,11 @@ inline int sprintf_s(char (&dst)[N], const char* format, ...) {
 }
 
 // --- std::wstring_convert replacement (see note 3 above) ---
+// libstdc++ only: libc++ (Android NDK) provides its own
+// wstring_convert, and defining ours beside it is ambiguous
+// (proven by the native-fsr android-arm64 CI job).
 
-#if defined(__SIZEOF_WCHAR_T__) && __SIZEOF_WCHAR_T__ == 2
+#if defined(__GLIBCXX__) && defined(__SIZEOF_WCHAR_T__) && __SIZEOF_WCHAR_T__ == 2
 namespace std {
 
 template <typename Codecvt, typename Elem = wchar_t>
@@ -225,4 +228,4 @@ public:
 };
 
 }  // namespace std
-#endif  // __SIZEOF_WCHAR_T__ == 2
+#endif  // __GLIBCXX__ && __SIZEOF_WCHAR_T__ == 2
