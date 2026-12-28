@@ -18,13 +18,26 @@ concern under `src/`.
 | Pre-warm queue | `prewarm` | Priority (Critical→Low, FIFO within), dedup with priority upgrade, per-call budget of max items **and** max estimated ms — both hard limits, oversized items deferred and reported |
 | Disk manifest | `manifest` | Versioned binary format (`TPS0`, v1), CRC-32 over the whole payload, stored-key verification, bounds-checked parsing, invalidation on engine **or** driver version change, cache seeding |
 
+## RenderingDevice wiring
+
+`gpu/tork_pso_rd.gd` is the GPU half: real compute-pipeline
+creation on Godot's RenderingDevice, canonical descriptor keys
+(name + shader + sorted defines), variant compilation via
+injected `#define`s, pre-warm under hard item + measured-ms
+budgets, manifest save/seed with engine+adapter stamp
+invalidation, optional LRU capacity. Lavapipe self-test in the
+gpu-shaders CI job (`CHUNK3_SELFTEST`). Graphics PSO creation
+stays with Godot's material system.
+
 ## Honest limits
 
-- **No GPU work happens here.** Creating the real pipeline is the
-  caller's compile callback; this crate owns identity, caching policy,
-  scheduling and persistence format only. Likewise the manifest is
-  bytes in / bytes out — file storage, atomic rename and fsync are the
-  caller's job.
+- **No GPU work happens in this crate.** It owns identity, caching
+  policy, scheduling and persistence format; the RD layer above
+  creates the real pipelines. The manifest here is bytes in /
+  bytes out — file storage, atomic rename and fsync are the
+  caller's job. Compile-time measurement is wall-clock around
+  shader compile + pipeline creation; drivers that defer work to
+  first dispatch can still hitch there.
 - Shader ids are opaque `u64`s. The key is only as stable as the shader
   system's id assignment: same bytecode must keep the same id.
 - The hash is FNV-1a, not cryptographic. The cache stores the full
