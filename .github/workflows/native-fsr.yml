@@ -387,7 +387,7 @@ jobs:
           i=0
           for src in $sources; do
             i=$((i+1))
-            "$CXX" -std=c++17 -O2 -fPIC -fshort-wchar -w \
+            "$CXX" -std=c++17 -O2 -fPIC -fvisibility=default -fshort-wchar -w \
               -include modules/tork_upscale/native/tork_fsr_compat.h \
               -Ifsr-src/sdk/include -Ifsr-src/sdk/src/shared \
               -c "$src" -o "fsr-objs/$i.o" 2>&1 | tee -a fsr-android-build.log || {
@@ -404,7 +404,7 @@ jobs:
           i=0
           for src in $vk_sources; do
             i=$((i+1))
-            "$CXX" -std=c++17 -O2 -fPIC -fshort-wchar -w \
+            "$CXX" -std=c++17 -O2 -fPIC -fvisibility=default -fshort-wchar -w \
               -include modules/tork_upscale/native/tork_fsr_compat.h \
               -DFFX_FSR3UPSCALER \
               -Ifsr-src/sdk/include -Ifsr-src/sdk/src/components \
