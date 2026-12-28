@@ -60,19 +60,22 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
  shadow cascade/atlas sizing, reduced simulation fields,
  half-rate simulation passes, motion-vector buffer only when FSR
  needs it — the scene holds **60 FPS on the mobile and balanced
- tiers** in device playtesting, with box collision and orb
- collection working. Earlier all-on desktop-sized settings ran
- at 8–9 FPS on the same phone; the tiers, not a capability
- change, closed the gap.
+ tiers** and **31 FPS on the all-on stress tier** in device
+ playtesting, with box collision and orb collection working.
+ The FSR shader pass runs only on the all-on tier; the
+ mobile/balanced tiers use post-effect sharpening instead, so
+ their 60 FPS is not an FSR result. Earlier all-on
+ desktop-sized settings ran at 8–9 FPS on the same phone; the
+ tiers, not a capability change, closed the gap.
 
 ## Honest limits
 
-- The 60 FPS figure is this test scene on one budget phone, not a
- guarantee for arbitrary games or devices. The all-on tier remains
- a stress setting.
+- The 60/31 FPS figures are this test scene on one budget phone,
+ not a guarantee for arbitrary games or devices. The all-on tier
+ remains a stress setting.
 - The FSR 3.1 SDK temporal dispatch is proven in-engine on Mesa
- lavapipe (CPU Vulkan), not yet on a real GPU; the phone test
- exercises the shader upscale pass.
+ lavapipe (CPU Vulkan), not yet on a real GPU; the phone result
+ exercises the shader upscale pass only on the all-on tier.
 - gi_update is the screen-space stage, not the full 3D cascade /
  brick solver of tork_gi's CPU reference.
 - Ocean displacement/normal textures are exposed for material
