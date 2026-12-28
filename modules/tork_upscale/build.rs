@@ -35,6 +35,10 @@ fn main() {
             let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
             match target_os.as_str() {
                 "macos" | "ios" => println!("cargo:rustc-link-lib=c++"),
+                // Android NDK: the SDK objects are clang++/libc++
+                // built; static libc++ avoids shipping
+                // libc++_shared.so beside the GDExtension.
+                "android" => println!("cargo:rustc-link-lib=static=c++_static"),
                 "windows" => {}
                 _ => println!("cargo:rustc-link-lib=stdc++"),
             }
