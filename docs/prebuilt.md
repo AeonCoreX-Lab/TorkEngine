@@ -13,14 +13,13 @@ build.
 |---|---|
 | `torkengine-<version>-source.tar.gz` | Full source archive |
 | `torkengine-linux-editor.tar.gz` | Branded TorkEngine editor (Linux x64) |
-| `torkengine-macos-arm64-editor.tar.gz` | Branded TorkEngine editor `.app` (macOS arm64 / Apple Silicon) |
-| `macos-arm64-template.zip` | macOS arm64 release export template |
-| `torkengine-windows-x64-editor.zip` | Branded TorkEngine editor (Windows x86_64) |
-| `windows-x64-template.zip` | Windows x86_64 release export template |
-| `torkengine-linux-arm64-editor` (CI artifact) | Branded editor (Linux arm64) |
-| `torkengine-windows-arm64-editor.zip` | Branded editor (Windows arm64) |
-| `windows-arm64-template.zip` | Windows arm64 release export template |
-| `tork-heavy-backends-linux-x64.tar.gz` | Heavy-backend pack (below) |
+| `torkengine-linux-arm64-editor.tar.gz` | Branded editor (Linux arm64) |
+| `torkengine-windows-x64-editor.tar.gz` | Branded editor + export template (Windows x86_64) |
+| `torkengine-windows-arm64-editor.tar.gz` | Branded editor + export template (Windows arm64) |
+| `torkengine-macos-arm64-editor.tar.gz` | Branded editor `.app` + export template (macOS arm64 / Apple Silicon) |
+| `torkengine-android-editor.tar.gz` | Official Android editor APKs (arm64 + x86_64, debug-signed) |
+| `tork-heavy-backends-linux-x64.tar.gz` | Heavy-backend pack (Linux x86_64, below) |
+| `tork-heavy-backends-linux-arm64.tar.gz` | Heavy-backend pack (Linux arm64, below) |
 | `SHA256SUMS.txt` | Checksums for the prebuilt assets |
 
 The heavy-backend pack contains one directory per backend, each with
@@ -43,7 +42,9 @@ every library in the pack is built in CI from its pinned source.
 
 ## Download and enable
 
-1. Download `tork-heavy-backends-linux-x64.tar.gz` and
+1. Download the heavy-backend pack for your architecture
+   (`tork-heavy-backends-linux-x64.tar.gz` or
+   `tork-heavy-backends-linux-arm64.tar.gz`) and
    `SHA256SUMS.txt` from the release, verify the checksum
    (`sha256sum -c SHA256SUMS.txt`), and unpack:
 
@@ -78,7 +79,9 @@ each `native-*` / `steam-audio` workflow as reusable workflows,
 then packs their artifacts with a manifest and SHA-256 checksums.
 It runs on demand (`workflow_dispatch`) and automatically as part
 of every tagged release (`.github/workflows/release.yml`), which
-attaches the editor and heavy-backend pack to the GitHub Release.
+attaches every platform editor (Linux x64/arm64, Windows
+x64/arm64, macOS arm64, Android) and the heavy-backend packs for
+both x86_64 and arm64 to the GitHub Release.
 
 ## Limits
 
@@ -86,7 +89,7 @@ attaches the editor and heavy-backend pack to the GitHub Release.
   **macOS arm64** (Apple Silicon, built on the `macos-15` arm64
   runner), **Windows x86_64** (`windows-2022`), **Linux arm64**
   (`ubuntu-24.04-arm`) and **Windows arm64** (`windows-11-arm`). The
-  heavy-backend pack is Linux x64 only for now;
+  heavy-backend packs ship for Linux x86_64 and Linux arm64;
   Windows, macOS and Android heavy backends still build from
   source. macOS builds are unsigned/not notarized yet, so
   Gatekeeper may require right-click Open on first launch.
