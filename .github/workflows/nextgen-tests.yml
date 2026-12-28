@@ -1,0 +1,30 @@
+name: nextgen-tests
+# Scoped CI for the meshlet/SIMD modules (incl. proptest invariants).
+# Kept separate from module-tests.yml so it only runs when these
+# modules change; fold into that matrix when convenient.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "modules/tork_meshlet/**"
+      - "modules/tork_simd/**"
+      - ".github/workflows/nextgen-tests.yml"
+permissions:
+  contents: read
+concurrency:
+  group: nextgen-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cargo-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [tork_meshlet, tork_simd]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo test ${{ matrix.module }}
+        working-directory: modules/${{ matrix.module }}
+        run: cargo test
