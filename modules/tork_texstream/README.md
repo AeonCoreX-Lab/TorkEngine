@@ -17,13 +17,26 @@ concern under `src/`.
 | Async requests | `manager`, `request` | Missing tail mips enqueued coarsest-first, deduplicated with priority upgrade, priority from screen coverage → distance → level, `poll_requests` item/byte caps, in-flight tracking, success/failure completion, cancel-queued |
 | Stats & events | `manager` | Resident bytes/mips, queued/in-flight, completed/failed, evictions/bytes evicted, textures at desired quality; completion events drained by polling |
 
+## RenderingDevice wiring
+
+`gpu/tork_texstream_rd.gd` is the GPU half: per-mip RID
+residency on Godot's RenderingDevice, anchor mip uploaded at
+registration (never evicted, pinned exempt), budgeted uploads,
+LRU eviction, `texstream_resolve.glsl` upscaling the finest
+resident mip into a stable full-size texture materials bind
+once, and `texstream_feedback.glsl` reducing a UV-derivative
+texture to a desired-mip histogram. Lavapipe dispatch/readback
+self-test in the gpu-shaders CI job (`CHUNK3_SELFTEST`).
+
 ## Honest limits
 
-- **No IO, no GPU, no threads.** This is a state machine and planner.
-  The caller drains requests, loads/decompresses/uploads the bytes,
-  and reports completion. Residency is the manager's *model* of what
-  the caller uploaded — if the caller uploads outside `mark_resident`
-  / completion reporting, the model and reality diverge.
+- **This crate: no IO, no GPU, no threads.** It is a state machine
+  and planner; the RD layer above does the upload/evict/resolve,
+  and the caller still owns IO/decompression (loader callable).
+  Residency is the manager's *model* of what was uploaded — if the
+  caller uploads outside it, model and reality diverge. Resolve
+  target is RGBA8; HDR streaming needs a format-parameterised
+  resolve shader (queued).
 - The desired-mip model is a documented heuristic, not a projection
   solve: it has no FOV, viewport resolution, anisotropic footprint or
   per-material texel-density input beyond world size and coverage.
