@@ -1,0 +1,16 @@
+[package]
+name = "tork_simd"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Optional SIMD batch math for TorkEngine games: wide f32x8 SoA kernels (AVX2/SSE2 on x86_64, NEON on aarch64) plus glam Vec3A/Mat4 interop; not part of tork_ecs core"
+
+[dependencies]
+wide = "1"
+glam = "0.30"
+
+[dev-dependencies]
+proptest = "1"
+
+[profile.release]
+opt-level = 3
