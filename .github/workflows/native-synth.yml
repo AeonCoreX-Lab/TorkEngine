@@ -16,7 +16,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       # libpd pin: 0.16.1, BSD-3-Clause verified.
@@ -86,7 +94,7 @@ jobs:
           nm synth-artifact/libsoloud.a | grep -q " T Soloud_mix"
       - uses: actions/upload-artifact@v4
         with:
-          name: libsynth-linux-x64-libpd0.16.1-soloud-pinned
+          name: libsynth-linux-${{ matrix.arch }}-libpd0.16.1-soloud-pinned
           path: synth-artifact/
           if-no-files-found: error
       - name: Install Rust
