@@ -21,9 +21,9 @@
 //!
 //! Honest scope: screen-space only — light from off-screen or
 //! occluded geometry is missed by construction. This is the CPU
-//! ground truth; the GPU pass in `gpu/shaders/postfx.glsl` does the
-//! composite stage today, the full ray-march shader port is queued
-//! and no GPU run is claimed here.
+//! ground truth for `gpu/shaders/ssgi_raymarch.glsl` +
+//! `ssgi_denoise.glsl`; GPU proof level is stated in
+//! `docs/gpu-wiring.md`, not claimed here.
 
 use crate::ssgi::{SsgiError, SsgiParams};
 

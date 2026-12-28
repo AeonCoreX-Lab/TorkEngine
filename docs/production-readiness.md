@@ -13,9 +13,10 @@ RenderingDevice); FleX and XeSS are never default.
  crowd/navmesh/perception/ecosystem and the genre modules in the
  registry (89 modules, 85 integrated).
 - GPU wiring: `modules/tork_gpu` frame graph (passes, barriers,
- lifetimes, dispatch sizing, PSO prewarm plan; 20 tests + doctest)
+ lifetimes, dispatch sizing, PSO prewarm plan; 22 tests + doctest)
  plus `gpu/` CompositorEffect harness with the full compute pass
- set (SPIR-V compile-verified). The GPU phone-test scene runs
+ set (SPIR-V compile-verified; cascade GI + SSGI also dispatch on
+ Mesa lavapipe in CI with a GI readback assertion). The GPU phone-test scene runs
  these passes on a real Redmi 15C through Godot's Mobile renderer
  at **60 FPS on the mobile and balanced scalability tiers** and
  **31 FPS on the all-on stress tier** in device playtesting.
@@ -50,15 +51,20 @@ RenderingDevice); FleX and XeSS are never default.
  delta replication, interest filtering over `tork_net` transport.
 - Production depth: netcode Noise IK authenticated
  encryption + E2E relay (76 tests); 3D radiance-cascades GI solver
- with hysteresis/multi-bounce (23 tests); own temporal-upscale
- core + GLSL (39 tests, FSR default, XeSS opt-in only); SSGI
- solver with temporal accumulation + denoise (23 tests);
+ with mesh voxelisation, hysteresis/multi-bounce and GPU layout
+ plan (35 tests); own temporal-upscale core + GLSL (39 tests,
+ FSR default, XeSS opt-in only); SSGI CPU solver + GPU
+ ray-march/denoise plan (24 tests + doctest);
  multithreaded flow (11 tests); particle collision/sorting/GPU
  packing (19 tests). CPU-verified; the GPU pass set itself is
  real-device verified in the phone test above.
 
 ## Still needs real-device verification (not claimed)
 
+- Cascade GI / SSGI visual quality and performance on a real GPU
+ (current proof is CPU tests, SPIR-V compilation and lavapipe
+ dispatch/readback; the older phone result does not cover these
+ new passes).
 - FSR 3.1 SDK temporal dispatch on a real GPU (the shader upscale
  pass is phone-verified at 31 FPS on the all-on stress tier;
  SDK dispatch is lavapipe-proven in-engine).

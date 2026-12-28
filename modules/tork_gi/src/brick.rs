@@ -68,6 +68,37 @@ impl BrickGrid {
         brick_dims: [usize; 3],
         narrow_band: f32,
     ) -> Self {
+        Self::build_with_sampler(origin, voxel_size, brick_dims, narrow_band, |p| {
+            let (d, idx) = scene_sdf(occluders, p);
+            match idx {
+                Some(idx) => (d, occluders[idx].albedo, occluders[idx].emissive),
+                None => (d, Vec3::ONE, Vec3::ZERO),
+            }
+        })
+    }
+
+    /// Bake any signed-distance + material field into a sparse
+    /// brick grid: the mesh voxeliser's entry point, and the seam
+    /// where future fields (CSG, heightfields, imported SDFs) plug
+    /// in without touching brick storage or tracing.
+    ///
+    /// The sampler returns `(signed_distance, albedo, emissive)` at
+    /// a world point. It must be a true (or conservative lower
+    /// bound) distance: the brick quick-reject and sphere tracing
+    /// both rely on the 1-Lipschitz property. Bricks whose centre
+    /// is farther than `narrow_band + half brick diagonal` from
+    /// every surface are skipped, so empty space allocates nothing
+    /// and samples as the narrow band.
+    pub fn build_with_sampler<F>(
+        origin: Vec3,
+        voxel_size: f32,
+        brick_dims: [usize; 3],
+        narrow_band: f32,
+        sampler: F,
+    ) -> Self
+    where
+        F: Fn(Vec3) -> (f32, Vec3, Vec3),
+    {
         let voxel_size = voxel_size.max(1e-6);
         let brick_world = voxel_size * BRICK_EDGE as f32;
         let narrow_band = if narrow_band > 0.0 {
@@ -90,7 +121,7 @@ impl BrickGrid {
                     // band + half diagonal from every surface, all its
                     // voxels are too (SDF is 1-Lipschitz).
                     let center = grid.brick_center(bx, by, bz);
-                    let (center_d, _) = scene_sdf(occluders, center);
+                    let (center_d, _, _) = sampler(center);
                     if center_d > narrow_band + brick_world * 0.5 * 3.0f32.sqrt() {
                         continue;
                     }
@@ -104,16 +135,14 @@ impl BrickGrid {
                                     by * BRICK_EDGE + vy,
                                     bz * BRICK_EDGE + vz,
                                 );
-                                let (d, idx) = scene_sdf(occluders, p);
+                                let (d, albedo, emissive) = sampler(p);
                                 let i = voxel_index(vx, vy, vz);
                                 brick.sdf[i] = d;
                                 if d < narrow_band {
                                     any_near = true;
                                 }
-                                if let Some(idx) = idx {
-                                    brick.albedo[i] = occluders[idx].albedo;
-                                    brick.emissive[i] = occluders[idx].emissive;
-                                }
+                                brick.albedo[i] = albedo;
+                                brick.emissive[i] = emissive;
                             }
                         }
                     }
@@ -122,8 +151,7 @@ impl BrickGrid {
                     // far-outside bricks are dropped, which is what
                     // makes "missing brick => distance >= band" true.
                     if any_near {
-                        grid.bricks
-                            .insert([bx as i32, by as i32, bz as i32], brick);
+                        grid.bricks.insert([bx as i32, by as i32, bz as i32], brick);
                     }
                 }
             }
@@ -149,6 +177,22 @@ impl BrickGrid {
     pub fn total_bricks(&self) -> usize {
         self.brick_dims[0] * self.brick_dims[1] * self.brick_dims[2]
     }
+    /// Allocated brick at grid coordinate, if any.
+    pub fn brick_at(&self, coord: [i32; 3]) -> Option<&Brick> {
+        self.bricks.get(&coord)
+    }
+    /// Allocated bricks in deterministic (sorted coordinate) order:
+    /// the order the GPU brick atlas packs them in.
+    pub fn bricks(&self) -> impl Iterator<Item = ([i32; 3], &Brick)> {
+        self.bricks.iter().map(|(coord, brick)| (*coord, brick))
+    }
+    /// World-space bounds of one brick.
+    pub fn brick_bounds(&self, coord: [i32; 3]) -> (Vec3, Vec3) {
+        let brick_world = self.voxel_size * BRICK_EDGE as f32;
+        let min = self.origin
+            + Vec3::new(coord[0] as f32, coord[1] as f32, coord[2] as f32) * brick_world;
+        (min, min + Vec3::splat(brick_world))
+    }
     /// Approximate heap bytes held by allocated bricks.
     pub fn memory_bytes(&self) -> usize {
         self.bricks.len() * BRICK_VOXELS * (4 + 12 + 12)
@@ -168,8 +212,7 @@ impl BrickGrid {
     }
 
     fn voxel_center(&self, vx: usize, vy: usize, vz: usize) -> Vec3 {
-        self.origin
-            + Vec3::new(vx as f32 + 0.5, vy as f32 + 0.5, vz as f32 + 0.5) * self.voxel_size
+        self.origin + Vec3::new(vx as f32 + 0.5, vy as f32 + 0.5, vz as f32 + 0.5) * self.voxel_size
     }
 
     /// Raw stored voxel value, or `None` when its brick is unallocated
@@ -178,11 +221,13 @@ impl BrickGrid {
         let e = BRICK_EDGE as i32;
         let key = [vx.div_euclid(e), vy.div_euclid(e), vz.div_euclid(e)];
         let brick = self.bricks.get(&key)?;
-        Some(brick.sdf[voxel_index(
-            vx.rem_euclid(e) as usize,
-            vy.rem_euclid(e) as usize,
-            vz.rem_euclid(e) as usize,
-        )])
+        Some(
+            brick.sdf[voxel_index(
+                vx.rem_euclid(e) as usize,
+                vy.rem_euclid(e) as usize,
+                vz.rem_euclid(e) as usize,
+            )],
+        )
     }
 
     fn voxel_material(&self, vx: i32, vy: i32, vz: i32) -> Option<(Vec3, Vec3)> {

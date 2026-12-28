@@ -6,7 +6,7 @@
 //! harness executes, not any dispatch on hardware.
 
 use tork_gpu::{
-    ceil_div, dispatch_groups, standard_frame, CompileOptions, FrameConfig, FrameGraph,
+    ceil_div, dispatch_groups, standard_frame, CompileOptions, FrameConfig, FrameGraph, GiMode,
     GraphError, HazardKind, PassDesc, PrewarmPriority, ResourceDesc, ResourceId, ScheduleStep,
     UpscaleBackend,
 };
@@ -23,17 +23,16 @@ fn dispatch_sizing_is_ceiling_division() {
     assert_eq!(ceil_div(0, 8), 0);
     assert_eq!(ceil_div(64, 64), 1);
     assert_eq!(ceil_div(65, 64), 2);
-    assert_eq!(
-        dispatch_groups([1920, 1080, 1], [8, 8, 1]),
-        [240, 135, 1]
-    );
+    assert_eq!(dispatch_groups([1920, 1080, 1], [8, 8, 1]), [240, 135, 1]);
     assert_eq!(dispatch_groups([262_144, 1, 1], [64, 1, 1]), [4096, 1, 1]);
 }
 
 #[test]
 fn duplicate_resource_and_pass_names_are_rejected() {
     let mut graph = FrameGraph::new();
-    graph.add_resource(ResourceDesc::buffer("state", 64)).unwrap();
+    graph
+        .add_resource(ResourceDesc::buffer("state", 64))
+        .unwrap();
     assert_eq!(
         graph.add_resource(ResourceDesc::buffer("state", 64)),
         Err(GraphError::DuplicateResource {
@@ -67,7 +66,9 @@ fn undeclared_resource_is_a_typed_error() {
 #[test]
 fn conflicting_use_requires_read_write() {
     let mut graph = FrameGraph::new();
-    let buf = graph.add_resource(ResourceDesc::buffer("buf", 64).imported()).unwrap();
+    let buf = graph
+        .add_resource(ResourceDesc::buffer("buf", 64).imported())
+        .unwrap();
     graph
         .add_pass(PassDesc::new("bad", "s.glsl").read(buf).write(buf))
         .unwrap();
@@ -141,8 +142,12 @@ fn explicit_dependencies_reorder_the_schedule() {
 #[test]
 fn read_after_write_gets_an_automatic_barrier() {
     let mut graph = FrameGraph::new();
-    let tex = graph.add_resource(ResourceDesc::texture("work", 64, 64, 4)).unwrap();
-    let out = graph.add_resource(ResourceDesc::texture("out", 64, 64, 4)).unwrap();
+    let tex = graph
+        .add_resource(ResourceDesc::texture("work", 64, 64, 4))
+        .unwrap();
+    let out = graph
+        .add_resource(ResourceDesc::texture("out", 64, 64, 4))
+        .unwrap();
     graph
         .add_pass(PassDesc::new("produce", "s.glsl").write(tex))
         .unwrap();
@@ -166,8 +171,12 @@ fn write_after_write_and_write_after_read_are_barriered() {
     // WAW: two writers of one transient.
     let mut graph = FrameGraph::new();
     let buf = graph.add_resource(ResourceDesc::buffer("buf", 64)).unwrap();
-    graph.add_pass(PassDesc::new("w1", "s.glsl").write(buf)).unwrap();
-    graph.add_pass(PassDesc::new("w2", "s.glsl").write(buf)).unwrap();
+    graph
+        .add_pass(PassDesc::new("w1", "s.glsl").write(buf))
+        .unwrap();
+    graph
+        .add_pass(PassDesc::new("w2", "s.glsl").write(buf))
+        .unwrap();
     let compiled = compile(&graph);
     assert_eq!(compiled.barriers.len(), 1);
     assert_eq!(compiled.barriers[0].hazard, HazardKind::WriteAfterWrite);
@@ -195,8 +204,12 @@ fn read_after_read_needs_no_barrier() {
     let depth = graph
         .add_resource(ResourceDesc::texture("depth", 64, 64, 4).imported())
         .unwrap();
-    let a = graph.add_resource(ResourceDesc::texture("a", 64, 64, 4)).unwrap();
-    let b = graph.add_resource(ResourceDesc::texture("b", 64, 64, 4)).unwrap();
+    let a = graph
+        .add_resource(ResourceDesc::texture("a", 64, 64, 4))
+        .unwrap();
+    let b = graph
+        .add_resource(ResourceDesc::texture("b", 64, 64, 4))
+        .unwrap();
     graph
         .add_pass(PassDesc::new("r1", "s.glsl").read(depth).write(a))
         .unwrap();
@@ -211,8 +224,12 @@ fn read_after_read_needs_no_barrier() {
 fn hazard_without_auto_barriers_is_an_error() {
     let mut graph = FrameGraph::new();
     let buf = graph.add_resource(ResourceDesc::buffer("buf", 64)).unwrap();
-    graph.add_pass(PassDesc::new("w1", "s.glsl").write(buf)).unwrap();
-    graph.add_pass(PassDesc::new("w2", "s.glsl").write(buf)).unwrap();
+    graph
+        .add_pass(PassDesc::new("w1", "s.glsl").write(buf))
+        .unwrap();
+    graph
+        .add_pass(PassDesc::new("w2", "s.glsl").write(buf))
+        .unwrap();
     let err = graph
         .compile(CompileOptions {
             auto_barriers: false,
@@ -232,7 +249,9 @@ fn hazard_without_auto_barriers_is_an_error() {
 #[test]
 fn reading_unwritten_transient_is_rejected_but_imported_is_fine() {
     let mut graph = FrameGraph::new();
-    let tex = graph.add_resource(ResourceDesc::texture("work", 64, 64, 4)).unwrap();
+    let tex = graph
+        .add_resource(ResourceDesc::texture("work", 64, 64, 4))
+        .unwrap();
     graph
         .add_pass(PassDesc::new("early", "s.glsl").read(tex))
         .unwrap();
@@ -245,7 +264,9 @@ fn reading_unwritten_transient_is_rejected_but_imported_is_fine() {
     let depth = graph
         .add_resource(ResourceDesc::texture("depth", 64, 64, 4).imported())
         .unwrap();
-    let out = graph.add_resource(ResourceDesc::texture("out", 64, 64, 4)).unwrap();
+    let out = graph
+        .add_resource(ResourceDesc::texture("out", 64, 64, 4))
+        .unwrap();
     graph
         .add_pass(PassDesc::new("hiz", "s.glsl").read(depth).write(out))
         .unwrap();
@@ -272,21 +293,22 @@ fn disjoint_transients_share_an_alias_slot_overlapping_do_not() {
     let a = graph.add_resource(ResourceDesc::buffer("a", 1024)).unwrap();
     let b = graph.add_resource(ResourceDesc::buffer("b", 2048)).unwrap();
     let c = graph.add_resource(ResourceDesc::buffer("c", 512)).unwrap();
-    let sink = graph.add_resource(ResourceDesc::buffer("sink", 64)).unwrap();
+    let sink = graph
+        .add_resource(ResourceDesc::buffer("sink", 64))
+        .unwrap();
     // a lives passes 0..=1, b lives 2..=3 (disjoint from a),
     // c lives 1..=3 (overlaps both).
-    graph.add_pass(PassDesc::new("p0", "s.glsl").write(a)).unwrap();
+    graph
+        .add_pass(PassDesc::new("p0", "s.glsl").write(a))
+        .unwrap();
     graph
         .add_pass(PassDesc::new("p1", "s.glsl").read(a).write(c))
         .unwrap();
-    graph.add_pass(PassDesc::new("p2", "s.glsl").write(b)).unwrap();
     graph
-        .add_pass(
-            PassDesc::new("p3", "s.glsl")
-                .read(b)
-                .read(c)
-                .write(sink),
-        )
+        .add_pass(PassDesc::new("p2", "s.glsl").write(b))
+        .unwrap();
+    graph
+        .add_pass(PassDesc::new("p3", "s.glsl").read(b).read(c).write(sink))
         .unwrap();
     let compiled = compile(&graph);
     let slot = |name: &str| compiled.lifetime(name).unwrap().alias_slot.unwrap();
@@ -351,8 +373,14 @@ fn default_preset_has_no_xess_or_flex_and_fsr_is_default() {
     let compiled = compile(&standard_frame(&FrameConfig::default()).unwrap());
     for name in compiled.pass_names() {
         let lower = name.to_lowercase();
-        assert!(!lower.contains("xess"), "XeSS must never be default: {name}");
-        assert!(!lower.contains("flex"), "FleX must never be default: {name}");
+        assert!(
+            !lower.contains("xess"),
+            "XeSS must never be default: {name}"
+        );
+        assert!(
+            !lower.contains("flex"),
+            "FleX must never be default: {name}"
+        );
     }
     // XeSS appears only on explicit opt-in, replacing FSR.
     let config = FrameConfig {
@@ -419,8 +447,7 @@ fn prewarm_plan_is_priority_ordered_with_budget() {
     assert_eq!(priorities, sorted);
     assert!(plan.total_estimated_ms > 0.0);
     // A tight budget defers what does not fit instead of starting it.
-    let first_two_ms =
-        plan.entries[0].estimated_compile_ms + plan.entries[1].estimated_compile_ms;
+    let first_two_ms = plan.entries[0].estimated_compile_ms + plan.entries[1].estimated_compile_ms;
     let within = plan.within_budget(first_two_ms);
     assert!(within.len() >= 2);
     assert_eq!(within[0].pass_name, "hiz_build");
@@ -450,4 +477,94 @@ fn compiled_steps_dispatch_every_pass_once_with_groups() {
     // Hi-Z pass covers half resolution with 8x8 workgroups.
     let hiz = &compiled.passes[compiled.pass_index("hiz_build").unwrap()];
     assert_eq!(hiz.groups(), [120, 68, 1]);
+}
+
+#[test]
+fn cascade_gi_preset_wires_voxelise_classify_top_down_sample() {
+    let config = FrameConfig {
+        gi_mode: GiMode::Cascade,
+        ..FrameConfig::default()
+    };
+    let compiled = compile(&standard_frame(&config).unwrap());
+    let names = compiled.pass_names();
+    let gi_names: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| n.starts_with("gi_"))
+        .collect();
+    assert_eq!(
+        gi_names,
+        vec![
+            "gi_voxelise",
+            "gi_probe_classify_0",
+            "gi_probe_classify_1",
+            "gi_probe_classify_2",
+            "gi_probe_classify_3",
+            // Top-down merge order.
+            "gi_cascade_3",
+            "gi_cascade_2",
+            "gi_cascade_1",
+            "gi_cascade_0",
+            "gi_cascade_sample",
+        ]
+    );
+    assert!(compiled.pass_index("gi_update").is_none());
+    assert!(compiled.pass_index("ssgi_raymarch").is_none());
+    // Barriers: voxelise -> classify (atlas RAW), classify ->
+    // cascade (probes RAW), cascade levels (rays WAW), sample.
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    assert!(barrier_pairs.contains(&("gi_voxelise", "gi_probe_classify_0")));
+    assert!(barrier_pairs.contains(&("gi_cascade_3", "gi_cascade_2")));
+    assert!(barrier_pairs.contains(&("gi_cascade_0", "gi_cascade_sample")));
+    // Level 0 cascade dispatch covers its full ray count:
+    // bounds 16x8x16 at spacing 0.5 -> 33x17x33 probes, 16 rays.
+    let level0 = &compiled.passes[compiled.pass_index("gi_cascade_0").unwrap()];
+    assert_eq!(level0.extent[0], 33 * 17 * 33 * 16);
+    assert_eq!(level0.workgroup, [64, 1, 1]);
+}
+
+#[test]
+fn ssgi_and_combined_gi_preset_wiring() {
+    let config = FrameConfig {
+        gi_mode: GiMode::Ssgi,
+        ..FrameConfig::default()
+    };
+    let compiled = compile(&standard_frame(&config).unwrap());
+    assert!(compiled.pass_index("ssgi_raymarch").is_some());
+    assert!(compiled.pass_index("ssgi_denoise").is_some());
+    assert!(compiled.pass_index("gi_cascade_0").is_none());
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    assert!(barrier_pairs.contains(&("ssgi_raymarch", "ssgi_denoise")));
+    assert!(barrier_pairs.contains(&("ssgi_denoise", "postfx")));
+
+    // Combined: cascade sample feeds denoise's additive input.
+    let config = FrameConfig {
+        gi_mode: GiMode::CascadeSsgi,
+        ..FrameConfig::default()
+    };
+    let compiled = compile(&standard_frame(&config).unwrap());
+    let names = compiled.pass_names();
+    let sample = names
+        .iter()
+        .position(|n| *n == "gi_cascade_sample")
+        .unwrap();
+    let raymarch = names.iter().position(|n| *n == "ssgi_raymarch").unwrap();
+    let denoise = names.iter().position(|n| *n == "ssgi_denoise").unwrap();
+    assert!(sample < raymarch && raymarch < denoise);
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    assert!(barrier_pairs.contains(&("gi_cascade_sample", "ssgi_denoise")));
+    // Default mode stays the cheap screen-space gather.
+    assert_eq!(FrameConfig::default().gi_mode, GiMode::ScreenSpace);
 }

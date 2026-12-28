@@ -16,6 +16,8 @@ const Harness := preload("res://tork_gpu_harness.gd")
 var _effect
 var _interactor_marker: MeshInstance3D
 var _time: float = 0.0
+var _frame: int = 0
+var _selftest: bool = OS.has_environment("TORK_GPU_SELFTEST")
 
 
 func _ready() -> void:
@@ -29,7 +31,10 @@ func _ready() -> void:
 	_effect.enable_ocean = true
 	_effect.enable_deform = true
 	_effect.enable_gi = true
+	_effect.enable_gi_cascade = true
+	_effect.enable_ssgi = true
 	_effect.enable_postfx = true
+	_register_gi_mesh()
 	_effect.enable_upscale_fsr = true
 	_effect.queue_deform_stamp(Vector2(256, 256), 40.0, -0.2, 0.6)
 	var compositor := Compositor.new()
@@ -69,8 +74,79 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_frame += 1
+	if _selftest and _frame == 30:
+		RenderingServer.call_on_render_thread(_report_gi)
 	_time += delta
 	# Circle the interactor through the foliage bend field.
 	var pos := Vector2(cos(_time * 0.5), sin(_time * 0.5)) * 10.0
 	_effect.interactors = PackedVector4Array([Vector4(pos.x, pos.y, 3.0, 25.0)])
 	_interactor_marker.position = Vector3(pos.x, 0.6, pos.y)
+
+
+## World-space GI geometry for the cascade path: red floor slab,
+## back wall, and an emissive block — solid boxes matching the
+## tork_gi bench scene, registered as triangle soup with
+## per-triangle albedo/emissive.
+func _register_gi_mesh() -> void:
+	var positions := PackedVector3Array()
+	var albedos := PackedColorArray()
+	var emissives := PackedColorArray()
+	_append_box(positions, albedos, emissives,
+			Vector3(-8.0, -1.0, -8.0), Vector3(8.0, 0.0, 8.0),
+			Color(0.8, 0.25, 0.2), Color.BLACK)
+	_append_box(positions, albedos, emissives,
+			Vector3(-8.0, 0.0, -8.0), Vector3(8.0, 6.0, -7.0),
+			Color(0.7, 0.7, 0.75), Color.BLACK)
+	_append_box(positions, albedos, emissives,
+			Vector3(2.0, 2.0, -3.0), Vector3(3.5, 3.5, -1.5),
+			Color.BLACK, Color(4.0, 3.6, 3.0))
+	_append_box(positions, albedos, emissives,
+			Vector3(-4.0, 0.0, -2.0), Vector3(-2.0, 2.5, 0.0),
+			Color(0.25, 0.5, 0.8), Color.BLACK)
+	_effect.set_gi_mesh(positions, albedos, emissives, true)
+
+
+func _append_box(positions: PackedVector3Array, albedos: PackedColorArray,
+		emissives: PackedColorArray, box_min: Vector3, box_max: Vector3,
+		albedo: Color, emissive: Color) -> void:
+	var c: Array[Vector3] = [
+		Vector3(box_min.x, box_min.y, box_min.z),
+		Vector3(box_max.x, box_min.y, box_min.z),
+		Vector3(box_max.x, box_max.y, box_min.z),
+		Vector3(box_min.x, box_max.y, box_min.z),
+		Vector3(box_min.x, box_min.y, box_max.z),
+		Vector3(box_max.x, box_min.y, box_max.z),
+		Vector3(box_max.x, box_max.y, box_max.z),
+		Vector3(box_min.x, box_max.y, box_max.z),
+	]
+	# Quads wound counter-clockwise seen from outside.
+	var quads: Array = [
+		[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4],
+		[3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5],
+	]
+	for quad in quads:
+		for index in [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]:
+			positions.append(c[index])
+		albedos.append(albedo)
+		albedos.append(albedo)
+		emissives.append(emissive)
+		emissives.append(emissive)
+
+
+func _exit_tree() -> void:
+	if _effect != null:
+		_effect.shutdown()
+
+
+## Self-test (TORK_GPU_SELFTEST=1, used by the gpu-shaders CI
+## lavapipe job): after 30 frames, read the GI texture back and
+## print its statistics so CI can assert the cascade/SSGI passes
+## produced light, not just dispatched without errors.
+func _report_gi() -> void:
+	var stats: Dictionary = _effect.get_gi_stats()
+	var gi: Dictionary = _effect.debug_read_gi_texture()
+	print("GI_SELFTEST triangles=%d bricks=%d levels=%d probes=%d rays=%d mean=%f max=%f nonzero=%f" % [
+		stats["triangles"], stats["allocated_bricks"], stats["levels"],
+		stats["probes"], stats["rays"], gi["mean"], gi["max"],
+		gi["nonzero_fraction"]])

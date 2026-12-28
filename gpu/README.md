@@ -28,46 +28,77 @@ through a `CompositorEffect`.
  (mirrors `tork_particle`): gravity/drag, sway sampled from the
  foliage bend field (hence the barrier before it), deterministic
  hash respawn. Buffer exposed via `get_particle_buffer`.
+- `shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
+ `gi_cascade.glsl`, `gi_cascade_sample.glsl` — mesh voxelisation
+ into sparse SDF bricks, probe classification/relocation,
+ top-down radiance-cascade trace/merge/bounce/temporal update,
+ and half-resolution irradiance sampling (mirrors `tork_gi`).
+ Register geometry with `set_gi_mesh(...)`; inspect counts with
+ `get_gi_stats()`.
+- `shaders/ssgi_raymarch.glsl`, `ssgi_denoise.glsl` — SSGI
+ hemisphere ray march with depth-thickness hits and temporal
+ accumulation, then bilateral denoise that can add cascade GI
+ in combined mode (mirrors `tork_postfx`).
 - `project.godot`, `main.tscn`, `main.gd` — minimal demo project
  (Forward+): ground, boxes for depth structure, an interactor
- circling through the bend field. Particles/bend live in GPU
+ circling through the bend field, and a registered GI mesh
+ (red floor, wall, emissive block, blue block) so cascade GI +
+ SSGI actually dispatch. With `TORK_GPU_SELFTEST=1`, the demo
+ reads the GI texture back after 30 frames and prints
+ `GI_SELFTEST ...` statistics for CI. Particles/bend live in GPU
  buffers and are not drawn by the demo yet.
 
 Shaders use Godot's `#[compute]` import marker convention, as in
 `examples/fsr_compositor`; the harness strips the marker and
 compiles through `shader_compile_spirv_from_source` at runtime,
 so the same files work copied into a game project (adjust the
-exported `shader_dir`).
+exported `shader_dir`). The harness injects
+`GL_EXT_samplerless_texture_functions` when a shader samples a
+samplerless `texture2D`, because strict Vulkan drivers require
+the extension explicitly. Call `shutdown()` from the owning
+scene's `_exit_tree()` to free RenderingDevice resources before
+engine teardown.
 
 All standard-frame passes are now wired: ocean FFT
-(evolve/IFFT/assemble), deform stamps, GI interval gather, postfx
+(evolve/IFFT/assemble), deform stamps, legacy GI gather,
+mesh-voxelised cascade GI, SSGI ray march/denoise, postfx
 (GI composite + CAS + contact darkening) and the FSR reactive-mask
 + sharpen pass join Hi-Z/foliage/particles in one pass list.
-New passes are runtime toggles, off by default. See
+GI/SSGI passes are runtime toggles, off by default; combined
+cascade+SSGI is supported, with legacy fallback when cascade
+mode has no valid registered mesh/plan. See
 `docs/gpu-wiring.md` for sources and honest limits. FSR is the default upscale backend; XeSS is opt-in
 only and is never configured here. Physics defaults to Jolt;
 there is no FleX pass.
 
 ## Verification
 
-- The three shaders compile to SPIR-V with `glslang -V -S comp`
- (foliage 5328 B, particle 8600 B, Hi-Z 3792 B). The Hi-Z shader
- uses `texelFetch` on a samplerless `texture2D`, the same
- pattern as `examples/fsr_compositor`: Godot's shader compiler
- supplies `GL_EXT_samplerless_texture_functions`, so the
- standalone glslang check injected that extension line into the
- check copy only; the shipped shader is unchanged.
-- The frame-graph logic the harness mirrors is CPU-verified by
- `cargo test` in `modules/tork_gpu` (20 tests + 1 doctest).
+- Every shader compiles to SPIR-V with `glslang -V -S comp` in
+ the `gpu-shaders` workflow. Samplerless `texture2D` shaders get
+ the `GL_EXT_samplerless_texture_functions` extension injected
+ into the check copy and at harness runtime.
+- The same workflow runs the demo on Mesa lavapipe (CPU Vulkan)
+ with `TORK_GPU_SELFTEST=1`, fails on script/uniform/push-
+ constant errors, and asserts GI readback mean/max/nonzero
+ thresholds. That proves dispatch wiring and non-dark GI output,
+ not real-GPU visual quality or performance.
+- CPU contracts are verified by `cargo test` in `tork_gi`
+ (35 tests), `tork_postfx` (24 tests + doctest) and `tork_gpu`
+ (22 tests + doctest).
 
 ## Honest limits
 
-- **No GPU dispatch has run yet.** The development VM has no GPU,
- so the harness and shaders are compile-verified only. Actual
- dispatch on a real device (phone/Kaggle) — including visual
- confirmation that the pyramid, bend field and particles behave
- as the CPU references say — is queued. Do not claim a GPU run
- until then.
+- **Cascade GI / SSGI are not real-GPU proven yet.** Current
+ proof is SPIR-V compilation plus lavapipe dispatch/readback.
+ Visual quality, frame cost and Mobile-renderer behaviour still
+ need a real device run; do not claim phone FPS for these passes
+ from the older GPU phone-test result.
+- GPU voxelisation is rebuild-on-demand and brute-force over
+ registered triangles per allocated voxel (with AABB rejection);
+ large/dynamic meshes should use the CPU BVH bake or a future
+ GPU acceleration structure. No streaming cascade volume,
+ dynamic refit, brick texture material, direct-light or specular
+ GI yet.
 - The GDScript harness is wiring code per TorkEngine rules; the
  canonical pass logic lives in the Rust modules and `tork_gpu`.
 - One compute list, full barriers, no async compute — matching

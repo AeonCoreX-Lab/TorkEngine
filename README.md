@@ -274,7 +274,7 @@ needs your own). Details: [`docs/export.md`](docs/export.md).
 | `.github/workflows/module-tests.yml` | push + manual | Headless Rust module test suite |
 | `.github/workflows/export.yml` | manual dispatch | Linux + Windows artifacts and Android APK export |
 | `.github/workflows/steam-audio.yml` | push + manual | Steam Audio v4.8.1 native build from source, IPP off, symbol/linkage checks |
-| `.github/workflows/gpu-shaders.yml` | push + manual | SPIR-V compile + wiring assertions for the GPU compute passes |
+| `.github/workflows/gpu-shaders.yml` | push + manual | SPIR-V compile, wiring assertions, lavapipe dispatch + GI readback for the GPU compute passes |
 | `.github/workflows/playable-android.yml` | manual dispatch | Playable slice Android APK (branding assertions included) |
 | `.github/workflows/build-android-editor.yml` | manual dispatch | Official branded Android editor APK (arm64 + x86_64, branding assertions included) |
 | `.github/workflows/native-*.yml` | manual dispatch | Pinned native SDK/VM source builds + link/run proofs (daslang, Quirrel, PhysX, Basis, Manifold, libpd/SoLoud, FSR) |
@@ -295,7 +295,10 @@ What is **not** done or not yet verified, stated plainly (detail:
  working; the all-on stress tier, where the FSR shader pass is
  on, runs at **31 FPS** on the same phone. The mobile and
  balanced tiers keep that pass off and use post-effect sharpening
- instead, so their 60 FPS is not an FSR result. That is a
+ instead, so their 60 FPS is not an FSR result. The newer
+ mesh-voxelised cascade GI and SSGI ray-march passes are
+ SPIR-V-compiled and lavapipe-dispatched with GI readback in CI,
+ but are not yet covered by that phone result. That is a
  test-scene result on one budget phone, not a
  guarantee for every game or device. The FSR 3.1 SDK temporal
  dispatch is proven end to end in-engine on Mesa lavapipe (CPU

@@ -10,6 +10,25 @@ TorkEngine 0.x releases are pre-releases. See
 
 ## [Unreleased]
 
+### Added
+
+- Mesh voxelisation into sparse SDF bricks, a packed GPU layout /
+  cascade dispatch plan, and RenderingDevice compute shaders for
+  voxelisation, probe classification, top-down radiance-cascade
+  trace/merge/bounce/temporal update, and cascade screen sampling.
+- SSGI GPU ray-march shader with temporal accumulation plus a
+  bilateral denoise shader that can add cascade GI in combined
+  mode; harness mesh-registration API and GI statistics/readback
+  self-test. CI now compiles the shaders to SPIR-V and dispatches
+  the demo on Mesa lavapipe with a GI readback assertion. This is
+  not yet a real-GPU visual or performance proof.
+
+### Fixed
+
+- FSR shader push-constant block size now matches the harness
+  upload exactly, and the harness injects the samplerless-texture
+  extension required by strict Vulkan drivers.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

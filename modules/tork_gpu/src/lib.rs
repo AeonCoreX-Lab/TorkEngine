@@ -19,10 +19,10 @@
 //! schedule puts barrier steps.
 //!
 //! Honest status: the graph logic is CPU-verified by this crate's
-//! tests and the harness shaders compile to SPIR-V; no GPU dispatch
-//! has run in the development VM (it has no GPU). Actual dispatch
-//! verification needs a real device and is queued. See the crate
-//! README for limits.
+//! tests; harness shaders compile to SPIR-V and dispatch on Mesa
+//! lavapipe in CI (CPU Vulkan), which is not a real-GPU visual or
+//! performance proof. Device proof levels are stated in
+//! `docs/gpu-wiring.md`.
 //!
 //! ```rust
 //! use tork_gpu::{standard_frame, CompileOptions, FrameConfig};
@@ -50,5 +50,5 @@ pub use graph::{
     ScheduleStep,
 };
 pub use pass::{ceil_div, dispatch_groups, PassDesc, PassKind, PrewarmPriority};
-pub use preset::{standard_frame, FrameConfig, UpscaleBackend};
+pub use preset::{standard_frame, FrameConfig, GiMode, UpscaleBackend};
 pub use resource::{Access, ResourceDesc, ResourceId, ResourceKind, ResourceLifetime, ResourceUse};

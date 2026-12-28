@@ -13,13 +13,49 @@ now has a real compute shader + CompositorEffect dispatch in
 | deform_stamp | tork_deform | RG32F stamp queue API | off |
 | foliage_bend | tork_foliage | bend field | on |
 | particle_integrate | tork_particle | GPU particles | on |
-| gi_update | tork_gi | screen-space interval gather, half-res | off |
+| gi_update | tork_gi | legacy screen-space interval gather, half-res | off |
+| gi_voxelise | tork_gi | registered triangle mesh -> sparse SDF brick atlas | off (`enable_gi_cascade`) |
+| gi_probe_classify (per level) | tork_gi | probe relocation / deactivation from brick SDF | off |
+| gi_cascade (top-down per level) | tork_gi | interval sphere trace, merge, diffuse bounce, temporal hysteresis | off |
+| gi_cascade_sample | tork_gi | level-0 irradiance sampled to half-res GI texture | off |
+| ssgi_raymarch | tork_postfx | hemisphere rays, depth-thickness march, temporal accumulation | off (`enable_ssgi`) |
+| ssgi_denoise | tork_postfx | bilateral denoise; adds cascade GI in combined mode | off |
 | hiz_downsample | tork_hiz | depth pyramid to 1x1 | on |
 | postfx + blit | tork_postfx | GI composite + CAS + contact darkening | off |
 | upscale_fsr + blit | tork_upscale | reactive mask + RCAS-style sharpen | off |
 
 FSR is the default upscale backend; XeSS is opt-in only and never
 configured here. Physics defaults to Jolt; no FleX pass exists.
+
+## GI modes
+
+The master `enable_gi` toggle gates all GI paths:
+
+- Legacy: neither cascade nor SSGI enabled -> `gi_update`.
+- Cascade: `enable_gi_cascade = true` and a mesh registered with
+  `set_gi_mesh(positions, albedos, emissives, signed_mode)`.
+  Positions are triangle soup (three `Vector3` per triangle);
+  albedo/emissive are optional per-triangle `Color` arrays.
+  `clear_gi_mesh()` unregisters it and `get_gi_stats()` reports
+  triangle/brick/probe/ray counts and frame counters. If cascade
+  mode is requested without a valid mesh/plan, the harness logs
+  the reason and falls back to the legacy gather instead of
+  dispatching invalid work.
+- SSGI: `enable_ssgi = true` -> ray march + denoise.
+- Combined: cascade + SSGI -> cascade sample writes its own
+  texture and SSGI denoise adds it to the SSGI result before
+  postfx composites the shared GI texture.
+
+Cascade bounds/levels/spacing/octahedral resolution/interval,
+merge-fix, bounce, hysteresis and voxel size are exported
+properties; SSGI radius/rays/steps/thickness/intensity/temporal
+weight/denoise radius/velocity scale are exported separately.
+Forward+ can supply the normal/roughness buffer when
+`gi_use_normal_texture` is enabled. The Mobile renderer has no
+that buffer, so cascade sampling and SSGI fall back to
+depth-derivative normals. Motion-vector reprojection for SSGI is
+only requested when `ssgi_velocity_scale > 0`; the scale must be
+validated for the target project/device before relying on it.
 
 ## Sources (ideas, own implementation, no code copied)
 
@@ -32,8 +68,24 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
  notes — Phillips spectrum + IFFT ocean.
 - A. Sannikov, "Radiance Cascades: A Novel Approach to
  Calculating Global Illumination", 2023 — near/far interval
- decomposition behind gi_update's ring gather:
+ decomposition:
  https://github.com/Raikiri/RadianceCascadesPaper/raw/refs/heads/main/out_latexmk2/RadianceCascades.pdf
+- C. M. J. Osborne & A. Sannikov, "Radiance Cascades: A Novel
+ High-Resolution Formal Solution for Multidimensional Non-LTE
+ Radiative Transfer", RAS Techniques and Instruments (2024),
+ arXiv:2408.14425, doi:10.1093/rasti/rzae062 — interval merging
+ and the bilinear/trilinear fix.
+- AMD FidelityFX Brixelizer / Brixelizer GI (GPUOpen) — sparse
+ SDF brick structure for dynamic GI:
+ https://gpuopen.com/fidelityfx-brixelizer/
+- M. McGuire & M. Mara, "Efficient GPU Screen-Space Ray
+ Tracing", Journal of Computer Graphics Techniques 3(4), 2014 —
+ depth-buffer ray marching and thickness-window hits behind the
+ SSGI march.
+- Godot CompositorEffect / RenderSceneBuffers documentation —
+ `needs_normal_roughness` is Forward+-only and the
+ normal/roughness texture is view-space; hence the
+ depth-derivative fallback on Mobile.
 - AMD FidelityFX CAS/FSR documentation — contrast-adaptive
  sharpening idea; shader here is an own RCAS-style implementation,
  not AMD code. The FSR 3.1 SDK temporal dispatch itself is
@@ -51,10 +103,17 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
 
 - `.github/workflows/gpu-shaders.yml`: every `gpu/shaders/*.glsl`
  compiles to SPIR-V with glslangValidator; harness wiring
- assertions; Godot 4.8 headless import parse-check.
-- `cargo test` in `modules/tork_gpu` covers frame-graph logic.
-- **Real-device proof:** `examples/gpu_phone_test` runs this pass
- set on a Redmi 15C through Godot's Mobile renderer (Forward
+ assertions; Godot 4.8 headless import parse-check; then the demo
+ dispatches on Mesa lavapipe (CPU Vulkan) with
+ `TORK_GPU_SELFTEST=1`. The job fails on script/uniform/push-
+ constant errors and asserts the GI readback is plausibly lit
+ (mean/max/nonzero thresholds), proving the cascade + SSGI
+ passes produced light rather than merely dispatching.
+- `cargo test` in `modules/tork_gi` (35 tests), `tork_postfx`
+ (24 tests + doctest) and `tork_gpu` (22 tests + doctest) covers
+ the CPU solvers, packed layouts/plans and frame-graph wiring.
+- **Real-device proof (older pass set):** `examples/gpu_phone_test`
+ runs the earlier pass set on a Redmi 15C through Godot's Mobile renderer (Forward
  Mobile, Vulkan RenderingDevice; desktop keeps Forward+ for
  comparison). After scalability-tier tuning — render scale,
  shadow cascade/atlas sizing, reduced simulation fields,
@@ -66,7 +125,10 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
  mobile/balanced tiers use post-effect sharpening instead, so
  their 60 FPS is not an FSR result. Earlier all-on
  desktop-sized settings ran at 8–9 FPS on the same phone; the
- tiers, not a capability change, closed the gap.
+ tiers, not a capability change, closed the gap. That phone
+ result does **not** cover the newer mesh-voxelised cascade GI
+ or SSGI ray-march passes; their current proof is CPU tests,
+ SPIR-V compilation and lavapipe dispatch/readback.
 
 ## Honest limits
 
@@ -76,8 +138,21 @@ configured here. Physics defaults to Jolt; no FleX pass exists.
 - The FSR 3.1 SDK temporal dispatch is proven in-engine on Mesa
  lavapipe (CPU Vulkan), not yet on a real GPU; the phone result
  exercises the shader upscale pass only on the all-on tier.
-- gi_update is the screen-space stage, not the full 3D cascade /
- brick solver of tork_gi's CPU reference.
+- `gi_update` remains only the legacy screen-space fallback. The
+ full cascade path is wired, but GPU voxelisation is
+ rebuild-on-demand and tests allocated voxels against registered
+ triangles with AABB rejection; large/dynamic meshes need the
+ CPU BVH bake or a future GPU acceleration structure. There is
+ no streaming/camera-following cascade volume, dynamic refit,
+ brick compression, UV/texture material in bricks, direct-light
+ or specular GI yet.
+- SSGI only sees on-screen geometry for its detail term; combined
+ mode adds cascade bounce but does not make SSGI itself
+ world-space. Low ray/step counts can band/leak, and velocity
+ reprojection scale is not device-validated yet.
+- Cascade/SSGI visual quality and performance on a real GPU are
+ not proven yet; lavapipe is CPU Vulkan and only proves wiring
+ plus non-dark GI output.
 - Ocean displacement/normal textures are exposed for material
  sampling; the demo does not draw an ocean surface yet.
 - Particles/bend/deform buffers exposed; render-side instancing

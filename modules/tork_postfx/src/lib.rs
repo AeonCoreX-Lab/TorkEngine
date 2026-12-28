@@ -3,8 +3,9 @@
 //!
 //! TorkEngine has exactly one renderer: Godot's RenderingDevice
 //! (Vulkan). This crate is the CPU reference and planning layer for
-//! three compositor effects; the GPU passes are queued, and nothing
-//! here claims a GPU run:
+//! three compositor effects; GPU shader wiring lives in `gpu/`
+//! and its proof level is stated in `docs/gpu-wiring.md`, not
+//! claimed here:
 //!
 //! - [`contact_shadow`]: screen-space contact shadows. A ray march
 //!   from each shaded pixel toward the light over the depth buffer,
@@ -23,6 +24,8 @@
 //!   rays, screen-space depth marching with thickness window,
 //!   temporal accumulation, bilateral denoise — the ground truth
 //!   the GPU ray-march port diffs against.
+//! - [`ssgi_gpu`]: dispatch plan + push-constant layout for the
+//!   SSGI ray-march/denoise compute shaders.
 //!
 //! ```rust
 //! use tork_postfx::cas::{sharpen, CasParams};
@@ -40,6 +43,7 @@
 pub mod cas;
 pub mod contact_shadow;
 pub mod ssgi;
+pub mod ssgi_gpu;
 pub mod ssgi_solver;
 
 pub use cas::{CasError, CasParams};
@@ -48,4 +52,7 @@ pub use contact_shadow::{
     DepthBuffer,
 };
 pub use ssgi::{SsgiDescriptor, SsgiError, SsgiParams};
-pub use ssgi_solver::{bilateral_denoise, solve as ssgi_solve, GBuffer, SolverConfig, TemporalAccumulator};
+pub use ssgi_gpu::{SsgiDenoisePushConstants, SsgiGpuPlan, SsgiGpuPushConstants};
+pub use ssgi_solver::{
+    bilateral_denoise, solve as ssgi_solve, GBuffer, SolverConfig, TemporalAccumulator,
+};

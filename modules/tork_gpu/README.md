@@ -39,7 +39,9 @@ passes into one frame graph that the Godot-side harness in `gpu/`
   mirroring the existing modules in frame order — ocean FFT
   (`tork_ocean`), deform (`tork_deform`), foliage bend
   (`tork_foliage`), particle integrate (`tork_particle`), GI
-  update (`tork_gi`), Hi-Z build (`tork_hiz`), postfx
+  (`tork_gi`/`tork_postfx`; legacy screen-space gather,
+  world-space cascade GI, SSGI, or combined cascade+SSGI via
+  `GiMode`), Hi-Z build (`tork_hiz`), postfx
   (`tork_postfx`), FSR upscale (`tork_upscale`). Every stage can
   be disabled and the graph re-wires around it. FSR is the
   default upscale backend; XeSS is opt-in only
@@ -54,26 +56,30 @@ uninitialized transient reads, and hazards without barriers.
 
 ## Verification
 
-`cargo test` — 20 integration tests plus 1 doctest cover dispatch
+`cargo test` — 22 integration tests plus 1 doctest cover dispatch
 sizing, scheduling/reordering, all three hazard kinds, barrier
 placement in the step list, lifetimes, aliasing (disjoint share,
 overlapping don't), every validation error, the preset wiring
-order and module mapping, default-backend rules (no XeSS/FleX),
+order and module mapping, cascade voxelise/classify/top-down
+merge/sample wiring, SSGI and combined-mode barriers,
+default-backend rules (no XeSS/FleX),
 stage-disable rewiring, and the prewarm plan ordering/budget.
 
 ## Honest limits
 
-- The graph logic is **CPU-verified only**. No GPU dispatch has
-  run in the development VM — it has no GPU. Actual dispatch
-  verification needs a real device (phone/Kaggle) and is queued.
+- The graph logic is CPU-verified. Harness shaders compile to
+  SPIR-V and the full pass list dispatches on Mesa lavapipe
+  (CPU Vulkan) in CI with a GI readback assertion; that is not a
+  real-GPU visual or performance proof. Cascade/SSGI still need
+  device visual/performance verification.
 - Single-queue model: one compute list, full barriers. No
   async-compute overlap, no per-resource layout/state tracking
   beyond hazard kind, no split barriers.
 - Aliasing is interval-based slot assignment, not a real
   allocator: no size-class reuse policy, fragmentation handling,
   or format-compatibility checks between slot members.
-- The preset describes passes whose shaders do not all exist yet
-  (ocean, deform, GI, postfx, upscale descriptors are wiring
-  contracts; Hi-Z, foliage and particle shaders live in `gpu/`).
+- The preset's standard passes have matching shaders in `gpu/`;
+  the graph remains a planning layer, while resource creation and
+  dispatch live in the Godot harness.
 - Compile-cost estimates in the prewarm plan are placeholders
   until measured on device.

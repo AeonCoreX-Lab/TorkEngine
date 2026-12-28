@@ -39,6 +39,7 @@ layout(push_constant, std430) uniform PushConstants {
 	float camera_near;
 	float camera_far;
 	float flags; // bit 0: reset history, bit 1: inverted (reverse-Z) depth
+	float _pad;
 } pc;
 
 float linear_depth(float raw_depth) {

@@ -1,8 +1,9 @@
 # tork_postfx — post-processing (Rust)
 
-CPU reference and planning layer for three TorkEngine compositor
-effects. One renderer rule: the GPU passes will run on Godot's
-RenderingDevice (Vulkan); there is no second renderer path.
+CPU references, planning contracts and GPU dispatch layouts for
+three TorkEngine compositor effects. One renderer rule: GPU
+passes run on Godot's RenderingDevice (Vulkan); there is no
+second renderer path.
 
 Zero dependencies. Modules:
 
@@ -23,26 +24,39 @@ Zero dependencies. Modules:
 - `ssgi` — screen-space global illumination contract: parameters
   (radius, rays/pixel, steps/ray, thickness, intensity, temporal
   weight, denoise radius, half-resolution toggle) with total
-  validation, a `repr(C)` push-constant block, workgroup counts
-  (8x8), trace-size and total-ray cost math, and one-frame history
-  reset semantics.
+  validation, workgroup counts (8x8), trace-size and total-ray
+  cost math, and one-frame history reset semantics.
+- `ssgi_solver` — the real CPU SSGI solver: cosine-weighted
+  hemisphere rays, world-space marching projected into the depth
+  buffer, thickness-window hits, temporal accumulation with
+  depth-disocclusion rejection, and bilateral denoise.
+- `ssgi_gpu` — the GPU plan/layout contract for
+  `gpu/shaders/ssgi_raymarch.glsl` and `ssgi_denoise.glsl`:
+  camera UBO, exact push-constant blocks, trace size, dispatch
+  groups and history sizing. The ray-march shader mirrors the
+  CPU hemisphere/thickness/temporal model; denoise is bilateral
+  and can add cascade GI for the combined mode.
 
 ## Honest limits
 
-- **No GPU pass in this crate, and no GPU run is claimed.** Contact
-  shadows and CAS are CPU references the queued RenderingDevice
-  compute passes will be diffed against. SSGI has no solver at all
-  yet — only the validated parameter/descriptor contract; the ray
-  march, temporal accumulation and denoising are queued renderer
-  work.
+- Contact shadows and CAS remain CPU references for their
+  RenderingDevice composite/sharpen stages. SSGI has both the CPU
+  solver above and wired ray-march/temporal/denoise compute
+  shaders. Their current proof level is SPIR-V compilation plus
+  Mesa lavapipe dispatch/readback in CI, not real-GPU visual
+  quality or performance; see `docs/gpu-wiring.md`.
 - Screen-space effects only see on-screen geometry. Contact
   shadows leak when the occluder is off-screen or behind the
   camera, and the thickness window trades light leaks against
   false shadows from geometry behind the ray. SSGI inherits the
-  same class of limits once implemented.
+  same class of limits. Combined cascade+SSGI mode fills some
+  off-screen bounce from the world-space cascade field, but SSGI
+  detail itself remains screen-space.
 - The contact-shadow reference samples depth with nearest texel and
-  fixed steps; the GPU version will want jittered steps and
-  half-resolution tracing to hide banding. CPU cost is
+  fixed steps. SSGI traces at half resolution by default and
+  rotates its ray set per frame, but low ray/step counts can still
+  band or leak; velocity reprojection is opt-in and needs a
+  device-validated velocity scale. CPU cost is
   O(pixels x steps) — a reference and editor-preview tool, not a
   per-frame full-res path.
 - CAS operates on display-referred [0, 1] values as AMD specifies;

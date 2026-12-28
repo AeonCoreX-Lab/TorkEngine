@@ -1,4 +1,4 @@
-# tork_gi — voxel SDF bricks + 2D/3D radiance cascades solver (Rust)
+# tork_gi — mesh voxelisation, SDF bricks + radiance cascades (Rust + GPU port)
 
 Global-illumination solver, own modular Rust implementation from
 the published methods — no external GI SDK is a dependency or a
@@ -73,6 +73,22 @@ own structure.
  bilinear octahedral angle), cosine-weighted irradiance
  (`E = pi * sum(w_i L_i)/sum(w_i)`, exact `pi * L` for a
  constant field), and full-sphere mean radiance.
+- **Triangle-mesh voxelisation** (`mesh`, `voxelise`). Validated
+ triangle soup / indexed meshes, exact closest-point-on-triangle
+ queries accelerated by a BVH, angle-weighted pseudo-normal
+ signed distance for closed consistently wound meshes, and an
+ unsigned mode for open shells. Voxel centres store exact
+ distance plus the closest triangle's albedo/emissive in the
+ same sparse 8x8x8 brick grid; conservative triangle/AABB tests
+ count surface voxels and select candidate bricks for GPU work.
+- **GPU layout + dispatch plan** (`gpu_layout`). Packed std430
+ triangle, brick-index/list/atlas, cascade-config, probe and ray
+ buffers are the single layout contract consumed by
+ `gpu/shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
+ `gi_cascade.glsl` and `gi_cascade_sample.glsl`. The plan mirrors
+ the CPU solver's level spacing, octahedral resolution, interval
+ tiling, offsets and top-down dispatch order; caps reject
+ oversized probe/ray/brick allocations before upload.
 
 API sketch:
 
@@ -96,7 +112,7 @@ let irradiance = solver.sample_irradiance(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
 
 ## Tests
 
-23 tests (`cargo test --release`): the original 10 (SDF
+35 tests (`cargo test --release`): the original 10 (SDF
 sign/distance/monotonicity, box SDF + material, brick sparsity,
 ray hit/miss/cutoff, AO corner, 2D cascade structure/occlusion/
 background, determinism) plus 13 for the 3D solver (octahedral
@@ -108,7 +124,14 @@ near/far/directional, wall occlusion with fix leaking < 0.6x
 plain's ratio, interval-covering-start blocking, probe
 classification/relocation, red-floor bounce feedback,
 fixed-point convergence contraction, hysteresis lag + adaptive
-response + reset, brick-backend parity, bitwise determinism).
+response + reset, brick-backend parity, bitwise determinism),
+plus 12 mesh/GPU tests (mesh validation, signed distance at
+faces/edges/corners, BVH versus brute force, conservative
+triangle-box overlap, deterministic voxelisation/material/stats,
+voxelised-mesh cascade bounce, unsigned shells, packed-atlas
+sampling parity, packed triangle layout, candidate-brick
+coverage, GPU-plan/CPU-solver structure parity, and plan
+validation).
 
 ## Bench, this VM (AMD EPYC, 1.5 shared CPUs under parallel
 load — timings swung ~4x between runs; re-measure on target
@@ -135,14 +158,19 @@ hardware before quoting): `cargo run --release --example bench`
 
 ## Honest limits
 
-**CPU reference implementation** — no GPU compute or hardware
-ray-tracing port yet (same math, queued); that port is where
-this becomes a per-frame GI system rather than a build/query
-solver, and CPU build cost above (~tens of ms plain) is not
-per-frame at production probe counts. Analytic occluders are
-spheres/boxes only; the brick grid bakes those (no mesh
-voxelisation, no dynamic refit, no compression — 28
-bytes/voxel). No analytic direct lights yet: light sources are
+The CPU solver remains the tested reference. The RenderingDevice
+compute port is wired in `gpu/`; its current proof level is
+SPIR-V compilation plus Mesa lavapipe dispatch/readback in CI,
+not real-GPU visual quality or performance (see
+`docs/gpu-wiring.md`). There is no hardware ray-tracing path.
+GPU voxelisation is rebuild-on-demand and currently tests each
+allocated voxel against the registered triangles with AABB
+rejection, so large/dynamic meshes should use the CPU BVH bake
+or wait for a GPU acceleration structure; there is no dynamic
+refit, streaming/camera-following cascade volume, or brick
+compression yet. Brick material is per-triangle albedo/emissive
+only (no UV/texture sampling). No analytic direct lights yet:
+light sources are
 emissive surfaces + uniform background + diffuse bounce (no
 specular/glossy, no translucent occluders — transmittance is
 0/1 from tracing, though the interval algebra supports partial
@@ -185,6 +213,13 @@ stay safe under trilinear interpolation error.
  presentation:
  https://gpuopen.com/gdc-presentations/2024/GDC2024_GI_with_AMD_FidelityFX_Brixelizer.pdf
  — sparse 8^3 SDF bricks, radiance-cache GI structure.
+- J. A. Bærentzen & H. Aanæs, "Signed Distance Computation
+ Using the Angle Weighted Pseudonormal", IEEE Transactions on
+ Visualization and Computer Graphics 11(3), 2005 — mesh sign.
+- C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann,
+ 2005 — closest-point-on-triangle region classification.
+- T. Akenine-Möller, "Fast 3D Triangle-Box Overlap Testing",
+ 2001 — conservative triangle/AABB overlap.
 - Z. H. Cigolle et al., "A Survey of Efficient Representations
  for Independent Unit Vectors", JCGT 3(2), 2014:
  http://faculty.digipen.edu/~gherron/references/References/EnvironmentMapping/Cigolle2014Vector.pdf

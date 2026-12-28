@@ -1,13 +1,11 @@
 //! Screen-space global illumination (SSGI): parameters, validation
-//! and the dispatch descriptor for the queued GPU pass.
+//! and the dispatch descriptor for the GPU pass.
 //!
-//! Honest scope: there is no SSGI solver in this crate, CPU or GPU.
-//! What exists is the contract the GPU pass will consume — every
-//! parameter range-checked on the CPU, a `repr(C)` push-constant
-//! block, and workgroup counts — so the shader wiring cannot be
-//! handed nonsense. The solver itself (ray march over the depth
-//! buffer with temporal accumulation and denoising) is queued
-//! renderer work; no GPU run is claimed.
+//! The solver itself lives in [`crate::ssgi_solver`] (CPU ground
+//! truth) and `gpu/shaders/ssgi_raymarch.glsl` (GPU port, planned
+//! by [`crate::ssgi_gpu`]). This module is the validated parameter
+//! contract both consume — every parameter range-checked on the
+//! CPU so shader wiring cannot be handed nonsense.
 
 /// Why SSGI parameters were rejected.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +36,7 @@ impl std::fmt::Display for SsgiError {
 
 impl std::error::Error for SsgiError {}
 
-/// Compute workgroup edge length the SSGI shader will use.
+/// Compute workgroup edge length the SSGI shader uses.
 pub const WORKGROUP_SIZE: u32 = 8;
 /// Cap on rays per pixel (GPU cost guard).
 pub const MAX_RAYS_PER_PIXEL: u32 = 64;
@@ -150,8 +148,8 @@ impl SsgiParams {
     }
 }
 
-/// Push-constant block for the SSGI compute shader, `repr(C)` so it
-/// uploads verbatim once the pass is wired.
+/// Compact push-constant summary kept for descriptor tests; the
+/// shader's full block is `crate::ssgi_gpu::SsgiGpuPushConstants`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct SsgiPushConstants {

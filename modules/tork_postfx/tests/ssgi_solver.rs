@@ -66,3 +66,32 @@ fn solver_rejects_invalid_params() {
     let bad = SsgiParams { radius: -1.0, ..Default::default() };
     assert!(solve(&g, &bad, &SolverConfig::default(), 0).is_err());
 }
+#[test]
+fn ssgi_gpu_plan_layout_and_validation() {
+    use tork_postfx::ssgi_gpu::{CAMERA_UBO_BYTES, DENOISE_PUSH_BYTES, SSGI_PUSH_BYTES};
+    use tork_postfx::{SsgiDescriptor, SsgiGpuPlan, SsgiParams};
+    let descriptor = SsgiDescriptor::new(SsgiParams::default(), 1920, 1080, 3).unwrap();
+    let plan = SsgiGpuPlan::new(descriptor, 0.1, 400.0, true, 0.0).unwrap();
+    assert_eq!(plan.trace_size(), (960, 540));
+    assert_eq!(plan.raymarch_groups(), (120, 68, 1));
+    assert_eq!(plan.denoise_groups(), (120, 68, 1));
+    assert_eq!(plan.history_texture_bytes(), 960 * 540 * 8);
+    let push = plan.push_constants();
+    assert_eq!(push.to_bytes().len(), SSGI_PUSH_BYTES);
+    assert_eq!(push.temporal_weight, 0.9);
+    assert_eq!(push.has_normal_texture, 1.0);
+    assert_eq!(
+        plan.denoise_push_constants(0.5).to_bytes().len(),
+        DENOISE_PUSH_BYTES
+    );
+    assert_eq!(CAMERA_UBO_BYTES, 64);
+    // First frame resets history through the push constants.
+    let first = SsgiDescriptor::new(SsgiParams::default(), 640, 480, 0).unwrap();
+    let first_plan = SsgiGpuPlan::new(first, 0.1, 100.0, false, 0.0).unwrap();
+    assert_eq!(first_plan.push_constants().temporal_weight, 0.0);
+    assert_eq!(first_plan.push_constants().reset_history, 1.0);
+    // Bad camera planes rejected.
+    assert!(SsgiGpuPlan::new(descriptor, 0.0, 100.0, false, 0.0).is_err());
+    assert!(SsgiGpuPlan::new(descriptor, 1.0, 0.5, false, 0.0).is_err());
+    assert!(SsgiGpuPlan::new(descriptor, 0.1, 100.0, false, -1.0).is_err());
+}

@@ -16,15 +16,21 @@ extends CompositorEffect
 ##   particle_integrate (tork_particle) reads the bend field, so a
 ##                                    barrier precedes it
 ##
-## The remaining standard-frame passes (ocean FFT, deform, GI,
-## postfx, FSR upscale) have descriptors in the Rust preset; their
-## shaders join this list as they land. FSR is the default upscale
-## backend; XeSS is opt-in only and never configured here.
+## GI paths (runtime toggles, off by default):
+##   gi_update        legacy screen-space interval gather
+##   gi_voxelise -> gi_probe_classify -> gi_cascade (top-down)
+##     -> gi_cascade_sample   Brixelizer-style brick SDF +
+##     3D radiance cascades over a mesh registered with
+##     set_gi_mesh() (tork_gi CPU solver is the ground truth)
+##   ssgi_raymarch -> ssgi_denoise   screen-space GI ray march
+##     with temporal accumulation + bilateral denoise
+##     (tork_postfx CPU solver is the ground truth); runs alone
+##     or added on top of cascade GI.
 ##
-## Honest limit: this harness is CPU-reviewed and its shaders
-## compile to SPIR-V, but it has not dispatched on a real GPU yet
-## (the development VM has none). Device verification is queued;
-## see README.md.
+## FSR is the default upscale backend; XeSS is opt-in only and
+## never configured here. Proof levels per pass are stated in
+## docs/gpu-wiring.md; do not claim a device run from SPIR-V
+## compile or lavapipe dispatch alone.
 
 ## Directory holding the .glsl compute shaders (Godot #[compute]
 ## import marker convention, as in examples/fsr_compositor).
@@ -38,6 +44,19 @@ extends CompositorEffect
 @export var enable_ocean: bool = false
 @export var enable_deform: bool = false
 @export var enable_gi: bool = false
+## World-space GI: voxelised mesh + radiance cascades. Requires
+## enable_gi and a mesh registered via set_gi_mesh(); falls back
+## to the legacy gi_update gather (with an error log) when no
+## mesh is registered or the plan exceeds the GPU caps.
+@export var enable_gi_cascade: bool = false:
+	set(value):
+		enable_gi_cascade = value
+		_refresh_buffer_needs()
+## Screen-space GI ray march + denoise. Requires enable_gi.
+@export var enable_ssgi: bool = false:
+	set(value):
+		enable_ssgi = value
+		_refresh_buffer_needs()
 @export var enable_postfx: bool = false
 @export var enable_upscale_fsr: bool = false
 ## FSR 3.1 SDK dispatch (TorkFsrUpscaler GDExtension +
@@ -70,6 +89,42 @@ extends CompositorEffect
 @export var postfx_gi_strength: float = 0.6
 @export var postfx_sharpness: float = 0.5
 @export var postfx_contact_strength: float = 0.35
+## Use the Forward+ normal/roughness buffer when available;
+## otherwise (Mobile renderer) normals are reconstructed from
+## depth derivatives in-shader.
+@export var gi_use_normal_texture: bool = true:
+	set(value):
+		gi_use_normal_texture = value
+		_refresh_buffer_needs()
+@export_group("Cascade GI (Brixelizer + radiance cascades)")
+@export var gi_bounds_min: Vector3 = Vector3(-8.0, -4.0, -8.0)
+@export var gi_bounds_max: Vector3 = Vector3(8.0, 4.0, 8.0)
+@export var gi_levels: int = 4
+@export var gi_base_spacing: float = 0.5
+@export var gi_base_octa_res: int = 4
+@export var gi_base_interval: float = 0.5
+@export var gi_background: Color = Color(0.02, 0.02, 0.02)
+@export var gi_merge_fix: bool = true
+@export var gi_bounce_strength: float = 1.0
+@export var gi_hysteresis: float = 0.9
+@export var gi_change_scale: float = 1.0
+@export var gi_voxel_size: float = 0.125
+@export_group("SSGI")
+@export var ssgi_radius: float = 2.0
+@export var ssgi_rays_per_pixel: int = 4
+@export var ssgi_steps_per_ray: int = 16
+@export var ssgi_thickness: float = 0.2
+@export var ssgi_intensity: float = 1.0
+@export var ssgi_temporal_weight: float = 0.9
+@export var ssgi_denoise_radius: int = 4
+## Velocity-buffer-to-pixels scale for history reprojection.
+## 0 = depth-rejection only (buffer units are renderer/project
+## dependent, so the scale is explicit, never assumed).
+@export var ssgi_velocity_scale: float = 0.0:
+	set(value):
+		ssgi_velocity_scale = value
+		_refresh_buffer_needs()
+@export_group("FSR")
 @export var fsr_sharpness: float = 0.8
 ## Hi-Z pyramid level cap. Occlusion tests read coarse levels;
 ## building down to 1x1 costs a dispatch + barrier per level for
@@ -144,6 +199,36 @@ var _ocean_displacement: RID
 var _ocean_normal: RID
 var _ocean_built_size: int = 0
 
+# --- cascade GI / SSGI resources ---
+var _camera_ubo: RID
+var _cascade_gi_texture: RID
+var _ssgi_textures: Array[RID] = []
+var _ssgi_history_index: int = 0
+var _ssgi_frame: int = 0
+var _ssgi_reset: bool = true
+var _gi_tri_buffer: RID
+var _gi_brick_index_buffer: RID
+var _gi_brick_list_buffer: RID
+var _gi_atlas_buffer: RID
+var _gi_config_buffer: RID
+var _gi_probe_buffer: RID
+var _gi_ray_buffer: RID
+var _gi_prev_ray_buffer: RID
+var _gi_ray_buffer_bytes: int = 0
+var _gi_plan_levels: Array = [] # per-level Dictionaries
+var _gi_plan_signature: String = ""
+var _gi_mesh_triangles: PackedFloat32Array = PackedFloat32Array()
+var _gi_triangle_count: int = 0
+var _gi_signed_mode: bool = true
+var _gi_mesh_dirty: bool = false
+var _gi_voxelise_pending: bool = false
+var _gi_cascade_reset: bool = true
+var _gi_cascade_frame: int = 0
+var _gi_copy_after_frame: bool = false
+var _gi_allocated_bricks: int = 0
+var _gi_brick_dims: Vector3i = Vector3i.ZERO
+var _gi_narrow_band: float = 0.0
+
 var _time: float = 0.0
 var _frame_index: int = 0
 var _last_interactors: PackedVector4Array = PackedVector4Array()
@@ -161,11 +246,32 @@ func _init() -> void:
 	# mobile tier runs neither: v4 phone test paid for a buffer
 	# nobody sampled).
 	needs_motion_vectors = false
+	needs_normal_roughness = false
 
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and _rd != null:
-		_free_all()
+## Optional buffers are only requested when a pass reads them:
+## normal/roughness for cascade-sample/SSGI normals (Forward+
+## only; Mobile falls back to depth derivatives), motion vectors
+## for FSR or SSGI reprojection.
+func _refresh_buffer_needs() -> void:
+	needs_normal_roughness = gi_use_normal_texture \
+			and (enable_gi_cascade or enable_ssgi)
+	needs_motion_vectors = enable_upscale_fsr or enable_fsr_sdk \
+			or (enable_ssgi and ssgi_velocity_scale > 0.0)
+
+
+## Free every RenderingDevice resource. Call from the owning
+## scene's _exit_tree when possible: at engine shutdown the
+## RenderingDevice may already be gone, in which case there is
+## nothing left to free through it.
+func shutdown() -> void:
+	if _rd == null or not is_instance_valid(_rd):
+		return
+	if RenderingServer.get_rendering_device() == null:
+		_rd = null
+		return
+	_free_all()
+	_rd = null
 
 
 func _free_rid(rid: RID) -> void:
@@ -187,7 +293,14 @@ func _free_all() -> void:
 	if _fsr_sdk != null:
 		_fsr_sdk.destroy()
 		_fsr_sdk = null
-	for rid in [_gi_texture, _postfx_work, _fsr_sharpened, _fsr_reactive,
+	for rid in _ssgi_textures:
+		_free_rid(rid)
+	_ssgi_textures.clear()
+	for rid in [_gi_texture, _cascade_gi_texture, _camera_ubo,
+			_gi_tri_buffer, _gi_brick_index_buffer, _gi_brick_list_buffer,
+			_gi_atlas_buffer, _gi_config_buffer, _gi_probe_buffer,
+			_gi_ray_buffer, _gi_prev_ray_buffer,
+			_postfx_work, _fsr_sharpened, _fsr_reactive,
 			_fsr_dilated_depth, _fsr_dilated_motion,
 			_fsr_reconstructed_depth,
 			_deform_texture, _ocean_h0, _ocean_displacement, _ocean_normal]:
@@ -247,6 +360,144 @@ func get_ocean_normal() -> RID:
 	return _ocean_normal
 
 
+
+## Register the world-space GI mesh: triangle soup positions
+## (3 per triangle, world space, counter-clockwise outward),
+## optional per-triangle albedo/emissive (empty = white/black).
+## Computes angle-weighted corner pseudo-normals and packs the
+## GPU triangle buffer layout (tork_gi::gpu_layout); upload and
+## voxelisation happen on the next rendered frame. Signed mode
+## needs a closed, consistently wound mesh; pass signed_mode =
+## false for open shells. Returns false (and keeps any previous
+## mesh) on invalid input.
+func set_gi_mesh(positions: PackedVector3Array,
+		albedos: PackedColorArray = PackedColorArray(),
+		emissives: PackedColorArray = PackedColorArray(),
+		signed_mode: bool = true) -> bool:
+	if positions.is_empty() or positions.size() % 3 != 0:
+		push_error("TorkGpu: GI mesh positions must be triangle soup")
+		return false
+	var triangle_count := positions.size() / 3
+	if triangle_count > 262144:
+		push_error("TorkGpu: GI mesh exceeds 262144 triangles")
+		return false
+	if (not albedos.is_empty() and albedos.size() != triangle_count) \
+			or (not emissives.is_empty() and emissives.size() != triangle_count):
+		push_error("TorkGpu: GI mesh material arrays must be per-triangle")
+		return false
+	# Face normals + angle-weighted corner pseudo-normals
+	# (Baerentzen & Aanaes), keyed by exact vertex position.
+	var face_normals: Array[Vector3] = []
+	var corner_accum: Dictionary = {}
+	for t in triangle_count:
+		var a := positions[t * 3]
+		var b := positions[t * 3 + 1]
+		var c := positions[t * 3 + 2]
+		var raw := (b - a).cross(c - a)
+		if raw.length() <= 1e-12 or not (a.is_finite() and b.is_finite()
+				and c.is_finite()):
+			push_error("TorkGpu: GI mesh triangle %d degenerate/non-finite" % t)
+			return false
+		var face := raw.normalized()
+		face_normals.append(face)
+		var corners: Array[Vector3] = [a, b, c]
+		for corner in 3:
+			var p: Vector3 = corners[corner]
+			var e1 := (corners[(corner + 1) % 3] - p).normalized()
+			var e2 := (corners[(corner + 2) % 3] - p).normalized()
+			var angle := acos(clampf(e1.dot(e2), -1.0, 1.0))
+			corner_accum[p] = corner_accum.get(p, Vector3.ZERO) + face * angle
+	var packed := PackedFloat32Array()
+	packed.resize(triangle_count * 32)
+	for t in triangle_count:
+		var albedo := albedos[t] if not albedos.is_empty() else Color.WHITE
+		var emissive := emissives[t] if not emissives.is_empty() else Color.BLACK
+		var corners: Array[Vector3] = [positions[t * 3], positions[t * 3 + 1], positions[t * 3 + 2]]
+		var albedo_components: Array[float] = [albedo.r, albedo.g, albedo.b]
+		for corner in 3:
+			var base := t * 32 + corner * 4
+			packed[base] = corners[corner].x
+			packed[base + 1] = corners[corner].y
+			packed[base + 2] = corners[corner].z
+			packed[base + 3] = albedo_components[corner]
+			var accum: Vector3 = corner_accum[corners[corner]]
+			var pseudo := accum.normalized() if accum.length() > 1e-12 \
+					else face_normals[t]
+			var nbase := t * 32 + 16 + corner * 4
+			packed[nbase] = pseudo.x
+			packed[nbase + 1] = pseudo.y
+			packed[nbase + 2] = pseudo.z
+			packed[nbase + 3] = 0.0
+		packed[t * 32 + 12] = emissive.r
+		packed[t * 32 + 13] = emissive.g
+		packed[t * 32 + 14] = emissive.b
+		packed[t * 32 + 15] = 0.0
+		packed[t * 32 + 28] = face_normals[t].x
+		packed[t * 32 + 29] = face_normals[t].y
+		packed[t * 32 + 30] = face_normals[t].z
+		packed[t * 32 + 31] = 0.0
+	_gi_mesh_triangles = packed
+	_gi_triangle_count = triangle_count
+	_gi_signed_mode = signed_mode
+	_gi_mesh_dirty = true
+	_gi_cascade_reset = true
+	return true
+
+
+func clear_gi_mesh() -> void:
+	_gi_mesh_triangles = PackedFloat32Array()
+	_gi_triangle_count = 0
+	_gi_mesh_dirty = true
+	_gi_cascade_reset = true
+
+
+## GI state for debug overlays / budget checks.
+func get_gi_stats() -> Dictionary:
+	var probes := 0
+	var rays := 0
+	for level in _gi_plan_levels:
+		probes += level["probe_count"]
+		rays += level["ray_count"]
+	return {
+		"cascade_enabled": enable_gi_cascade,
+		"ssgi_enabled": enable_ssgi,
+		"triangles": _gi_triangle_count,
+		"allocated_bricks": _gi_allocated_bricks,
+		"brick_dims": _gi_brick_dims,
+		"levels": _gi_plan_levels.size(),
+		"probes": probes,
+		"rays": rays,
+		"cascade_frame": _gi_cascade_frame,
+		"ssgi_frame": _ssgi_frame,
+	}
+
+## Read back the GI texture and summarise it (mean/max/nonzero
+## fraction). Debug/self-test only: call on the render thread
+## (RenderingServer.call_on_render_thread), it stalls the GPU.
+func debug_read_gi_texture() -> Dictionary:
+	if _rd == null or not _gi_texture.is_valid() or _gi_size == Vector2i.ZERO:
+		return {"mean": 0.0, "max": 0.0, "nonzero_fraction": 0.0}
+	var data := _rd.texture_get_data(_gi_texture, 0)
+	var pixels := _gi_size.x * _gi_size.y
+	var sum := 0.0
+	var peak := 0.0
+	var nonzero := 0
+	for i in pixels:
+		var r := data.decode_half(i * 8)
+		var g := data.decode_half(i * 8 + 2)
+		var b := data.decode_half(i * 8 + 4)
+		var luminance := 0.2126 * r + 0.7152 * g + 0.0722 * b
+		sum += luminance
+		peak = maxf(peak, luminance)
+		if luminance > 0.001:
+			nonzero += 1
+	return {
+		"mean": sum / float(maxi(pixels, 1)),
+		"max": peak,
+		"nonzero_fraction": float(nonzero) / float(maxi(pixels, 1)),
+	}
+
+
 ## Queue one deformation stamp (mud/snow track, crater) for the
 ## next frame's deform pass. Center/radius in field texels.
 func queue_deform_stamp(center_texel: Vector2, radius_texel: float,
@@ -292,6 +543,13 @@ func _compile_compute(path: String) -> RID:
 	# The .glsl files carry Godot's #[compute] import marker; the
 	# runtime compiler wants raw GLSL.
 	source_text = source_text.replace("#[compute]", "")
+	# Samplerless texelFetch on texture2D needs the extension
+	# declared; strict drivers (lavapipe, desktop Vulkan) reject
+	# it otherwise even though some mobile drivers accept it.
+	if source_text.contains("texture2D") \
+			and not source_text.contains("GL_EXT_samplerless_texture_functions"):
+		source_text = source_text.replace("#version 450",
+				"#version 450\n#extension GL_EXT_samplerless_texture_functions : enable")
 	var source := RDShaderSource.new()
 	source.language = RenderingDevice.SHADER_LANGUAGE_GLSL
 	source.source_compute = source_text
@@ -452,10 +710,23 @@ func _ensure_screen_textures(internal_size: Vector2i) -> bool:
 	var gi_size := Vector2i(maxi(internal_size.x / d, 1), maxi(internal_size.y / d, 1))
 	if enable_gi and gi_size != _gi_size:
 		_free_rid(_gi_texture)
+		_free_rid(_cascade_gi_texture)
+		for rid in _ssgi_textures:
+			_free_rid(rid)
+		_ssgi_textures.clear()
 		_gi_texture = _make_texture(gi_size.x, gi_size.y,
 				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		_cascade_gi_texture = _make_texture(gi_size.x, gi_size.y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		for i in 2:
+			_ssgi_textures.append(_make_texture(gi_size.x, gi_size.y,
+					RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT))
+		_ssgi_history_index = 0
+		_ssgi_reset = true
 		_gi_size = gi_size
-		if not _gi_texture.is_valid():
+		if not (_gi_texture.is_valid() and _cascade_gi_texture.is_valid()
+				and _ssgi_textures[0].is_valid()
+				and _ssgi_textures[1].is_valid()):
 			return false
 	if (enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
 			and internal_size != _work_size:
@@ -535,8 +806,8 @@ func apply_tier(tier: String) -> void:
 			hiz_max_levels = 99
 			sim_interval = 1
 			enable_upscale_fsr = true
-	# Motion vectors only when an FSR pass will sample them.
-	needs_motion_vectors = enable_upscale_fsr or enable_fsr_sdk
+	# Optional buffers only when a pass samples them.
+	_refresh_buffer_needs()
 	# Force resource rebuild at the new sizes next frame.
 	_ocean_built_size = 0
 	_gi_size = Vector2i.ZERO
@@ -656,8 +927,359 @@ func _ocean_steps() -> Array:
 	return steps
 
 
+
+## Camera uniform buffer shared by cascade-sample / SSGI /
+## denoise: (position/near, forward/far, right/tan-half-fov,
+## up/aspect), 64 bytes (tork_postfx::ssgi_gpu contract).
+func _ensure_camera_ubo(camera: Dictionary) -> bool:
+	if not _camera_ubo.is_valid():
+		_camera_ubo = _rd.uniform_buffer_create(64)
+		if not _camera_ubo.is_valid():
+			return false
+	var pos: Vector3 = camera["position"]
+	var forward: Vector3 = camera["forward"]
+	var right: Vector3 = camera["right"]
+	var up: Vector3 = camera["up"]
+	var data := PackedFloat32Array([
+		pos.x, pos.y, pos.z, camera_near,
+		forward.x, forward.y, forward.z, camera_far,
+		right.x, right.y, right.z, camera["tan_half_fov"],
+		up.x, up.y, up.z, camera["aspect"],
+	])
+	_rd.buffer_update(_camera_ubo, 0, 64, data.to_byte_array())
+	return true
+
+
+func _gi_signature() -> String:
+	return "%s|%s|%d|%f|%d|%f|%s|%s|%f|%f|%f|%f|%d|%s" % [
+		gi_bounds_min, gi_bounds_max, gi_levels, gi_base_spacing,
+		gi_base_octa_res, gi_base_interval, gi_background,
+		gi_merge_fix, gi_bounce_strength, gi_hysteresis,
+		gi_change_scale, gi_voxel_size, _gi_triangle_count,
+		_gi_signed_mode]
+
+
+## Build/rebuild cascade GI buffers + plan when the mesh or the
+## cascade settings changed. Mirrors tork_gi::gpu_layout plan
+## math and caps; returns false (caller falls back to the legacy
+## gather) when no mesh is registered or caps are exceeded.
+func _ensure_gi_cascade() -> bool:
+	if _gi_triangle_count == 0:
+		return false
+	var signature := _gi_signature()
+	if signature == _gi_plan_signature and not _gi_mesh_dirty \
+			and _gi_ray_buffer.is_valid():
+		return true
+	var size := gi_bounds_max - gi_bounds_min
+	if size.x <= 0.0 or size.y <= 0.0 or size.z <= 0.0 \
+			or gi_levels < 1 or gi_levels > 6 \
+			or gi_base_octa_res < 2 or gi_base_octa_res > 8 \
+			or gi_base_spacing <= 0.0 or gi_base_interval <= 0.0 \
+			or gi_voxel_size <= 0.0:
+		push_error("TorkGpu: invalid cascade GI settings")
+		return false
+	var brick_world := gi_voxel_size * 8.0
+	_gi_brick_dims = Vector3i(
+			maxi(int(ceil(size.x / brick_world)), 1),
+			maxi(int(ceil(size.y / brick_world)), 1),
+			maxi(int(ceil(size.z / brick_world)), 1))
+	var total_bricks := _gi_brick_dims.x * _gi_brick_dims.y * _gi_brick_dims.z
+	if total_bricks > 65536:
+		push_error("TorkGpu: cascade GI brick grid %d exceeds cap 65536"
+				% total_bricks)
+		return false
+	_gi_narrow_band = brick_world * sqrt(3.0)
+	# Candidate bricks: triangle AABBs expanded by the narrow
+	# band (conservative; mirrors candidate_bricks in tork_gi).
+	var marked: Dictionary = {}
+	for t in _gi_triangle_count:
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for corner in 3:
+			var base := t * 32 + corner * 4
+			var p := Vector3(_gi_mesh_triangles[base],
+					_gi_mesh_triangles[base + 1], _gi_mesh_triangles[base + 2])
+			lo = lo.min(p)
+			hi = hi.max(p)
+		lo -= Vector3.ONE * _gi_narrow_band
+		hi += Vector3.ONE * _gi_narrow_band
+		var start := Vector3i(
+				clampi(int(floor((lo.x - gi_bounds_min.x) / brick_world)),
+						0, _gi_brick_dims.x - 1),
+				clampi(int(floor((lo.y - gi_bounds_min.y) / brick_world)),
+						0, _gi_brick_dims.y - 1),
+				clampi(int(floor((lo.z - gi_bounds_min.z) / brick_world)),
+						0, _gi_brick_dims.z - 1))
+		var end := Vector3i(
+				clampi(int(floor((hi.x - gi_bounds_min.x) / brick_world)),
+						0, _gi_brick_dims.x - 1),
+				clampi(int(floor((hi.y - gi_bounds_min.y) / brick_world)),
+						0, _gi_brick_dims.y - 1),
+				clampi(int(floor((hi.z - gi_bounds_min.z) / brick_world)),
+						0, _gi_brick_dims.z - 1))
+		for z in range(start.z, end.z + 1):
+			for y in range(start.y, end.y + 1):
+				for x in range(start.x, end.x + 1):
+					marked[Vector3i(x, y, z)] = true
+	var coords: Array = marked.keys()
+	coords.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
+		if a.z != b.z:
+			return a.z < b.z
+		if a.y != b.y:
+			return a.y < b.y
+		return a.x < b.x)
+	_gi_allocated_bricks = coords.size()
+	var brick_index := PackedInt32Array()
+	brick_index.resize(total_bricks)
+	brick_index.fill(-1)
+	var brick_list := PackedInt32Array()
+	brick_list.resize(coords.size() * 4)
+	for slot in coords.size():
+		var coord: Vector3i = coords[slot]
+		brick_index[(coord.z * _gi_brick_dims.y + coord.y)
+				* _gi_brick_dims.x + coord.x] = slot
+		brick_list[slot * 4] = coord.x
+		brick_list[slot * 4 + 1] = coord.y
+		brick_list[slot * 4 + 2] = coord.z
+		brick_list[slot * 4 + 3] = slot
+	# Cascade plan (mirrors GpuCascadePlan).
+	_gi_plan_levels.clear()
+	var probe_offset := 0
+	var ray_offset := 0
+	for level in gi_levels:
+		var spacing := gi_base_spacing * float(1 << level)
+		var octa_res := gi_base_octa_res << level
+		var dims := Vector3i(
+				maxi(int(floor(size.x / spacing)) + 1, 1),
+				maxi(int(floor(size.y / spacing)) + 1, 1),
+				maxi(int(floor(size.z / spacing)) + 1, 1))
+		var probe_count := dims.x * dims.y * dims.z
+		var ray_count := probe_count * octa_res * octa_res
+		_gi_plan_levels.append({
+			"level": level, "dims": dims, "spacing": spacing,
+			"octa_res": octa_res,
+			"t_min": (float(1 << level) - 1.0) * gi_base_interval,
+			"t_max": (float(2 << level) - 1.0) * gi_base_interval,
+			"probe_offset": probe_offset, "ray_offset": ray_offset,
+			"probe_count": probe_count, "ray_count": ray_count,
+		})
+		probe_offset += probe_count
+		ray_offset += ray_count
+	if ray_offset > 4194304 or probe_offset > 1048576:
+		push_error("TorkGpu: cascade GI plan %d rays / %d probes over cap"
+				% [ray_offset, probe_offset])
+		_gi_plan_levels.clear()
+		return false
+	# Config uniform/storage buffer: 10 vec4 per level.
+	var config := PackedFloat32Array()
+	for level in gi_levels:
+		var plan: Dictionary = _gi_plan_levels[level]
+		var upper: Dictionary = _gi_plan_levels[level + 1] \
+				if level + 1 < gi_levels else {}
+		var dims: Vector3i = plan["dims"]
+		var upper_dims: Vector3i = upper.get("dims", Vector3i.ZERO)
+		config.append_array(PackedFloat32Array([
+			gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_base_spacing,
+			gi_background.r, gi_background.g, gi_background.b, gi_base_interval,
+			float(dims.x), float(dims.y), float(dims.z), float(level),
+			float(plan["octa_res"]), float(plan["probe_offset"]),
+			float(plan["ray_offset"]),
+			float(upper["ray_offset"]) if not upper.is_empty() else -1.0,
+			float(upper_dims.x), float(upper_dims.y), float(upper_dims.z),
+			float(upper.get("octa_res", 0)),
+			plan["t_min"], plan["t_max"],
+			clampf(gi_bounce_strength, 0.0, 1.0), gi_base_spacing * 0.25,
+			clampf(gi_hysteresis, 0.0, 0.98),
+			1.0 if gi_merge_fix else 0.0, 1.0, 128.0,
+			gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_voxel_size,
+			float(_gi_brick_dims.x), float(_gi_brick_dims.y),
+			float(_gi_brick_dims.z), _gi_narrow_band,
+			plan["spacing"],
+			upper.get("spacing", plan["spacing"] * 2.0),
+			gi_voxel_size * 0.5, gi_change_scale,
+		]))
+	# (Re)create buffers; stale GI uniform sets reference freed
+	# RIDs, so drop those cache entries (other passes' sets built
+	# earlier this frame must survive).
+	for key in _set_cache.keys():
+		if key.begins_with("gi_") or key.begins_with("ssgi_"):
+			_free_rid(_set_cache[key])
+			_set_cache.erase(key)
+	for rid in [_gi_tri_buffer, _gi_brick_index_buffer,
+			_gi_brick_list_buffer, _gi_atlas_buffer, _gi_config_buffer,
+			_gi_probe_buffer, _gi_ray_buffer, _gi_prev_ray_buffer]:
+		_free_rid(rid)
+	_gi_tri_buffer = _rd.storage_buffer_create(
+			_gi_mesh_triangles.size() * 4, _gi_mesh_triangles.to_byte_array())
+	_gi_brick_index_buffer = _rd.storage_buffer_create(
+			brick_index.size() * 4, brick_index.to_byte_array())
+	_gi_brick_list_buffer = _rd.storage_buffer_create(
+			maxi(brick_list.size() * 4, 16), brick_list.to_byte_array())
+	_gi_atlas_buffer = _rd.storage_buffer_create(
+			maxi(coords.size() * 512 * 32, 32))
+	_gi_config_buffer = _rd.storage_buffer_create(
+			config.size() * 4, config.to_byte_array())
+	_gi_probe_buffer = _rd.storage_buffer_create(probe_offset * 16)
+	_gi_ray_buffer_bytes = ray_offset * 16
+	_gi_ray_buffer = _rd.storage_buffer_create(_gi_ray_buffer_bytes)
+	_gi_prev_ray_buffer = _rd.storage_buffer_create(_gi_ray_buffer_bytes)
+	if not (_gi_tri_buffer.is_valid() and _gi_atlas_buffer.is_valid()
+			and _gi_config_buffer.is_valid() and _gi_ray_buffer.is_valid()
+			and _gi_prev_ray_buffer.is_valid()):
+		push_error("TorkGpu: cascade GI buffer creation failed")
+		return false
+	_gi_plan_signature = signature
+	_gi_mesh_dirty = false
+	_gi_voxelise_pending = true
+	_gi_cascade_reset = true
+	return true
+
+
+## Cascade GI steps: voxelise (when pending), classify every
+## level, cascade top-down, sample to `target`. Barriers between
+## dependent dispatches, as the frame graph schedules them.
+func _gi_cascade_steps(depth: RID, normal_tex: RID, has_normal: bool,
+		target: RID, internal_size: Vector2i) -> Array:
+	var steps: Array = []
+	for pass_name in ["gi_voxelise", "gi_probe_classify", "gi_cascade",
+			"gi_cascade_sample"]:
+		if not _ensure_pipeline(pass_name, pass_name + ".glsl"):
+			return []
+	var barrier := false
+	if _gi_voxelise_pending:
+		var voxelise_set := _cached_set("gi_voxelise", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_tri_buffer),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+					_gi_brick_list_buffer),
+			_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_atlas_buffer),
+		])
+		var push := PackedFloat32Array([
+			gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_voxel_size,
+			float(_gi_triangle_count), float(_gi_allocated_bricks),
+			1.0 if _gi_signed_mode else 0.0, _gi_narrow_band,
+		]).to_byte_array()
+		steps.append(_step("gi_voxelise", voxelise_set, push,
+				Vector3i(int(ceil(float(_gi_allocated_bricks * 512) / 64.0)), 1, 1),
+				false))
+		_gi_voxelise_pending = false
+		barrier = true
+	var classify_set := _cached_set("gi_probe_classify", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_atlas_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_probe_buffer),
+	])
+	for level in gi_levels:
+		var plan: Dictionary = _gi_plan_levels[level]
+		var push := PackedFloat32Array([float(level), 0.0, 0.0, 0.0]).to_byte_array()
+		steps.append(_step("gi_probe_classify", classify_set, push,
+				Vector3i(int(ceil(float(plan["probe_count"]) / 64.0)), 1, 1),
+				barrier))
+		barrier = true
+	var cascade_set := _cached_set("gi_cascade", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_atlas_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_probe_buffer),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_ray_buffer),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_prev_ray_buffer),
+	])
+	for level in range(gi_levels - 1, -1, -1):
+		var plan: Dictionary = _gi_plan_levels[level]
+		var push := PackedFloat32Array([
+			float(level), 1.0 if _gi_cascade_reset else 0.0,
+			float(_gi_cascade_frame), 0.0,
+		]).to_byte_array()
+		steps.append(_step("gi_cascade", cascade_set, push,
+				Vector3i(int(ceil(float(plan["ray_count"]) / 64.0)), 1, 1),
+				barrier))
+		barrier = true
+	var sample_set := _cached_set("gi_cascade_sample", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_probe_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_ray_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _camera_ubo),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE, normal_tex),
+		_uniform(6, RenderingDevice.UNIFORM_TYPE_IMAGE, target),
+	])
+	var sample_push := PackedFloat32Array([
+		float(internal_size.x), float(internal_size.y),
+		float(_gi_size.x), float(_gi_size.y),
+		gi_intensity, 1.0 if has_normal else 0.0, 0.0, 0.0,
+	]).to_byte_array()
+	steps.append(_step("gi_cascade_sample", sample_set, sample_push,
+			_groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
+			barrier))
+	_gi_copy_after_frame = true
+	_gi_cascade_frame += 1
+	return steps
+
+
+## SSGI steps: ray march into the ping-pong raw texture, denoise
+## into the GI texture (adding cascade GI when it ran).
+func _ssgi_steps(color: RID, depth: RID, normal_tex: RID, has_normal: bool,
+		velocity: RID, add_tex: RID, add_strength: float,
+		internal_size: Vector2i, barrier_before: bool) -> Array:
+	if not _ensure_pipeline("ssgi_raymarch", "ssgi_raymarch.glsl") \
+			or not _ensure_pipeline("ssgi_denoise", "ssgi_denoise.glsl"):
+		return []
+	var history := _ssgi_textures[_ssgi_history_index]
+	var raw_out := _ssgi_textures[1 - _ssgi_history_index]
+	var velocity_tex := velocity if velocity.is_valid() else color
+	var raymarch_set := _cached_set("ssgi_raymarch", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, normal_tex),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_TEXTURE, history),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE, velocity_tex),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _camera_ubo),
+		_uniform(6, RenderingDevice.UNIFORM_TYPE_IMAGE, raw_out),
+	])
+	var temporal := 0.0 if _ssgi_reset else clampf(ssgi_temporal_weight, 0.0, 0.99)
+	var push := PackedFloat32Array([
+		float(internal_size.x), float(internal_size.y),
+		float(_gi_size.x), float(_gi_size.y),
+		maxf(ssgi_radius, 0.01), maxf(ssgi_thickness, 0.001),
+		maxf(ssgi_intensity, 0.0), temporal,
+		float(clampi(ssgi_rays_per_pixel, 1, 64)),
+		float(clampi(ssgi_steps_per_ray, 1, 128)),
+		float(_ssgi_frame), 1.0 if has_normal else 0.0,
+		camera_near, camera_far, maxf(ssgi_velocity_scale, 0.0),
+		1.0 if _ssgi_reset else 0.0,
+	]).to_byte_array()
+	var groups := _groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1))
+	var steps: Array = []
+	steps.append(_step("ssgi_raymarch", raymarch_set, push, groups,
+			barrier_before))
+	var denoise_set := _cached_set("ssgi_denoise", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, raw_out),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, normal_tex),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_TEXTURE, add_tex),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _camera_ubo),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
+	])
+	var denoise_push := PackedFloat32Array([
+		float(_gi_size.x), float(_gi_size.y),
+		float(internal_size.x), float(internal_size.y),
+		float(clampi(ssgi_denoise_radius, 0, 32)), add_strength,
+		1.0 if has_normal else 0.0, camera_near, camera_far,
+		0.0, 0.0, 0.0,
+	]).to_byte_array()
+	steps.append(_step("ssgi_denoise", denoise_set, denoise_push, groups, true))
+	_ssgi_history_index = 1 - _ssgi_history_index
+	_ssgi_frame += 1
+	_ssgi_reset = false
+	return steps
+
 ## Build this frame's pass list in tork_gpu schedule order.
-func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vector2i, dt: float) -> Array:
+func _build_pass_list(depth: RID, color: RID, velocity: RID,
+		normal_tex: RID, has_normal: bool, camera: Dictionary,
+		internal_size: Vector2i, dt: float) -> Array:
 	var steps: Array = []
 	# Low-frequency simulation passes may run at half rate on
 	# the mobile tier; dt scales so motion speed is unchanged.
@@ -721,21 +1343,52 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID, internal_size: Vect
 		var screen_groups := _groups(
 				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
 		var gi_ran := false
-		if sim_due and enable_gi and _ensure_pipeline("gi_update", "gi_update.glsl"):
-			gi_ran = true
-			var gi_set := _cached_set("gi_update", [
-				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
-				_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
-				_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
-			])
-			var gi_push := PackedFloat32Array([
-				float(internal_size.x), float(internal_size.y),
-				float(_gi_size.x), float(_gi_size.y),
-				gi_intensity, gi_radius_px, 0.05, 0.0,
-			]).to_byte_array()
-			steps.append(_step("gi_update", gi_set, gi_push,
-					_groups(Vector3i(_gi_size.x, _gi_size.y, 1), Vector3i(8, 8, 1)),
-					false))
+		if sim_due and enable_gi:
+			var cascade_ran := false
+			var ssgi_ran := false
+			if (enable_gi_cascade or enable_ssgi) \
+					and _ensure_camera_ubo(camera):
+				var normal_or_dummy := normal_tex if has_normal else color
+				if enable_gi_cascade and _ensure_gi_cascade():
+					var target := _cascade_gi_texture if enable_ssgi \
+							else _gi_texture
+					var cascade_steps := _gi_cascade_steps(depth,
+							normal_or_dummy, has_normal, target,
+							internal_size)
+					if not cascade_steps.is_empty():
+						steps.append_array(cascade_steps)
+						cascade_ran = true
+				elif enable_gi_cascade:
+					push_error("TorkGpu: cascade GI unavailable "
+							+ "(no mesh or over caps); legacy gather")
+				if enable_ssgi and _ssgi_textures.size() == 2:
+					var add_tex := _cascade_gi_texture if cascade_ran \
+							else color
+					var ssgi_steps := _ssgi_steps(color, depth,
+							normal_or_dummy, has_normal, velocity,
+							add_tex, 1.0 if cascade_ran else 0.0,
+							internal_size, cascade_ran)
+					if not ssgi_steps.is_empty():
+						steps.append_array(ssgi_steps)
+						ssgi_ran = true
+			if not cascade_ran and not ssgi_ran \
+					and _ensure_pipeline("gi_update", "gi_update.glsl"):
+				var gi_set := _cached_set("gi_update", [
+					_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+					_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+					_uniform(2, RenderingDevice.UNIFORM_TYPE_IMAGE, _gi_texture),
+				])
+				var gi_push := PackedFloat32Array([
+					float(internal_size.x), float(internal_size.y),
+					float(_gi_size.x), float(_gi_size.y),
+					gi_intensity, gi_radius_px, 0.05, 0.0,
+				]).to_byte_array()
+				steps.append(_step("gi_update", gi_set, gi_push,
+						_groups(Vector3i(_gi_size.x, _gi_size.y, 1),
+								Vector3i(8, 8, 1)),
+						false))
+				gi_ran = true
+			gi_ran = gi_ran or cascade_ran or ssgi_ran
 		var blit := _blit_variant(color)
 		if enable_postfx and enable_gi \
 				and _ensure_pipeline("postfx", "postfx.glsl") \
@@ -945,6 +1598,29 @@ func _queue_fsr_sdk(color: RID, depth: RID, velocity: RID,
 	_rd.compute_list_end()
 
 
+## Camera basis + pinhole parameters from RenderSceneData for the
+## GI/SSGI reconstruction shaders. tan(half-fov) is derived from
+## the projection (m11 = 1/tan), so no fov export can drift from
+## the actual camera.
+func _camera_state(render_data: RenderData,
+		internal_size: Vector2i) -> Dictionary:
+	var scene_data := render_data.get_render_scene_data()
+	var cam_transform := scene_data.get_cam_transform()
+	var basis := cam_transform.basis.orthonormalized()
+	var projection := scene_data.get_cam_projection()
+	var tan_half := 0.7673 # tan(37.5 deg), Godot default fov 75
+	if absf(projection.y.y) > 1e-6:
+		tan_half = 1.0 / absf(projection.y.y)
+	return {
+		"position": cam_transform.origin,
+		"forward": -basis.z,
+		"right": basis.x,
+		"up": basis.y,
+		"tan_half_fov": tan_half,
+		"aspect": float(internal_size.x) / float(maxi(internal_size.y, 1)),
+	}
+
+
 func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if callback_type != EFFECT_CALLBACK_TYPE_POST_OPAQUE:
 		return
@@ -960,6 +1636,15 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	var depth := buffers.get_depth_texture()
 	var color := buffers.get_color_texture()
 	var velocity := buffers.get_velocity_texture()
+	_refresh_buffer_needs()
+	var normal_tex := RID()
+	var has_normal := false
+	if gi_use_normal_texture and (enable_gi_cascade or enable_ssgi) \
+			and buffers.has_texture("forward_clustered", "normal_roughness"):
+		normal_tex = buffers.get_texture("forward_clustered",
+				"normal_roughness")
+		has_normal = normal_tex.is_valid()
+	var camera := _camera_state(render_data, internal_size)
 	if enable_hiz and not depth.is_valid():
 		return
 	if not _ensure_simulation_buffers():
@@ -974,12 +1659,17 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	_frame_index += 1
 
 	_upload_interactors()
-	var steps := _build_pass_list(depth, color, velocity, internal_size, dt)
+	var steps := _build_pass_list(depth, color, velocity, normal_tex,
+			has_normal, camera, internal_size, dt)
 	if not steps.is_empty():
 		# Execute the pass list: one compute list, barriers exactly
 		# where the frame graph put barrier steps.
 		var compute_list := _rd.compute_list_begin()
 		for step in steps:
+			if not step["uniform_set"].is_valid():
+				push_error("TorkGpu: pass %s has invalid uniform set"
+						% step["name"])
+				continue
 			if step["barrier_before"]:
 				_rd.compute_list_add_barrier(compute_list)
 			_rd.compute_list_bind_compute_pipeline(compute_list, step["pipeline"])
@@ -990,6 +1680,14 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 			var groups: Vector3i = step["groups"]
 			_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
 		_rd.compute_list_end()
+	# Cascade history: current rays become next frame's bounce /
+	# hysteresis source.
+	if _gi_copy_after_frame and _gi_ray_buffer.is_valid() \
+			and _gi_prev_ray_buffer.is_valid():
+		_rd.buffer_copy(_gi_ray_buffer, _gi_prev_ray_buffer, 0, 0,
+				_gi_ray_buffer_bytes)
+		_gi_copy_after_frame = false
+		_gi_cascade_reset = false
 
 	# FSR 3.1 SDK dispatch, recorded into the graph's command
 	# buffer by the driver callback (patches/0002), then blit

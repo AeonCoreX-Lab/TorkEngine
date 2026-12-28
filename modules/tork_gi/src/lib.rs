@@ -1,7 +1,7 @@
 //! tork_gi — global-illumination solver for TorkEngine (own Rust
 //! implementation, no external crates).
 //!
-//! Three cooperating halves:
+//! Cooperating parts:
 //!
 //! - **Voxel SDF brick grid** (Brixelizer-style): sphere/box
 //!   occluders baked into sparse 8^3 bricks, trilinear SDF and
@@ -21,21 +21,36 @@
 //!   with adaptive hysteresis that iterates multi-bounce feedback
 //!   to a measured convergence tolerance.
 //!
-//! Honest status: CPU reference implementation. No GPU compute /
-//! ray-tracing port yet (same math, queued); analytic occluders
-//! are spheres/boxes and the brick grid bakes those (no mesh
-//! voxelisation yet). See README for limits and citations.
+//! - **Mesh voxelisation** (`mesh`, `voxelise`): triangle meshes
+//!   (BVH closest-point queries, pseudo-normal signed distance)
+//!   baked into the same brick grid, so real geometry feeds the
+//!   solver alongside analytic occluders.
+//! - **GPU layout contract** (`gpu_layout`): packed triangle /
+//!   brick-atlas / probe / ray buffers and the cascade dispatch
+//!   plan the RenderingDevice compute port
+//!   (`gpu/shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
+//!   `gi_cascade.glsl`, `gi_cascade_sample.glsl`) consumes. Plan
+//!   structure mirrors the CPU solver exactly (test-asserted).
+//!
+//! Honest status: CPU solver + mesh voxelisation are tested
+//! references; the GPU port is shader + harness wiring whose
+//! proof level (SPIR-V compile / lavapipe dispatch / device) is
+//! stated in `docs/gpu-wiring.md`, not claimed here. See README
+//! for limits and citations.
 
 pub mod brick;
 pub mod cascade;
 pub mod cascade3;
+pub mod gpu_layout;
 pub mod interval;
 pub mod math;
+pub mod mesh;
 pub mod occluder;
 pub mod octa;
 pub mod scene3;
 pub mod solver;
 pub mod trace;
+pub mod voxelise;
 
 pub use brick::{Brick, BrickGrid, BRICK_EDGE, BRICK_VOXELS};
 pub use cascade::{
@@ -50,3 +65,14 @@ pub use octa::{octa_bilinear, octa_children, octa_decode, octa_direction, octa_e
 pub use scene3::{IntervalScene, Scene3D, SceneHit};
 pub use solver::{ConvergenceReport, GiSolver3D, TemporalSettings, UpdateStats};
 pub use trace::{ambient_occlusion, ambient_occlusion_default, sphere_trace, RayHit};
+
+pub use gpu_layout::{
+    atlas_shell, pack_brick_grid, pack_triangles, vec4s_to_bytes, CascadeLevelPlan, GpuCascadePlan,
+    GpuPlanError, PackedBrickAtlas,
+};
+pub use mesh::{
+    closest_point_triangle, triangle_box_overlap, ClosestHit, MeshError, Triangle, TriangleMesh,
+};
+pub use voxelise::{
+    candidate_bricks, voxelise_mesh, DistanceMode, VoxeliseSettings, VoxeliseStats, VoxelisedMesh,
+};
