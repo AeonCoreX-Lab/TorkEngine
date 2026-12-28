@@ -36,6 +36,43 @@ document is the verification gate behind it.
   is a CPU reference + GLSL contract, not FSR 3.1 quality; see
   the crate README's limit list.
 
+## Upstream activity (checked 2026-12-28)
+
+AMD's FSR upstream is active: FSR SDK 2.4 (Oct/Nov 2026)
+ships FSR 3.1.6 with Vulkan support at DX12 feature parity,
+and AMD recommends the FSR SDK (FSR Upscaling 4.x with 3.1.6
+fallback) for new integrations
+(https://gpuopen.com/fidelityfx-super-resolution-3/ and
+https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/).
+TorkEngine's pin (FidelityFX SDK v1.1.4 / FSR 3.1.4, MIT) is
+therefore *older, not dead* — but per the standing rule
+(no inactive/dead additions; best active alternative), a pin
+upgrade evaluation is queued before any real-GPU promotion:
+it must preserve the source-build model (the 2.4 SDK ships
+binaries + limited source and its samples target Vulkan 1.2,
+so licence, source availability and the blob-generator route
+all need re-verification at the new pin). Until that
+evaluation lands, the gate below treats Vulkan < 1.1 as
+refused and records subgroup/float16 facts so a 1.2 floor
+change is a one-line policy update with device data behind it.
+
+## Android build proof (not a device run)
+
+`.github/workflows/native-fsr.yml` `android-arm64` job
+cross-compiles the pinned component + Vulkan backend and the
+`TorkFsrUpscaler` GDExtension for `aarch64-linux-android`
+(NDK clang++, static libc++) and uploads both artifacts.
+That proves the Android dispatch path builds and links; it
+does not prove it runs on a phone GPU. The harness gate
+(`tork_upscale::dispatch_gate`, enforced in
+`gpu/tork_gpu_harness.gd`) keeps the shader pass as the
+mobile default: SDK dispatch on Android requires
+`fsr_sdk_mobile_opt_in`, a Vulkan device, and records
+fallback reasons + dispatch counts in `get_fsr_stats()` for
+the device run. Jitter offsets are passed as zero unless
+`fsr_sdk_jitter_applied` says the projection really used
+them.
+
 ## Android / mobile fallback rule
 
 Enforced in `tork_upscale::policy`, not just documented:
