@@ -153,9 +153,11 @@ conflicts stay small. See
  Silicon) and Android (official editor app, arm64 + x86_64), each with
  branding verification and a headless smoke run. Game exports target
  Linux, Windows,
- macOS arm64, Android arm64 and Googlebook OS. Heavy-backend prebuilt
- packs currently ship for Linux x64; other platforms build backends
- from source for now.
+ macOS arm64, Android arm64 and Googlebook OS. Every release ships
+ all platform editors (Linux x64/arm64, Windows x64/arm64, macOS
+ arm64, Android) plus heavy-backend prebuilt packs for Linux
+ x86_64 and arm64; Windows/macOS/Android backends build from
+ source for now.
 - **Tork Store** ([website](https://aeoncorex-lab.github.io/tork-store/),
  [index repo](https://github.com/AeonCoreX-Lab/tork-store)) — the
  decentralised plugin/asset store: no store server, one TOML entry per
@@ -337,7 +339,7 @@ What is **not** done or not yet verified, stated plainly (detail:
  branded builds are still unverified; Windows x86_64 editor +
  template build in CI on `windows-2022`. macOS arm64 builds are
  unsigned/not notarized yet (Gatekeeper right-click Open may be
- needed) and the heavy-backend prebuilt pack is Linux x64 only.
+ needed) and heavy-backend prebuilt packs ship for Linux x86_64 and arm64.
   Googlebook OS support is documented and CI-built (Linux x64/arm64
   editor for its Linux environment, Android export for native apps)
   but not yet verified on Googlebook hardware. The Android editor APK
