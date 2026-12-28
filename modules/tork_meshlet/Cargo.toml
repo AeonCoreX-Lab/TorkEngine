@@ -1,0 +1,15 @@
+[package]
+name = "tork_meshlet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Meshlet cluster building (meshoptimizer) plus conservative CPU culling reference for TorkEngine: frustum sphere, normal-cone backface, indirect draw commands"
+
+[dependencies]
+meshopt = "0.4"
+
+[dev-dependencies]
+proptest = "1"
+
+[profile.release]
+opt-level = 3
