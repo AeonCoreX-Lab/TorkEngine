@@ -16,7 +16,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       # Manifold pin: v4.0.0, Apache-2.0 verified.
@@ -58,7 +66,7 @@ jobs:
           nm manifold-artifact/libmanifoldc.a | grep -q " T manifold_boolean"
       - uses: actions/upload-artifact@v4
         with:
-          name: libmanifold-linux-x64-v4.0.0-apache2
+          name: libmanifold-linux-${{ matrix.arch }}-v4.0.0-apache2
           path: manifold-artifact/
           if-no-files-found: error
       - name: Install Rust
