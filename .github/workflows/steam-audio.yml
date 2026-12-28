@@ -55,6 +55,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake python3
 
+      - name: Use native compiler on arm64 runner
+        if: matrix.arch == 'arm64'
+        # Upstream linux_arm64 toolchain assumes cross-compiling
+        # from x64 (gcc-9 + /sysroot); on a native arm64 runner
+        # point it at the system compiler instead.
+        run: |
+          sed -i 's|/usr/bin/aarch64-linux-gnu-gcc-9|/usr/bin/gcc|' \
+            steam-audio-src/core/build/toolchain_linux_arm64.cmake
+          sed -i 's|/usr/bin/aarch64-linux-gnu-g++-9|/usr/bin/g++|' \
+            steam-audio-src/core/build/toolchain_linux_arm64.cmake
+          sed -i '/CMAKE_SYSROOT/d; /CMAKE_FIND_ROOT_PATH \/sysroot/d' \
+            steam-audio-src/core/build/toolchain_linux_arm64.cmake
+          cat steam-audio-src/core/build/toolchain_linux_arm64.cmake
+
       - name: Fetch Steam Audio dependencies (minimal set only)
         working-directory: steam-audio-src/core/build
         # Minimal build needs only FlatBuffers, PFFFT, zlib and
@@ -67,7 +81,7 @@ jobs:
             echo "=== dependency: $dep"
             ok=0
             for attempt in 1 2 3; do
-              if python3 get_dependencies.py --platform linux --dependency "$dep" 2>&1 | tee -a deps.log; then ok=1; break; fi
+              if python3 get_dependencies.py --platform linux --architecture "${{ matrix.arch }}" --dependency "$dep" 2>&1 | tee -a deps.log; then ok=1; break; fi
               echo "retry $dep (attempt $attempt failed)"
               sleep 10
             done
