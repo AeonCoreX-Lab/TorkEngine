@@ -24,9 +24,12 @@ document is the verification gate behind it.
 - **Shader upscale pass: phone-verified.** The compositor shader
   upscale pass is the path exercised on a real device:
   `examples/gpu_phone_test` runs the pass set on a Redmi 15C
-  through Godot's Mobile renderer and holds **60 FPS on the
-  mobile and balanced scalability tiers** in device playtesting
-  (see `docs/gpu-wiring.md`). That figure is that test scene on
+  through Godot's Mobile renderer: **60 FPS on the mobile and
+  balanced scalability tiers** (shader pass off, post-effect
+  sharpening instead — not an FSR result) and **31 FPS on the
+  all-on stress tier**, where the shader pass is on, in device
+  playtesting (see `docs/gpu-wiring.md`). Those figures are that
+  test scene on
   one budget phone, not a guarantee for arbitrary games or
   devices, and it says nothing about the SDK path.
 - The own temporal core (`modules/tork_upscale/src/temporal/`)
