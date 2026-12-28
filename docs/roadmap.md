@@ -506,8 +506,10 @@ RenderingDevice), FleX/XeSS never default.
   by GitHub); Godot attribution is preserved in `NOTICE.md`.
 - Real-device GPU proof: `examples/gpu_phone_test` runs the GPU pass
   set on a Redmi 15C through Godot's Mobile renderer and holds
-  **60 FPS on the mobile and balanced scalability tiers** in device
-  playtesting, collision and orb collection working. FSR 3.1 SDK
+  **60 FPS on the mobile and balanced scalability tiers** and
+  **31 FPS on the all-on stress tier** (the only tier with the
+  FSR shader pass on) in device playtesting, collision and orb
+  collection working. FSR 3.1 SDK
   temporal dispatch is proven in-engine on Mesa lavapipe through the
   patch-layer command-buffer callback; SDK dispatch on a real GPU
   and broader device coverage remain queued.
