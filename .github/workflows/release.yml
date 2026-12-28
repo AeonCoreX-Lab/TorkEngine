@@ -3,10 +3,19 @@ name: release
 # Publishes a GitHub Release when a version tag is pushed.
 # Tags are created deliberately by scripts/cut-release.sh; this workflow
 # never creates tags or decides versions itself.
+# Manual dispatch with an existing tag re-runs the prebuilt build and
+# uploads/refreshes that release's assets (all platform editors,
+# Android editor, heavy-backend packs for x86_64 and arm64).
 on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)publish assets for, e.g. v0.1.0"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -18,21 +27,25 @@ jobs:
   release:
     needs: prebuilt
     runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Verify tag matches VERSION and audit passes
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           test "$(cat VERSION)" = "$version" || {
-            echo "VERSION $(cat VERSION) != tag $GITHUB_REF_NAME" >&2
+            echo "VERSION $(cat VERSION) != tag $TAG" >&2
             exit 1
           }
           bash scripts/pre-tag-audit.sh "$version"
 
       - name: Extract changelog section
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           awk -v v="$version" '
             $0 ~ "^## \\[" v "\\]" { capture = 1; next }
             capture && /^## \[/ { exit }
@@ -46,29 +59,56 @@ jobs:
       - name: Build source archive with checksums
         run: |
           git archive --format=tar.gz \
-            --prefix="torkengine-${GITHUB_REF_NAME}/" \
-            -o "torkengine-${GITHUB_REF_NAME}-source.tar.gz" HEAD
-          sha256sum "torkengine-${GITHUB_REF_NAME}-source.tar.gz" \
-            > "torkengine-${GITHUB_REF_NAME}-source.tar.gz.sha256"
+            --prefix="torkengine-${TAG}/" \
+            -o "torkengine-${TAG}-source.tar.gz" HEAD
+          sha256sum "torkengine-${TAG}-source.tar.gz" \
+            > "torkengine-${TAG}-source.tar.gz.sha256"
 
-      - name: Download prebuilt editor and heavy-backend pack
+      - name: Download prebuilt editors and heavy-backend packs
         uses: actions/download-artifact@v4
         with:
           name: tork-prebuilt-release-assets
           path: prebuilt-assets
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release with all platform assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -eu
+          ls -la prebuilt-assets
+          # Every platform editor (Linux x64/arm64, Windows x64/arm64,
+          # macOS arm64, Android) plus heavy-backend packs for both
+          # x86_64 and arm64 must be present before publishing.
+          for f in \
+            torkengine-linux-editor.tar.gz \
+            torkengine-linux-arm64-editor.tar.gz \
+            torkengine-windows-x64-editor.tar.gz \
+            torkengine-windows-arm64-editor.tar.gz \
+            torkengine-macos-arm64-editor.tar.gz \
+            torkengine-android-editor.tar.gz \
+            tork-heavy-backends-linux-x64.tar.gz \
+            tork-heavy-backends-linux-arm64.tar.gz \
+            SHA256SUMS.txt; do
+            test -f "prebuilt-assets/$f" || {
+              echo "missing release asset $f" >&2; exit 1; }
+          done
           # 0.x releases are pre-releases; 1.0.0 will be the first stable.
           prerelease=""
-          case "$GITHUB_REF_NAME" in v0.*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" $prerelease \
-            --title "TorkEngine $GITHUB_REF_NAME" \
-            --notes-file release-notes.md \
-            "torkengine-${GITHUB_REF_NAME}-source.tar.gz" \
-            "torkengine-${GITHUB_REF_NAME}-source.tar.gz.sha256" \
-            prebuilt-assets/torkengine-linux-editor.tar.gz \
-            prebuilt-assets/tork-heavy-backends-linux-x64.tar.gz \
-            prebuilt-assets/SHA256SUMS.txt
+          case "$TAG" in v0.*) prerelease="--prerelease" ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber \
+              "torkengine-${TAG}-source.tar.gz" \
+              "torkengine-${TAG}-source.tar.gz.sha256" \
+              prebuilt-assets/*.tar.gz \
+              prebuilt-assets/SHA256SUMS.txt
+          else
+            gh release create "$TAG" $prerelease \
+              --title "TorkEngine $TAG" \
+              --notes-file release-notes.md \
+              "torkengine-${TAG}-source.tar.gz" \
+              "torkengine-${TAG}-source.tar.gz.sha256" \
+              prebuilt-assets/*.tar.gz \
+              prebuilt-assets/SHA256SUMS.txt
+          fi
+          gh release view "$TAG" --json assets \
+            --jq '.assets[].name' | sort
