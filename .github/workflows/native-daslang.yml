@@ -20,7 +20,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-link-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       # daslang pin: latest stable release tag, licence
@@ -92,7 +100,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: libdaslang-linux-x64-v0.6.5-bsd3
+          name: libdaslang-linux-${{ matrix.arch }}-v0.6.5-bsd3
           path: daslang-artifact/
           if-no-files-found: error
 
