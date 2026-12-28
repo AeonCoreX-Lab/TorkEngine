@@ -23,6 +23,10 @@ now has a real compute shader + CompositorEffect dispatch in
 | hiz_downsample | tork_hiz | depth pyramid to 1x1 | on |
 | postfx + blit | tork_postfx | GI composite + CAS + contact darkening | off |
 | upscale_fsr + blit | tork_upscale | reactive mask + RCAS-style sharpen | off |
+| texstream_resolve | tork_texstream | finest resident mip -> stable full-size texture | on demand |
+| texstream_feedback | tork_texstream | UV-derivative -> desired-mip histogram (atomic) | on demand |
+| vat_bake / vat_deform | tork_crowdvat | skinned frames -> VAT textures; frame-blend deform | bake / on demand |
+| impostor_bake | tork_crowdvat | triangle soup -> octahedral albedo+normal/depth atlas | bake |
 
 FSR is the default upscale backend; XeSS is opt-in only and never
 configured here. Physics defaults to Jolt; no FleX pass exists.
@@ -57,6 +61,52 @@ depth-derivative normals. Motion-vector reprojection for SSGI is
 only requested when `ssgi_velocity_scale > 0`; the scale must be
 validated for the target project/device before relying on it.
 
+## Texture streaming, PSO cache, VAT/impostor baking
+
+Modular RenderingDevice layers beside the harness (each with a
+Rust CPU ground truth; no new upstream dependency was added for
+any of them — own implementations of the published patterns):
+
+- `gpu/tork_texstream_rd.gd` (tork_texstream): per-mip RID
+  residency, anchor mip uploaded at registration and never
+  evicted, pinned textures exempt, budgeted uploads
+  (coarsest-missing first, coverage priority), LRU eviction
+  preferring finer-than-desired, and a stable full-size
+  resolved texture materials bind once
+  (`texstream_resolve.glsl` upscales the finest resident mip
+  into it). `texstream_feedback.glsl` reduces a UV-derivative
+  texture to a 16-bin desired-mip histogram on the GPU; the
+  finest significantly-requested level feeds back as an
+  observation. Caller owns IO/decompression; resolve target is
+  RGBA8 (HDR format-parameterised resolve is queued).
+- `gpu/tork_pso_rd.gd` (tork_pso): compute-pipeline cache keyed
+  by canonical descriptor (name + shader + sorted defines,
+  SHA-256), variant compilation via injected `#define`s,
+  pre-warm queue under hard item + measured-ms budgets,
+  manifest save/seed with engine+adapter stamp invalidation,
+  optional LRU capacity. Graphics PSO creation stays with
+  Godot's material system.
+- `gpu/tork_vat_bake_rd.gd` (tork_crowdvat): `vat_bake.glsl`
+  encodes skinned frames into RGBA32F position/normal VAT
+  textures (bounds/encode identical to
+  `tork_crowdvat::bake::VatBakePlan`), `vat_deform.glsl`
+  blends two frames into a deformed vertex buffer, and
+  `impostor_bake.glsl` raycasts the triangle soup per atlas
+  texel into an octahedral albedo/coverage + normal/depth
+  atlas (face normals on GPU; the CPU reference in
+  `impostor_bake.rs` interpolates corner normals). Baking is
+  O(texels x triangles) for impostors — a bake-time pass.
+  MultiMesh draw submission remains the caller's.
+
+Proof: `gpu/tork_gpu_selftest.gd` dispatches all of the above
+on the RenderingDevice and asserts readback values (PSO cache
+hit/variant/pre-warm/manifest, anchor->mip0 resolve colour
+change, budget eviction keeping the anchor, feedback
+histogram bin, VAT texel + deform blend, impostor coverage);
+the gpu-shaders CI lavapipe job fails unless it reports
+`CHUNK3_SELFTEST ok=true`. Lavapipe is CPU Vulkan: wiring and
+data correctness, not real-GPU visual/performance proof.
+
 ## Sources (ideas, own implementation, no code copied)
 
 - Godot docs, "Using compute shaders" and CompositorEffect /
@@ -86,6 +136,14 @@ validated for the target project/device before relying on it.
  `needs_normal_roughness` is Forward+-only and the
  normal/roughness texture is view-space; hence the
  depth-derivative fallback on Mobile.
+- Texture-streaming feedback buffers and octahedral impostors
+  are long-published production patterns (virtual-texturing
+  feedback era; octahedral impostor atlases as popularised by
+  Fortnite-era crowd rendering write-ups) — implemented here
+  from the pattern, no third-party code. Upstream-activity
+  rule: no inactive/dead dependency is added; where an
+  upstream exists it must be active (see the FSR pin note in
+  `docs/fsr-verification.md`).
 - AMD FidelityFX CAS/FSR documentation — contrast-adaptive
  sharpening idea; shader here is an own RCAS-style implementation,
  not AMD code. The FSR 3.1 SDK temporal dispatch itself is
