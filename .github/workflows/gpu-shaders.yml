@@ -1,26 +1,35 @@
 name: gpu-shaders
-# Compile-verify every TorkEngine GPU compute shader to SPIR-V and
-# parse-check the RenderingDevice harness. No GPU on the runner:
-# this proves shader/pipeline wiring compiles, not device dispatch.
+# Compile-verify every TorkEngine GPU compute shader to SPIR-V,
+# parse-check the RenderingDevice harness, and dispatch the full
+# pass list (incl. cascade GI + SSGI) on Mesa lavapipe (CPU
+# Vulkan) with a GI readback assertion. Lavapipe dispatch proves
+# pipeline/uniform/push-constant wiring and that GI produces
+# light; it is not a real-GPU visual or performance proof.
 on:
   workflow_dispatch:
   push:
     paths:
       - "gpu/**"
       - "modules/tork_gpu/**"
+      - "modules/tork_gi/**"
+      - "modules/tork_postfx/**"
+      - ".github/workflows/gpu-shaders.yml"
 jobs:
   shaders:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install glslang
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
+      - name: Install glslang + lavapipe + xvfb
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools mesa-vulkan-drivers xvfb
       - name: Compile all gpu shaders to SPIR-V
         run: |
           fail=0
           for f in gpu/shaders/*.glsl; do
-            # Strip Godot #[compute] marker; inject samplerless
-            # extension Godot's compiler supplies (see gpu/README).
+            # Strip Godot #[compute] marker; inject the samplerless
+            # extension the harness also injects at runtime.
             sed 's/#\[compute\]//' "$f" > /tmp/check.glsl
             if grep -q "texture2D" /tmp/check.glsl; then
               sed -i 's/#version 450/#version 450\n#extension GL_EXT_samplerless_texture_functions : enable/' /tmp/check.glsl
@@ -35,7 +44,9 @@ jobs:
       - name: Harness wiring assertions
         run: |
           for pass in ocean_evolve ocean_ifft ocean_assemble deform_stamp \
-              gi_update postfx upscale_fsr upscale_blit hiz_downsample \
+              gi_update gi_voxelise gi_probe_classify gi_cascade \
+              gi_cascade_sample ssgi_raymarch ssgi_denoise \
+              postfx upscale_fsr upscale_blit hiz_downsample \
               foliage_bend particle_integrate; do
             grep -q "$pass" gpu/tork_gpu_harness.gd || { echo "::error::pass $pass not wired"; exit 1; }
             test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
@@ -50,3 +61,26 @@ jobs:
             echo "::error::GDScript parse error in gpu harness"; exit 1
           fi
           echo "HARNESS PARSE OK"
+      - name: Lavapipe dispatch + GI readback self-test
+        run: |
+          export TORK_GPU_SELFTEST=1
+          export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+          xvfb-run -a /tmp/godot/Godot_v4.8-stable_linux.x86_64 \
+            --path gpu --resolution 640x360 --quit-after 40 \
+            2>&1 | tee /tmp/lavapipe.log
+          if grep -qE "SCRIPT ERROR|TorkGpu:|uniform_set.*null|push constant" /tmp/lavapipe.log; then
+            echo "::error::lavapipe dispatch errors"; exit 1
+          fi
+          grep -q "GI_SELFTEST" /tmp/lavapipe.log || { echo "::error::GI self-test did not report"; exit 1; }
+          python3 - <<'PY'
+          import re, sys
+          log = open("/tmp/lavapipe.log").read()
+          m = re.search(r"GI_SELFTEST .*mean=([0-9.]+) max=([0-9.]+) nonzero=([0-9.]+)", log)
+          if not m:
+              print("::error::GI_SELFTEST line unparseable"); sys.exit(1)
+          mean, peak, nonzero = map(float, m.groups())
+          print(f"GI mean={mean} max={peak} nonzero={nonzero}")
+          if not (mean > 0.0005 and peak > 0.01 and nonzero > 0.2):
+              print("::error::GI output implausibly dark"); sys.exit(1)
+          print("LAVAPIPE GI OK")
+          PY
