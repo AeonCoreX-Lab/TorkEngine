@@ -583,10 +583,10 @@ never default.
   engine. Licences to verify (ONNX Runtime expected MIT; Candle
   expected MIT OR Apache-2.0); model weights need their own
   licence check per model.
-- **Recast/Detour full** — in-progress: own Detour TileCache-style
-  dynamic navmesh in `tork_nav`; full upstream Recast/Detour
-  (expected zlib, verify from source) queued as the optional
-  compile-time backend for large-world navmesh generation.
+- **Recast/Detour full** — replaced by own `tork_nav` + engine
+  navigation server: upstream has had no release since v1.6.0
+  (2023-05-21), so no new dependency is taken on it (see the
+  activity audit below and `docs/library-evaluation.md`).
 - **Draco** — queued: optional compile-time mesh-compression in
   the asset pipeline beside meshoptimizer (already integrated);
   adopt only where measured size win beats meshopt on our assets.
@@ -598,3 +598,94 @@ never default.
 - **OpenAL Soft** — queued: already listed above as optional audio
   backend, LGPL-2.0-or-later verified, dynamic linking, never
   default; Godot audio + Steam Audio/SoLoud paths come first.
+
+### Round 4
+- **Bruneton atmosphere** — replaced by Godot's built-in
+  PhysicalSkyMaterial plus a queued own Hillaire-style LUT sky
+  pass in `tork_postfx` (inactive since 2025-10-05, see audit
+  below). Status: queued, not implemented — no stub ships.
+- **OpenVDB / NanoVDB** — queued: optional compile-time volume
+  tier (clouds/fog/destruction volumes) beside `tork_fluid`.
+  Licence to verify from source before integration; never
+  required by the base engine.
+- **AMD Capsaicin** — replaced by Falcor as study reference
+  only (inactive since 2025-11-20); the engine path stays the
+  one RenderingDevice renderer with OIDN/Embree for baking.
+  Not adopted as a dependency.
+- **DualSPHysics** — queued: optional compile-time GPU SPH
+  profile beside own `tork_fluid`/`tork_xpbd` (the standard).
+  Licence to verify from source; copyleft terms, if confirmed,
+  keep it optional/dynamic only, never default.
+- **SPlisHSPlasH** — queued: optional compile-time SPH
+  reference/backend beside `tork_fluid`; licence to verify
+  from source before any linking.
+- **ChucK** — queued: optional compile-time live-coding audio
+  profile beside `tork_synth`/libpd; licence to verify from
+  source, copyleft terms keep it optional only, never default.
+- **Faust** — queued: optional compile-time DSP authoring
+  (compile Faust DSP to native code at cook time) beside
+  `tork_synth`; licence to verify from source before use.
+- **Real-ESRGAN** — replaced by NCNN inference of
+  ESRGAN-class weights in the optional ML tier (inactive
+  since 2024-04-02; Upscayl is the active reference app).
+  Model weights need their own licence check per model.
+- **NCNN** — queued: optional compile-time ML inference tier
+  beside ONNX Runtime/Candle, mobile-first; licence to verify
+  from source (expected BSD-3-Clause). Never required by the
+  base engine.
+
+## Upstream activity audit (2026-12-28)
+
+Every Gemini suggestion item (rounds 1-4) checked against its
+upstream repository: last commit on the default branch and
+latest release. Rule: inactive/dead projects are not added —
+the best active open-source alternative for the same purpose
+is used instead, recorded as "replaced by X (inactive since
+<date>)". Production rule: no demo/stub implementations —
+an item is either a full production-grade real implementation
+with tests, or its status here says queued/in-progress
+honestly. Nothing below is claimed integrated unless the
+registry says so.
+
+| Item | Upstream | Last commit | Latest release | Verdict |
+|---|---|---|---|---|
+| rkyv | rkyv/rkyv | 2026-09-25 | 0.8.8 (2024-09-18) | active |
+| Parry3D | dimforge/parry | 2026-10-06 | — | active |
+| salva | dimforge/salva | 2026-11-01 | — | active |
+| Kira | tesselode/kira | 2026-10-28 | v0.12.6 (2026-10-28) | active |
+| AccessKit | AccessKit/accesskit | 2026-12-21 | accesskit_winit-v0.34.3 (2026-12-06) | active |
+| ASTC astcenc | ARM-software/astc-encoder | 2026-12-28 | 5.7.1 (2026-11-03) | active |
+| puffin | EmbarkStudios/puffin | 2026-12-09 | puffin-0.19.0 (2024-01-17) | active |
+| sccache | mozilla/sccache | 2026-12-26 | v0.23.0 (2026-12-23) | active |
+| meshoptimizer (meshlets) | zeux/meshoptimizer | 2026-12-13 | v1.3 (2026-09-25) | active |
+| gpu-allocator | Traverse-Research/gpu-allocator | 2026-11-23 | 0.28.0 (2025-09-26) | active |
+| glam | bitshifter/glam-rs | 2026-12-24 | — | active |
+| egui | emilk/egui | 2026-12-17 | 0.38.1 (2026-12-15) | active |
+| godot-egui | Waridley/godot-egui | 2021-07-23 | — | **dead — replaced by own `tork_debugui` (inactive since 2021-07-23)**; egui upstream itself is active if a bridge is ever needed |
+| proptest | proptest-rs/proptest | 2026-10-10 | 0.9.6 tag (2020-04-11), crates.io line current | active |
+| OIDN | RenderKit/oidn | 2026-08-13 (pushes 2026-12-26) | v2.5.1 (2026-08-18) | active |
+| Embree | RenderKit/embree | 2026-12-18 | v4.5.0 (2026-11-17) | active |
+| FastNoise2 | Auburn/FastNoise2 | 2026-12-27 | v1.1.1 (2026-02-24) | active |
+| MuJoCo | google-deepmind/mujoco | 2026-12-23 | 4.2.0 (2026-12-16) | active |
+| OpenSubdiv | PixarAnimationStudios/OpenSubdiv | 2026-10-26 | v3_8_0 (2026-10-23) | active |
+| ONNX Runtime | microsoft/onnxruntime | 2026-12-28 | plugin-ep-webgpu/v0.6.0 (2026-11-16) | active |
+| Candle | huggingface/candle | 2026-12-12 | — | active |
+| Recast/Detour | recastnavigation/recastnavigation | 2026-02-27 | v1.6.0 (2023-05-21) | **inactive — replaced by own `tork_nav` + engine navigation server (no release since 2023-05-21)**; see `docs/library-evaluation.md` |
+| Draco | google/draco | 2026-11-16 | 1.5.9 (2026-10-16) | active |
+| FluidSynth | FluidSynth/fluidsynth | 2026-12-28 | v2.6.4 (2026-12-13) | active |
+| OpenAL Soft | kcat/openal-soft | 2026-12-28 | utils (2026-12-28) | active |
+| Bruneton atmosphere | ebruneton/precomputed_atmospheric_scattering | 2025-10-05 | — | **inactive — replaced by Godot PhysicalSkyMaterial + queued own Hillaire-style LUT pass (inactive since 2025-10-05)** |
+| OpenVDB / NanoVDB | AcademySoftwareFoundation/openvdb | 2026-12-18 | v14.0.0 (2026-10-29) | active |
+| AMD Capsaicin | GPUOpen-LibrariesAndSDKs/Capsaicin | 2025-11-18 | v1.3 (2025-11-20) | **inactive — replaced by Falcor (NVIDIAGameWorks/Falcor, pushed 2026-09-21) as study reference only (inactive since 2025-11-20)**; engine RT path stays RenderingDevice + OIDN/Embree bake |
+| DualSPHysics | DualSPHysics/DualSPHysics | 2026-12-15 | — | active |
+| SPlisHSPlasH | InteractiveComputerGraphics/SPlisHSPlasH | 2026-12-01 | 3.0.0 (2026-12-01) | active |
+| ChucK | ccrma/chuck | 2026-11-06 | — | active |
+| Faust | grame-cncm/faust | 2026-12-27 | 2.95.5 (2026-11-28) | active |
+| Real-ESRGAN | xinntao/Real-ESRGAN | 2024-04-02 | v0.3.0 (2022-09-20) | **inactive — replaced by NCNN inference of ESRGAN-class weights (inactive since 2024-04-02)**; Upscayl (pushed 2026-12-28) is the active reference app |
+| NCNN | Tencent/ncnn | 2026-12-27 | 20261020 (2026-10-20) | active |
+
+Summary: 28 of 33 active. Replaced: godot-egui (dead),
+Recast/Detour, Bruneton atmosphere, AMD Capsaicin and
+Real-ESRGAN (inactive) — each with the active alternative
+named above. No inactive/dead upstream is taken as a new
+dependency.
