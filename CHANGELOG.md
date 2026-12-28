@@ -10,6 +10,8 @@ TorkEngine 0.x releases are pre-releases. See
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28
+
 ### Added
 
 - Opt-in post-quantum hybrid key exchange (X25519+ML-KEM-768)
