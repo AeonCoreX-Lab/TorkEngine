@@ -5,10 +5,8 @@ All notable changes to TorkEngine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and TorkEngine adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-TorkEngine is in internal development (`0.1.0-dev`). No public release has
-been made yet; everything below sits under Unreleased until the first
-release is cut. See [docs/releasing.md](docs/releasing.md) for the release
-process.
+TorkEngine 0.x releases are pre-releases. See
+[docs/releasing.md](docs/releasing.md) for the release process.
 
 ## [Unreleased]
 
