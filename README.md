@@ -23,7 +23,7 @@
 > physics, and the GPU phone-test scene holds 60 FPS on a real Redmi
 > 15C (mobile and balanced tiers, Mobile renderer; 31 FPS on the
 > all-on stress tier with the FSR shader pass on). This is a
-> pre-release engine, not a finished product: some optional native
+> pre-release engine (0.x), not a finished product: some optional native
 > SDK links are still queued (see [Honest limits](#honest-limits)).
 > No claim of parity with any established commercial engine is made.
 
