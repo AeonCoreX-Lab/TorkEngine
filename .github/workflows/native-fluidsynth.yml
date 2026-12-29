@@ -59,18 +59,34 @@ jobs:
       - name: Verify dynamic link (never static)
         working-directory: modules/tork_soundfont
         run: |
-          ls target/debug/deps/ | grep -i soundfont | while IFS= read -r line; do echo "::notice::deps $line"; done
-          for bin in $(find target/debug/deps -maxdepth 1 -type f -executable); do
-            echo "::notice::candidate $bin"
-            readelf -d "$bin" 2>/dev/null | grep NEEDED | while IFS= read -r line; do echo "::notice::$bin $line"; done
-            if readelf -d "$bin" 2>/dev/null | grep -qi fluidsynth; then
-              echo "DYNAMIC_LINK_OK $bin"
-              ldd "$bin" | grep -i fluidsynth || true
-              exit 0
-            fi
-          done
-          echo "no test binary dynamically links libfluidsynth"
-          exit 1
+          cargo test --features fluidsynth-ffi --no-run --message-format=json > /tmp/cargo-meta.json
+          python3 - <<'PY'
+          import json, subprocess, sys
+          exes = []
+          for line in open("/tmp/cargo-meta.json"):
+              try:
+                  msg = json.loads(line)
+              except ValueError:
+                  continue
+              if msg.get("executable"):
+                  exes.append(msg["executable"])
+          print("::notice::executables " + " ".join(exes))
+          for exe in exes:
+              out = subprocess.run(["readelf", "-d", exe],
+                                   capture_output=True, text=True).stdout
+              needed = [l.strip() for l in out.splitlines() if "NEEDED" in l]
+              print("::notice::" + exe + " " + "; ".join(needed))
+              if any("fluidsynth" in l.lower() for l in needed):
+                  print("DYNAMIC_LINK_OK", exe)
+                  ldd = subprocess.run(["ldd", exe],
+                                       capture_output=True, text=True).stdout
+                  for l in ldd.splitlines():
+                      if "fluidsynth" in l.lower():
+                          print(l)
+                  sys.exit(0)
+          print("no test binary dynamically links libfluidsynth")
+          sys.exit(1)
+          PY
       - name: sccache stats
         if: always()
         run: sccache --show-stats || true
