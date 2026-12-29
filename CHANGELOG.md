@@ -42,6 +42,25 @@ TorkEngine 0.x releases are pre-releases. See
   read/write conflict edges, deterministic plan (parallel waves,
   critical path), cycle detection reported by node name, and a
   deterministic inline execution mode.
+- Editor wiring for the newer modules: **Tork Terrain** dock
+  (sculpt/paint brush panel over the `tork_terrain` model —
+  raise/lower/smooth/flatten/paint, falloff, up to 8 splat
+  layers summing to 1, stroke-coalesced undo/redo, grass
+  preview, mouse + touch, JSON interchange) and **Tork Render**
+  dock (GI tier choice across screen-space/SSGI/Radiance
+  Cascades/Brixelizer, Hillaire atmosphere, foliage, FSR/XeSS
+  upscaling with the mobile-SDK and XeSS opt-in rules enforced,
+  FluidSynth SoundFont opt-in with its LGPL warning, and
+  accessibility/locale settings; quality presets, live derived
+  render sizes, ProjectSettings + JSON persistence). The module
+  panel mirror is re-synced to the 91-module registry
+  (87 integrated, 3 Godot addons, 1 queued; FluidSynth SoundFont
+  and Terrain Sculpt / Paint were missing), the Hub dock carries
+  the Tork theme/header and registry summary, and the editor
+  harness now covers all seven docks with click/touch simulation
+  plus desktop/phone-width screenshot checks. Terrain/settings
+  JSON is editor interchange until the Rust crates serialise;
+  no GPU terrain upload or 3D-viewport brush yet.
 
 - Foliage/Hi-Z/particle/deform GPU pass proof: per-pass
   readback statistics (`debug_read_sim_stats`) asserted on

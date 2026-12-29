@@ -12,6 +12,8 @@ extends VBoxContainer
 ## before caching it (modules/tork_hub, docs/module-hub.md).
 
 const HubModel := preload("res://addons/tork_editor/src/hub_model.gd")
+const Registry := preload("res://addons/tork_editor/src/module_registry.gd")
+const TorkTheme := preload("res://addons/tork_editor/src/tork_theme.gd")
 
 const LOCKFILE_PATH := "res://tork.lock"
 const CACHE_SETTING := "tork/hub_cache_path"
@@ -32,9 +34,16 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var title := Label.new()
-	title.text = "Tork Module Hub"
-	add_child(title)
+	add_theme_constant_override("separation", 6)
+	add_child(TorkTheme.build_header("Tork Module Hub"))
+	var registry_line := Label.new()
+	registry_line.text = Registry.summary_text() + ". " \
+		+ "Only enabled modules are downloaded; export ships " \
+		+ "enabled modules only."
+	registry_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	registry_line.add_theme_color_override("font_color",
+		TorkTheme.TEXT_MUTED)
+	add_child(registry_line)
 
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -46,6 +55,7 @@ func _ready() -> void:
 
 	var refresh := Button.new()
 	refresh.text = "Refresh"
+	refresh.custom_minimum_size.y = 36
 	refresh.pressed.connect(refresh_plan)
 	add_child(refresh)
 
@@ -65,16 +75,19 @@ func _ready() -> void:
 
 	var browse := Button.new()
 	browse.text = "Browse Tork Store"
+	browse.custom_minimum_size.y = 36
 	browse.pressed.connect(_browse_store)
 	add_child(browse)
 
 	var store_web := Button.new()
 	store_web.text = "Open Tork Store Website"
+	store_web.custom_minimum_size.y = 36
 	store_web.pressed.connect(func() -> void: OS.shell_open(STORE_WEB_URL))
 	add_child(store_web)
 
 	var godot_lib := Button.new()
 	godot_lib.text = "Godot Asset Library"
+	godot_lib.custom_minimum_size.y = 36
 	godot_lib.pressed.connect(
 			func() -> void: OS.shell_open(GODOT_ASSET_LIBRARY_URL))
 	add_child(godot_lib)

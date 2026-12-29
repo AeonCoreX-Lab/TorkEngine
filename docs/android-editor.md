@@ -27,7 +27,8 @@ The Android editor is branded as TorkEngine, not as the upstream editor:
   It is a normal editor colour preset: pick another preset in Editor
   Settings and it stays picked.
 - **Tork plugin docks built in:** the Tork editor plugin (Tork Modules
-  panel, Tork ECS inspector, Tork PCG canvas, Tork Sequencer, Tork Hub)
+  panel, Tork ECS inspector, Tork PCG canvas, Tork Sequencer, Tork Hub,
+  Tork Terrain sculpt/paint, Tork Render settings)
   is embedded in the editor binary at build time
   (`scripts/embed-editor-plugin.py`). The first time a project is opened,
   the editor installs it into the project's `addons/tork_editor/` and

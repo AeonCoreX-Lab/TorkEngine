@@ -42,7 +42,8 @@ changes live in a small, reviewable layer on top:
  apply time
 - `modules/` — TorkEngine's own engine modules, written in Rust
 - `editor/` — the Tork editor plugin (module panel, ECS inspector,
- PCG and sequencer docks, Tork theme)
+ PCG, sequencer, Hub, terrain sculpt/paint and render-settings
+ docks, Tork theme; desktop + Android)
 - `scripts/` — fetch upstream, apply patches, build, smoke-test, export
 - `examples/` — smoke projects, benchmarks, a playable slice, and
  three vertical-slice wiring harnesses (`examples/slices/`)
@@ -210,13 +211,14 @@ so explicitly — see [Honest limits](#honest-limits).
 Every registry module carries a toggle tier and a default state
 (full rule: [`docs/module-toggles.md`](docs/module-toggles.md)):
 
-1. **Compile-time tier** (19 modules) — heavy native/GPU backends and
+1. **Compile-time tier** (20 modules) — heavy native/GPU backends and
  GDExtension addons (Steam Audio, ozz-animation, Basis, FSR, XeSS,
  Terrain3D, the optional scripting hosts, …). Controlled by a build
  feature flag; off means **not built** — no binary weight, no
  licence surface, no runtime cost. Changing one needs a rebuild.
- All compile-time modules default **off**.
-2. **Runtime tier** (69 modules) — ordinary Rust/logic modules already
+ Compile-time modules default **off**, except daslang Scripting,
+ which defaults on (GDScript stays on alongside it).
+2. **Runtime tier** (71 modules) — ordinary Rust/logic modules already
  in the binary. Controlled by an editor tick with **no rebuild**;
  tick state is saved per project in `tork_modules.cfg`. Integrated
  runtime modules default **on** (the own-PBF entry is the one

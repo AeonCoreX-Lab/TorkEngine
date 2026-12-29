@@ -139,8 +139,8 @@ func _refresh_summary() -> void:
 				runtime_on += 1
 			else:
 				compile_on += 1
-	_summary.text = "%d modules: %d runtime (%d on), " % [
-		Registry.MODULES.size(),
+	_summary.text = Registry.summary_text() + ". " \
+		+ "%d runtime (%d on), " % [
 		Registry.count_by_tier(Registry.TIER_RUNTIME), runtime_on] \
 		+ "%d compile-time (%d on, daslang default on). " % [
 			Registry.count_by_tier(Registry.TIER_COMPILE_TIME),
@@ -220,7 +220,7 @@ func _module_row(entry: Array) -> Control:
 	badge.text = Registry.default_badge(module_name)
 	badge.add_theme_font_size_override("font_size", 11)
 	badge.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	badge.custom_minimum_size = Vector2(64, 0)
+	badge.custom_minimum_size = Vector2(92, 0)
 	badge.add_theme_color_override("font_color",
 		TorkTheme.ORANGE if module_name == "daslang Scripting"
 		else TorkTheme.TEXT_MUTED)

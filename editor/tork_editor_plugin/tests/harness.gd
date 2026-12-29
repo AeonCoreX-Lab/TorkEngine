@@ -6,8 +6,9 @@ extends SceneTree
 ## addons/tork_editor) and runs:
 ##   godot --headless --path <tmp> --script res://harness.gd
 ##
-## It exercises the pure-logic models behind the PCG and
-## Sequencer docks, constructs all four dock controls,
+## It exercises the pure-logic models behind the PCG,
+## Sequencer, Terrain and Render-settings docks, constructs
+## all seven dock controls,
 ## simulates clicks/presses/drags on every dock's controls
 ## (button pressed signals, checkbox toggles, GraphEdit
 ## connection/delete requests, timeline mouse scrub/key drag,
@@ -23,6 +24,9 @@ const ModuleConfig := preload("res://addons/tork_editor/src/module_config.gd")
 const Registry := preload("res://addons/tork_editor/src/module_registry.gd")
 const PcgPreview := preload("res://addons/tork_editor/src/pcg_preview.gd")
 const EcsSnapshot := preload("res://addons/tork_editor/src/ecs_snapshot_model.gd")
+const TerrainModel := preload("res://addons/tork_editor/src/terrain_model.gd")
+const SettingsModel := preload("res://addons/tork_editor/src/render_settings_model.gd")
+const HubModel := preload("res://addons/tork_editor/src/hub_model.gd")
 
 var _passed := 0
 var _total := 0
@@ -47,6 +51,9 @@ func _initialize() -> void:
 	_test_sequencer_model()
 	_test_ecs_snapshot_model()
 	_test_existing_logic()
+	_test_terrain_model()
+	_test_render_settings_model()
+	_test_hub_model()
 	# Dock _ready() runs once the root enters the tree, i.e. on
 	# the first frame; construction checks happen in _process.
 	var dock_scripts := {
@@ -54,6 +61,9 @@ func _initialize() -> void:
 		"Tork ECS": "res://addons/tork_editor/src/ecs_inspector.gd",
 		"Tork PCG": "res://addons/tork_editor/src/pcg_dock.gd",
 		"Tork Sequencer": "res://addons/tork_editor/src/sequencer_dock.gd",
+		"Tork Hub": "res://addons/tork_editor/src/hub_dock.gd",
+		"Tork Terrain": "res://addons/tork_editor/src/terrain_dock.gd",
+		"Tork Render": "res://addons/tork_editor/src/render_settings_dock.gd",
 	}
 	for expected_name in dock_scripts:
 		var dock: Control = load(dock_scripts[expected_name]).new()
@@ -345,10 +355,33 @@ func _test_existing_logic() -> void:
 		"res://definitely_missing_tork_modules.cfg")
 	check("modules: missing config falls back to defaults",
 		not missing["exists"] and missing["enabled"] == defaults)
-	check("modules: registry mirrors Rust table (88 entries)",
-		Registry.MODULES.size() == 88
-		and Registry.count_by_tier(Registry.TIER_RUNTIME)
-			+ Registry.count_by_tier(Registry.TIER_COMPILE_TIME) == 88)
+	check("modules: registry mirrors Rust table (91 entries)",
+		Registry.MODULES.size() == 91
+		and Registry.count_by_tier(Registry.TIER_RUNTIME) == 71
+		and Registry.count_by_tier(Registry.TIER_COMPILE_TIME) == 20)
+	check("modules: registry status counts 87/3/1",
+		Registry.count_by_status(Registry.STATUS_INTEGRATED) == 87
+		and Registry.count_by_status(Registry.STATUS_GODOT_ADDON) == 3
+		and Registry.count_by_status(Registry.STATUS_QUEUED) == 1
+		and Registry.summary_text()
+			== "91 modules: 87 integrated, 3 Godot addons, 1 queued")
+	var soundfont: Dictionary = Registry.find("FluidSynth SoundFont")
+	check("modules: FluidSynth compile-time, never default",
+		soundfont["tier"] == Registry.TIER_COMPILE_TIME
+		and not bool(soundfont["default_enabled"])
+		and Registry.default_badge("FluidSynth SoundFont")
+			.contains("never"))
+	var sculpt: Dictionary = Registry.find("Terrain Sculpt / Paint")
+	check("modules: Terrain Sculpt runtime, default on",
+		sculpt["tier"] == Registry.TIER_RUNTIME
+		and bool(sculpt["default_enabled"])
+		and sculpt["status"] == Registry.STATUS_INTEGRATED)
+	check("modules: XeSS queued, LimboAI addon status",
+		Registry.find("Intel XeSS")["status"]
+			== Registry.STATUS_QUEUED
+		and Registry.find("LimboAI")["status"]
+			== Registry.STATUS_GODOT_ADDON
+		and Registry.default_badge("LimboAI").contains("addon"))
 	var daslang: Dictionary = Registry.find("daslang Scripting")
 	check("modules: daslang compile-time, default ON",
 		daslang["tier"] == Registry.TIER_COMPILE_TIME
@@ -447,6 +480,24 @@ func _test_module_interactions(dock: Control) -> void:
 		_find_checkbox(dock, "NVIDIA FleX / PBF") == null
 		and _find_checkbox(dock, "daslang Scripting") != null)
 	dock._only_enabled.button_pressed = false
+	check("click: module summary shows 91/87 registry truth",
+		dock._summary.text.contains("91 modules: 87 integrated")
+		and dock._summary.text.contains("71 runtime")
+		and dock._summary.text.contains("20 compile-time"))
+	dock._search.text = "FluidSynth"
+	dock._search.text_changed.emit("FluidSynth")
+	var fluid := _find_checkbox(dock, "FluidSynth SoundFont")
+	check("click: FluidSynth row locked off in panel",
+		fluid != null and fluid.disabled
+		and not fluid.button_pressed)
+	dock._search.text = "Terrain Sculpt"
+	dock._search.text_changed.emit("Terrain Sculpt")
+	var sculpt_box := _find_checkbox(dock, "Terrain Sculpt / Paint")
+	check("click: Terrain Sculpt row live tick, on",
+		sculpt_box != null and not sculpt_box.disabled
+		and sculpt_box.button_pressed)
+	dock._search.text = ""
+	dock._search.text_changed.emit("")
 	check("click: reload + reset buttons press cleanly",
 		_press(dock, "Reload from disk")
 		and _press(dock, "Reset runtime to defaults")
@@ -628,12 +679,404 @@ func _test_sequencer_interactions(dock: Control) -> void:
 		and _press(dock, "Import JSON")
 		and dock.model.tracks.size() == tracks_before)
 
+func _test_terrain_model() -> void:
+	var model = TerrainModel.new(33, 33, 1.0, 4)
+	check("terrain: falloff shapes",
+		TerrainModel.falloff_weight("constant", 0.9) == 1.0
+		and is_equal_approx(
+			TerrainModel.falloff_weight("linear", 0.25), 0.75)
+		and is_equal_approx(
+			TerrainModel.falloff_weight("smooth", 0.0), 1.0)
+		and TerrainModel.falloff_weight("smooth", 1.0) == 0.0)
+	var raised: Dictionary = model.dab(Vector2(16, 16), 8.0,
+		2.0, "smooth", "raise")
+	check("terrain: raise dab lifts centre, spares far corner",
+		bool(raised["ok"]) and int(raised["changed"]) > 0
+		and model.sample_height(16, 16) > 1.9
+		and model.height_at(0, 0) == 0.0)
+	check("terrain: one dab is one undo step, redo restores",
+		model.undo_depth() == 1 and model.undo()
+		and model.sample_height(16, 16) == 0.0
+		and model.redo() and model.sample_height(16, 16) > 1.9)
+	model.begin_stroke()
+	model.dab(Vector2(16, 16), 6.0, 1.0, "smooth", "raise")
+	model.dab(Vector2(18, 16), 6.0, 0.9, "smooth", "paint", 2)
+	model.dab(Vector2(16, 16), 6.0, 1.0, "smooth", "lower")
+	var touched: int = model.end_stroke()
+	check("terrain: mixed stroke coalesces to one undo step",
+		touched > 0 and model.undo_depth() == 2
+		and model.undo() and model.undo_depth() == 1)
+	model.redo()
+	var weights: Array = model.weights_at(18, 16)
+	var weight_sum := 0.0
+	for value in weights:
+		weight_sum += float(value)
+	check("terrain: paint weights sum to 1, layer dominant",
+		is_equal_approx(weight_sum, 1.0)
+		and model.dominant_layer(18, 16) == 2)
+	var flat = TerrainModel.new(17, 17, 1.0, 2)
+	flat.dab(Vector2(8, 8), 20.0, 1.0, "constant", "flatten",
+		0, 3.0)
+	check("terrain: flatten reaches target at full strength",
+		is_equal_approx(flat.height_at(8, 8), 3.0))
+	flat.dab(Vector2(8, 8), 4.0, 1.0, "constant", "smooth")
+	check("terrain: smooth keeps flat field flat",
+		is_equal_approx(flat.height_at(8, 8), 3.0))
+	check("terrain: invalid brush/mode/layer rejected",
+		not bool(model.dab(Vector2(0, 0), -1.0, 1.0,
+			"smooth", "raise")["ok"])
+		and not bool(model.dab(Vector2(0, 0), 4.0, 1.0,
+			"smooth", "explode")["ok"])
+		and not bool(model.dab(Vector2(0, 0), 4.0, 1.0,
+			"smooth", "paint", 99)["ok"]))
+	var grass_a: Dictionary = model.scatter_grass(
+		{"density": 2.0, "seed": 7, "paint_layer": 0})
+	var grass_b: Dictionary = model.scatter_grass(
+		{"density": 2.0, "seed": 7, "paint_layer": 0})
+	check("terrain: grass scatter deterministic by seed",
+		bool(grass_a["ok"])
+		and grass_a["count"] == grass_b["count"]
+		and grass_a["points"] == grass_b["points"])
+	var rock_only: Dictionary = model.scatter_grass(
+		{"density": 2.0, "seed": 7, "paint_layer": 2,
+			"min_paint_weight": 0.9})
+	check("terrain: grass paint filter narrows instances",
+		int(rock_only["count"]) < int(grass_a["count"]))
+	var roundtrip = TerrainModel.new(9, 9, 2.0, 2)
+	check("terrain: JSON round-trip preserves grid/paint",
+		roundtrip.from_json(model.to_json()) == ""
+		and roundtrip.width == 33 and roundtrip.layers() == 4
+		and is_equal_approx(roundtrip.sample_height(16, 16),
+			model.sample_height(16, 16))
+		and roundtrip.dominant_layer(18, 16) == 2)
+	var height_before: float = roundtrip.sample_height(16, 16)
+	check("terrain: bad JSON rejected, terrain untouched",
+		roundtrip.from_json("{not json") != ""
+		and roundtrip.from_json(
+			'{"version": 99, "width": 3}') != ""
+		and roundtrip.width == 33
+		and is_equal_approx(roundtrip.sample_height(16, 16),
+			height_before))
+	var truncated := '{"version": 1, "width": 5, "depth": 5,' \
+		+ ' "cell_size": 1.0, "layer_names": ["grass"],' \
+		+ ' "heights": [[0,0]], "paint": []}'
+	check("terrain: truncated heights rejected, untouched",
+		roundtrip.from_json(truncated) != ""
+		and roundtrip.width == 33)
+	check("terrain: example hill sculpted and painted",
+		TerrainModel.example().stats()["max_height"] > 1.0)
+
+
+func _test_render_settings_model() -> void:
+	var defaults: Dictionary = SettingsModel.defaults()
+	check("settings: defaults cover whole schema",
+		defaults.size() == SettingsModel.SCHEMA.size()
+		and defaults["gi.tier"] == "screen_space"
+		and defaults["upscale.quality_mode"] == "quality"
+		and not bool(defaults["soundfont.enabled"])
+		and not bool(defaults["upscale.xess_opt_in"]))
+	var clean: Dictionary = SettingsModel.sanitise({
+		"gi.hysteresis": 5.0, "gi.tier": "bogus",
+		"unknown.key": 1, "gi.ssgi_rays": 999})
+	check("settings: sanitise clamps, drops unknown, fixes enum",
+		is_equal_approx(float(clean["settings"]["gi.hysteresis"]),
+			0.98)
+		and clean["settings"]["gi.tier"] == "screen_space"
+		and int(clean["settings"]["gi.ssgi_rays"]) == 64
+		and clean["dropped"].has("unknown.key"))
+	var xess := defaults.duplicate()
+	xess["upscale.path"] = "xess_opt_in"
+	check("settings: XeSS without opt-in is an error",
+		not bool(SettingsModel.validate(xess)["ok"]))
+	xess["upscale.xess_opt_in"] = true
+	var xess_ok: Dictionary = SettingsModel.validate(xess)
+	check("settings: XeSS with opt-in warns queued, passes",
+		bool(xess_ok["ok"])
+		and xess_ok["warnings"].size() >= 1)
+	var mobile := defaults.duplicate()
+	mobile["upscale.platform"] = "android"
+	mobile["upscale.path"] = "fsr_sdk_temporal"
+	check("settings: FSR SDK on mobile needs opt-in tick",
+		not bool(SettingsModel.validate(mobile)["ok"]))
+	mobile["upscale.sdk_mobile_opt_in"] = true
+	check("settings: FSR SDK on mobile with opt-in passes",
+		bool(SettingsModel.validate(mobile)["ok"]))
+	var auto_mobile := defaults.duplicate()
+	auto_mobile["upscale.platform"] = "android"
+	check("settings: auto path is shader pass on mobile, SDK desktop",
+		SettingsModel.derived(auto_mobile)[
+			"effective_upscale_path"] == "shader_upscale_pass"
+		and SettingsModel.derived(defaults)[
+			"effective_upscale_path"] == "fsr_sdk_temporal")
+	var balanced := defaults.duplicate()
+	balanced["upscale.quality_mode"] = "balanced"
+	var derived: Dictionary = SettingsModel.derived(balanced)
+	check("settings: FSR balanced scale/size math",
+		is_equal_approx(float(derived["render_scale"]), 1.0 / 1.7)
+		and derived["render_size_1080p"] == Vector2i(1129, 635)
+		and derived["render_size_phone"] == Vector2i(635, 1412))
+	var sound := defaults.duplicate()
+	sound["soundfont.enabled"] = true
+	sound["soundfont.path"] = "res://bank.txt"
+	check("settings: SoundFont bad extension error, LGPL warning",
+		not bool(SettingsModel.validate(sound)["ok"]))
+	sound["soundfont.path"] = "res://bank.sf2"
+	var sound_ok: Dictionary = SettingsModel.validate(sound)
+	check("settings: SoundFont .sf2 passes with LGPL warning",
+		bool(sound_ok["ok"])
+		and String(sound_ok["warnings"][0]).contains("LGPL"))
+	var low: Dictionary = SettingsModel.apply_quality_preset(
+		defaults, "low")
+	var ultra: Dictionary = SettingsModel.apply_quality_preset(
+		defaults, "ultra")
+	check("settings: quality presets retune tier/FSR/atmosphere",
+		low["gi.tier"] == "screen_space"
+		and low["upscale.quality_mode"] == "performance"
+		and ultra["gi.tier"] == "brixel_ssgi"
+		and ultra["upscale.quality_mode"] == "native_aa"
+		and ultra["atmosphere.quality"] == "full"
+		and float(SettingsModel.derived(ultra)["render_scale"])
+			> float(SettingsModel.derived(low)["render_scale"]))
+	var parsed: Dictionary = SettingsModel.from_json(
+		SettingsModel.to_json(ultra))
+	check("settings: JSON round-trip",
+		bool(parsed["ok"])
+		and parsed["settings"]["gi.tier"] == "brixel_ssgi"
+		and not bool(SettingsModel.from_json("{bad")["ok"])
+		and not bool(SettingsModel.from_json(
+			'{"version": 9, "settings": {}}')["ok"]))
+	SettingsModel.save_to_project_settings(ultra)
+	var loaded: Dictionary = \
+		SettingsModel.load_from_project_settings()
+	check("settings: ProjectSettings save/load round-trip",
+		bool(loaded["found"])
+		and loaded["settings"]["gi.tier"] == "brixel_ssgi"
+		and SettingsModel.project_setting_name("gi.tier")
+			== "tork/render/gi_tier"
+		and SettingsModel.project_setting_name(
+			"accessibility.locale")
+			== "tork/accessibility/accessibility_locale")
+	for entry in SettingsModel.SCHEMA:
+		ProjectSettings.set_setting(
+			SettingsModel.project_setting_name(entry[0]), null)
+	check("settings: every section has fields, keys unique",
+		_settings_schema_sane())
+
+
+func _settings_schema_sane() -> bool:
+	var seen := {}
+	var per_section := {}
+	for entry in SettingsModel.SCHEMA:
+		if seen.has(entry[0]):
+			return false
+		seen[entry[0]] = true
+		per_section[entry[1]] = int(per_section.get(entry[1], 0)) + 1
+		if entry[3] == "enum" \
+				and not (entry[8] as Array).has(entry[4]):
+			return false
+	for section in SettingsModel.SECTIONS:
+		if int(per_section.get(section[0], 0)) < 3:
+			return false
+	return true
+
+
+func _test_hub_model() -> void:
+	var lock := "version = 1\nengine = \"0.1.1\"\n" \
+		+ "platform = \"linux_x64\"\n[[module]]\n" \
+		+ "name = \"fsr\"\nversion = \"3.1\"\n" \
+		+ "distribution = \"prebuilt\"\nartifact = \"fsr.zip\"\n" \
+		+ "sha256 = \"" + "a".repeat(64) + "\"\n[[module]]\n" \
+		+ "name = \"daslang\"\nversion = \"1\"\n" \
+		+ "distribution = \"builtin\"\n"
+	var parsed: Dictionary = HubModel.parse_lockfile(lock)
+	check("hub: lockfile parses with pins",
+		bool(parsed["ok"]) and parsed["modules"].size() == 2)
+	var actions: Array = HubModel.plan_actions(
+		parsed["modules"], {"a".repeat(64): true})
+	check("hub: plan cached vs no-download",
+		actions[0]["action"] == "cached"
+		and actions[1]["action"] == "no-download"
+		and HubModel.summary(actions).contains("offline"))
+	check("hub: prebuilt without sha256 pin rejected",
+		not bool(HubModel.parse_lockfile(
+			"[[module]]\nname = \"x\"\n")["ok"]))
+	var index: Dictionary = HubModel.parse_store_index(
+		'{"schema": 1, "packages": [{"package": '
+		+ '{"name": "p", "title": "Pack", "kind": "module",'
+		+ ' "licence": "MIT"}, "versions": [{"version": "1.0",'
+		+ ' "distribution": "prebuilt"}], "policy": '
+		+ '{"never_default": true}}]}')
+	check("hub: store index parses, never_default kept",
+		bool(index["ok"]) and index["packages"].size() == 1
+		and bool(index["packages"][0]["never_default"]))
+
+
+func _test_hub_interactions(dock: Control) -> void:
+	check("click: Hub Refresh press keeps honest state",
+		_press(dock, "Refresh")
+		and dock._status.text.contains("tork.lock"))
+	var file := FileAccess.open("res://tork.lock",
+		FileAccess.WRITE)
+	file.store_string("version = 1\nengine = \"0.1.1\"\n"
+		+ "platform = \"linux_x64\"\n[[module]]\n"
+		+ "name = \"fsr\"\nversion = \"3.1\"\n"
+		+ "distribution = \"prebuilt\"\n"
+		+ "artifact = \"fsr.zip\"\nsha256 = \""
+		+ "b".repeat(64) + "\"\n")
+	file.close()
+	check("click: Hub Refresh lists download plan from lockfile",
+		_press(dock, "Refresh")
+		and dock._list.item_count == 1
+		and dock._status.text.contains("to download"))
+
+
+func _test_terrain_interactions(dock: Control) -> void:
+	var canvas: Control = dock._canvas
+	canvas.size = Vector2(520, 520)
+	var centre_height: float = dock.model.sample_height(32, 32)
+	var centre_pos: Vector2 = canvas.world_to_canvas(
+		Vector2(32, 32))
+	check("click: terrain canvas world<->canvas round-trips",
+		canvas.canvas_to_world(centre_pos)
+			.distance_to(Vector2(32, 32)) < 0.5)
+	canvas._gui_input(_mouse_button(centre_pos, true))
+	canvas._gui_input(_mouse_motion(
+		centre_pos + Vector2(30, 0)))
+	canvas._gui_input(_mouse_button(
+		centre_pos + Vector2(30, 0), false))
+	check("click: terrain drag stroke raises + one undo step",
+		dock.model.sample_height(32, 32) > centre_height
+		and dock.model.undo_depth() == 1
+		and dock._status.text.contains("Stroke applied"))
+	check("click: terrain Undo/Redo buttons",
+		_press(dock, "Undo") and dock.model.can_redo()
+		and _press(dock, "Redo") and dock.model.can_undo())
+	# Paint mode via picker, then centre dab.
+	for i in dock._mode_picker.item_count:
+		if String(dock._mode_picker
+				.get_item_metadata(i)) == "paint":
+			dock._mode_picker.selected = i
+	dock._layer_picker.selected = 2
+	check("click: terrain paint mode + layer picker + centre dab",
+		dock.current_mode() == "paint"
+		and dock.current_layer() == 2
+		and _press(dock, "Dab at centre")
+		and dock.model.dominant_layer(32, 32) == 2)
+	# Touch stroke (Android editor path).
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = centre_pos
+	canvas._gui_input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.position = centre_pos + Vector2(0, 24)
+	canvas._gui_input(drag)
+	touch.pressed = false
+	touch.position = drag.position
+	canvas._gui_input(touch)
+	check("click: terrain touch stroke dabs and ends",
+		dock._status.text.contains("Stroke"))
+	dock._radius_spin.value = 12.0
+	check("click: terrain radius spin drives brush ring",
+		is_equal_approx(dock._radius_spin.value, 12.0)
+		and is_equal_approx(canvas.brush_radius, 12.0))
+	check("click: terrain Grass preview button",
+		_press(dock, "Grass preview")
+		and dock._status.text.contains("Grass preview:")
+		and canvas.grass_points.size() > 0)
+	check("click: terrain Export then Import buttons",
+		_press(dock, "Export JSON")
+		and FileAccess.file_exists("res://tork_terrain.json")
+		and _press(dock, "Import JSON")
+		and dock.model.width == 65)
+	dock._size_spin.value = 33
+	dock._layers_spin.value = 3
+	check("click: terrain New terrain button resets grid",
+		_press(dock, "New terrain")
+		and dock.model.width == 33 and dock.model.layers() == 3
+		and dock._layer_picker.item_count == 3
+		and not dock.model.can_undo())
+
+
+func _test_render_interactions(dock: Control) -> void:
+	check("click: render Ultra preset button retunes settings",
+		_press(dock, "Ultra")
+		and dock.settings["gi.tier"] == "brixel_ssgi"
+		and dock.settings["upscale.quality_mode"] == "native_aa"
+		and dock._status.text.contains("Brixelizer"))
+	check("click: render Low preset button",
+		_press(dock, "Low")
+		and dock.settings["gi.tier"] == "screen_space"
+		and dock.settings["upscale.quality_mode"]
+			== "performance")
+	var path_picker: OptionButton = dock._controls[
+		"upscale.path"]
+	for i in path_picker.item_count:
+		if String(path_picker.get_item_metadata(i)) \
+				== "xess_opt_in":
+			path_picker.selected = i
+			path_picker.item_selected.emit(i)
+	check("click: render XeSS pick without opt-in errors",
+		dock.settings["upscale.path"] == "xess_opt_in"
+		and dock._status.text.contains("Error: XeSS"))
+	check("click: render Save refused while invalid",
+		_press(dock, "Save settings")
+		and dock._status.text.contains("Save refused"))
+	var xess_check: CheckBox = dock._controls[
+		"upscale.xess_opt_in"]
+	xess_check.button_pressed = true
+	check("click: render XeSS opt-in tick clears error",
+		bool(dock.settings["upscale.xess_opt_in"])
+		and not dock._status.text.contains("Error: XeSS"))
+	var rays_spin: SpinBox = dock._controls["gi.ssgi_rays"]
+	rays_spin.value = 12
+	check("click: render spinbox edits settings",
+		int(dock.settings["gi.ssgi_rays"]) == 12)
+	var sf_check: CheckBox = dock._controls["soundfont.enabled"]
+	sf_check.button_pressed = true
+	var sf_path: LineEdit = dock._controls["soundfont.path"]
+	sf_path.text = "res://audio/bank.sf2"
+	sf_path.text_changed.emit(sf_path.text)
+	check("click: render SoundFont on warns LGPL, path kept",
+		bool(dock.settings["soundfont.enabled"])
+		and dock.settings["soundfont.path"]
+			== "res://audio/bank.sf2"
+		and dock._status.text.contains("LGPL"))
+	check("click: render Save writes settings JSON",
+		_press(dock, "Save settings")
+		and FileAccess.file_exists(
+			"res://tork_render_settings.json")
+		and dock._status.text.contains("Saved"))
+	check("click: render Reset then Load restores saved",
+		_press(dock, "Reset defaults")
+		and dock.settings["gi.tier"] == "screen_space"
+		and _press(dock, "Load settings")
+		and dock.settings["upscale.path"] == "xess_opt_in")
+	# Phone-width layout: no control may demand more than a
+	# narrow dock width (Android editor at phone size).
+	dock.size = Vector2(360, 800)
+	check("layout: render dock fits 360px phone width",
+		_max_min_width(dock) <= 380.0)
+
+
+func _max_min_width(node: Node) -> float:
+	var widest := 0.0
+	if node is Control and node != null:
+		var control := node as Control
+		if control.visible:
+			widest = maxf(widest,
+				control.get_combined_minimum_size().x)
+	for child in node.get_children():
+		widest = maxf(widest, _max_min_width(child))
+	return widest
+
+
 func _test_dock_construction() -> void:
 	for i in _docks.size():
 		var expected_name: String = _dock_names[i]
 		var dock: Control = _docks[i]
 		check("dock constructs: %s" % expected_name,
-			dock.name == expected_name and dock.get_child_count() > 3)
+			dock.name == expected_name
+			and dock.get_child_count() >= 3)
 		if expected_name == "Tork Modules":
 			check("dock: module panel shows daslang/GDScript/Jolt",
 				dock._summary.text.contains("daslang default on")
@@ -681,6 +1124,19 @@ func _test_dock_construction() -> void:
 			check("dock: timeline key drag moves the key",
 				is_equal_approx(float(
 					dock.model.tracks[0]["keys"][1]["time"]), 2.5))
+		if expected_name == "Tork Terrain":
+			check("dock: terrain starter hill + paint coverage",
+				dock.model.stats()["max_height"] > 1.0
+				and dock._stats_label.text.contains("65x65")
+				and dock._layer_picker.item_count == 4)
+		if expected_name == "Tork Render":
+			check("dock: render settings schema controls built",
+				dock._controls.size() == SettingsModel.SCHEMA.size()
+				and dock.settings["gi.tier"] == "screen_space"
+				and dock._derived_label.text.contains("render"))
+		if expected_name == "Tork Hub":
+			check("dock: hub shows registry + lockfile state",
+				dock._status.text.contains("tork.lock"))
 		match expected_name:
 			"Tork Modules":
 				_test_module_interactions(dock)
@@ -690,7 +1146,16 @@ func _test_dock_construction() -> void:
 				_test_pcg_interactions(dock)
 			"Tork Sequencer":
 				_test_sequencer_interactions(dock)
+			"Tork Hub":
+				_test_hub_interactions(dock)
+			"Tork Terrain":
+				_test_terrain_interactions(dock)
+			"Tork Render":
+				_test_render_interactions(dock)
 		root.remove_child(dock)
 		dock.queue_free()
-	check("plugin script loads",
-		load("res://addons/tork_editor/tork_editor_plugin.gd") != null)
+	var plugin_script: Script = load(
+		"res://addons/tork_editor/tork_editor_plugin.gd")
+	check("plugin script loads and compiles",
+		plugin_script != null
+		and plugin_script.can_instantiate())

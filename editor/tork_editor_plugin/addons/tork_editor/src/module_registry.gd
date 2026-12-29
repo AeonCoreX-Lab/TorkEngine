@@ -1,11 +1,11 @@
 @tool
 extends RefCounted
 ## Mirror of the Rust module registry (modules/tork_modules/src/lib.rs,
-## MODULES) for the editor panel: name, two-tier classification, and
-## default. Re-synced against the Rust table (89 entries;
-## the previous 36-entry mirror had drifted: it missed daslang
-## Scripting and every module added after the editor plugin, and
-## several tiers had changed on the Rust side).
+## MODULES) for the editor panel: name, two-tier classification,
+## default, and integration status. Re-synced against the Rust
+## table (91 entries: 87 integrated, 3 Godot addons, 1 queued;
+## the previous mirror had drifted to 89 and missed FluidSynth
+## SoundFont and Terrain Sculpt / Paint).
 ##
 ## This is a deliberate, documented duplication: the registry lives in
 ## Rust and has no generated JSON/GDScript export yet. When MODULES
@@ -32,6 +32,10 @@ extends RefCounted
 const TIER_RUNTIME := "runtime"
 const TIER_COMPILE_TIME := "compile_time"
 
+const STATUS_INTEGRATED := "integrated"
+const STATUS_GODOT_ADDON := "godot_addon"
+const STATUS_QUEUED := "queued"
+
 ## Read-only rows the panel shows above the registry so the
 ## scripting/physics defaults are visible where modules are
 ## managed. These are NOT written to tork_modules.cfg.
@@ -40,104 +44,107 @@ const BUILT_INS: Array = [
 	["Jolt physics", "default physics (tork_physics) - not a module tick"],
 ]
 
-# [name, tier, default_enabled] -- keep in registry order.
+# [name, tier, default_enabled, status] -- registry order.
 const MODULES: Array = [
-	["meshoptimizer", TIER_RUNTIME, true],
-	["Steam Audio", TIER_COMPILE_TIME, false],
-	["ozz-animation", TIER_COMPILE_TIME, false],
-	["NVIDIA Blast", TIER_RUNTIME, true],
-	["NVIDIA Flow", TIER_COMPILE_TIME, false],
-	["LimboAI", TIER_COMPILE_TIME, false],
-	["RVO2", TIER_RUNTIME, true],
-	["Tracy Profiler", TIER_COMPILE_TIME, false],
-	["GameNetworkingSockets", TIER_RUNTIME, true],
-	["WaveFunctionCollapse", TIER_RUNTIME, true],
-	["FastNoiseLite", TIER_RUNTIME, true],
-	["Learned Motion Matching", TIER_COMPILE_TIME, false],
-	["Basis Universal", TIER_COMPILE_TIME, false],
-	["LZ4", TIER_RUNTIME, true],
-	["FFT Ocean", TIER_RUNTIME, true],
-	["enkiTS", TIER_RUNTIME, true],
-	["Brixelizer", TIER_COMPILE_TIME, false],
-	["Radiance Cascades", TIER_COMPILE_TIME, false],
-	["FidelityFX FSR 3.1", TIER_COMPILE_TIME, false],
-	["Intel XeSS", TIER_COMPILE_TIME, false],
-	["SPlisHSPlasH", TIER_RUNTIME, true],
-	["NVIDIA FleX / PBF", TIER_RUNTIME, false],
-	["FFT Ocean Compute", TIER_COMPILE_TIME, false],
-	["XPBD Solver", TIER_RUNTIME, true],
-	["Runtime Virtual Texturing / Deformation", TIER_RUNTIME, true],
-	["Ink (Inkle)", TIER_RUNTIME, true],
-	["Yarn Spinner", TIER_COMPILE_TIME, false],
-	["Pure Data (libpd)", TIER_RUNTIME, true],
-	["SoLoud", TIER_RUNTIME, true],
-	["Terrain3D", TIER_COMPILE_TIME, false],
-	["FFI Batch Bridge", TIER_RUNTIME, true],
-	["zstd", TIER_RUNTIME, true],
-	["FlatBuffers Serialisation", TIER_RUNTIME, true],
-	["Assimp Import", TIER_RUNTIME, true],
-	["Detour TileCache", TIER_RUNTIME, true],
-	["Tork Editor Plugin", TIER_RUNTIME, true],
-	["In-Editor Modeling (Manifold-style)", TIER_RUNTIME, true],
-	["PCG Graph", TIER_RUNTIME, true],
-	["Cinematic Sequencer", TIER_RUNTIME, true],
-	["Camera Rig", TIER_RUNTIME, true],
-	["IK Retargeting", TIER_RUNTIME, true],
-	["PSO Cache / Shader Pre-warming", TIER_RUNTIME, true],
-	["Async Texture Streaming", TIER_RUNTIME, true],
-	["Material Parameter Collection", TIER_RUNTIME, true],
-	["Hi-Z GPU Occlusion Culling", TIER_RUNTIME, true],
-	["Contact Shadows / CAS / SSGI", TIER_RUNTIME, true],
-	["Unified Input / Haptics", TIER_RUNTIME, true],
-	["Hardware Auto-Tier Scalability", TIER_RUNTIME, true],
-	["Localization / Accessibility", TIER_RUNTIME, true],
-	["Scene Diff / Asset Lock", TIER_RUNTIME, true],
-	["Vehicle & Tire Physics Gem", TIER_RUNTIME, true],
-	["Rollback Netcode / Replay", TIER_RUNTIME, true],
-	["Structural Integrity", TIER_RUNTIME, true],
-	["AI Perception / EQS", TIER_RUNTIME, true],
-	["Active Ragdoll", TIER_RUNTIME, true],
-	["Quadruped Locomotion", TIER_RUNTIME, true],
-	["Living Ecosystem AI", TIER_RUNTIME, true],
-	["Foliage Interaction / Fire", TIER_RUNTIME, true],
-	["Persistent World / Encounters", TIER_RUNTIME, true],
-	["Encrypted VFS / Delta Patch", TIER_RUNTIME, true],
-	["Interactive Music", TIER_RUNTIME, true],
-	["GPU Particles / 2D Skeletal", TIER_RUNTIME, true],
-	["Anime / NPR Shading", TIER_RUNTIME, true],
-	["Parkour / Grapple Traversal", TIER_RUNTIME, true],
-	["Procedural City / Traffic", TIER_RUNTIME, true],
-	["Cloth / Hair Spring-Bone", TIER_RUNTIME, true],
-	["Qinggong Traversal", TIER_RUNTIME, true],
-	["Martial Combat Timing", TIER_RUNTIME, true],
-	["Social Memory / Bounty", TIER_RUNTIME, true],
-	["Flight-Sim Profile", TIER_COMPILE_TIME, false],
-	["VAT / Impostor Crowd", TIER_RUNTIME, true],
-	["Vehicle Crash Deformation", TIER_RUNTIME, true],
-	["Witness / Wanted AI", TIER_RUNTIME, true],
-	["Mega-City Streaming / Buoyancy / Interest", TIER_RUNTIME, true],
-	["Tactical Destruction", TIER_RUNTIME, true],
-	["Kinesthetic Combat", TIER_RUNTIME, true],
-	["Living Ecology / World Evolution", TIER_RUNTIME, true],
-	["Base Automation / Creature Systems", TIER_RUNTIME, true],
-	["Competitive Netcode", TIER_RUNTIME, true],
-	["Replay / Observer / Voice Framing", TIER_RUNTIME, true],
-	["GPU Frame Graph / Pass Wiring", TIER_RUNTIME, true],
-	["Session / Save / Replication", TIER_RUNTIME, true],
-	["mimalloc Allocator", TIER_COMPILE_TIME, false],
-	["Sandboxed Modding", TIER_RUNTIME, true],
-	["Debug Overlay / Gizmos", TIER_RUNTIME, true],
-	["daslang Scripting", TIER_COMPILE_TIME, true],
-	["Quirrel Scripting", TIER_COMPILE_TIME, false],
-	["Lua Scripting", TIER_COMPILE_TIME, false],
-	["Tork Module Hub", TIER_RUNTIME, true],
+	["meshoptimizer", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Steam Audio", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["ozz-animation", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["NVIDIA Blast", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["NVIDIA Flow", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["LimboAI", TIER_COMPILE_TIME, false, STATUS_GODOT_ADDON],
+	["RVO2", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Tracy Profiler", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["GameNetworkingSockets", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["WaveFunctionCollapse", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["FastNoiseLite", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Learned Motion Matching", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Basis Universal", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["LZ4", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["FFT Ocean", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["enkiTS", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Brixelizer", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Radiance Cascades", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["FidelityFX FSR 3.1", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Intel XeSS", TIER_COMPILE_TIME, false, STATUS_QUEUED],
+	["SPlisHSPlasH", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["NVIDIA FleX / PBF", TIER_RUNTIME, false, STATUS_INTEGRATED],
+	["FFT Ocean Compute", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["XPBD Solver", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Runtime Virtual Texturing / Deformation", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Ink (Inkle)", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Yarn Spinner", TIER_COMPILE_TIME, false, STATUS_GODOT_ADDON],
+	["Pure Data (libpd)", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["SoLoud", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["FluidSynth SoundFont", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Terrain3D", TIER_COMPILE_TIME, false, STATUS_GODOT_ADDON],
+	["FFI Batch Bridge", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["zstd", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["FlatBuffers Serialisation", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Assimp Import", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Detour TileCache", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Tork Editor Plugin", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["In-Editor Modeling (Manifold-style)", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["PCG Graph", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Cinematic Sequencer", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Camera Rig", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["IK Retargeting", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["PSO Cache / Shader Pre-warming", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Async Texture Streaming", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Material Parameter Collection", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Hi-Z GPU Occlusion Culling", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Contact Shadows / CAS / SSGI", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Unified Input / Haptics", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Hardware Auto-Tier Scalability", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Localization / Accessibility", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Scene Diff / Asset Lock", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Vehicle & Tire Physics Gem", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Rollback Netcode / Replay", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Structural Integrity", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["AI Perception / EQS", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Active Ragdoll", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Quadruped Locomotion", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Living Ecosystem AI", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Foliage Interaction / Fire", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Persistent World / Encounters", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Encrypted VFS / Delta Patch", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Interactive Music", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["GPU Particles / 2D Skeletal", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Anime / NPR Shading", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Parkour / Grapple Traversal", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Procedural City / Traffic", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Cloth / Hair Spring-Bone", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Qinggong Traversal", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Martial Combat Timing", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Social Memory / Bounty", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Flight-Sim Profile", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["VAT / Impostor Crowd", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Vehicle Crash Deformation", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Witness / Wanted AI", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Mega-City Streaming / Buoyancy / Interest", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Tactical Destruction", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Kinesthetic Combat", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Living Ecology / World Evolution", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Base Automation / Creature Systems", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Competitive Netcode", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Replay / Observer / Voice Framing", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["GPU Frame Graph / Pass Wiring", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Session / Save / Replication", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["mimalloc Allocator", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Sandboxed Modding", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Debug Overlay / Gizmos", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["daslang Scripting", TIER_COMPILE_TIME, true, STATUS_INTEGRATED],
+	["Quirrel Scripting", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Lua Scripting", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
+	["Tork Module Hub", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["Terrain Sculpt / Paint", TIER_RUNTIME, true, STATUS_INTEGRATED],
 ]
 
 
 static func find(module_name: String) -> Dictionary:
 	for entry in MODULES:
 		if String(entry[0]).to_lower() == module_name.to_lower():
-			return {"name": entry[0], "tier": entry[1], "default_enabled": entry[2]}
+			return {"name": entry[0], "tier": entry[1],
+				"default_enabled": entry[2], "status": entry[3]}
 	return {}
 
 
@@ -156,6 +163,23 @@ static func count_by_tier(tier: String) -> int:
 	return n
 
 
+static func count_by_status(status: String) -> int:
+	var n := 0
+	for entry in MODULES:
+		if entry[3] == status:
+			n += 1
+	return n
+
+
+## One-line registry truth for panel headers, e.g.
+## "91 modules: 87 integrated, 3 Godot addons, 1 queued".
+static func summary_text() -> String:
+	return "%d modules: %d integrated, %d Godot addons, %d queued" % [
+		MODULES.size(), count_by_status(STATUS_INTEGRATED),
+		count_by_status(STATUS_GODOT_ADDON),
+		count_by_status(STATUS_QUEUED)]
+
+
 ## Short badge text for a module row, e.g. "default on",
 ## "default off - never a default" for FleX/XeSS.
 static func default_badge(module_name: String) -> String:
@@ -164,9 +188,15 @@ static func default_badge(module_name: String) -> String:
 		return ""
 	if bool(entry["default_enabled"]):
 		return "default on"
-	if module_name in ["NVIDIA FleX / PBF", "Intel XeSS"]:
-		return "default off - never a default"
-	return "default off"
+	var suffix := ""
+	if String(entry["status"]) == STATUS_GODOT_ADDON:
+		suffix = " - Godot addon"
+	elif String(entry["status"]) == STATUS_QUEUED:
+		suffix = " - queued"
+	if module_name in ["NVIDIA FleX / PBF", "Intel XeSS",
+			"FluidSynth SoundFont"]:
+		return "default off - never a default" + suffix
+	return "default off" + suffix
 
 
 ## Mirror of feature_name() in modules/tork_modules/src/toggle.rs:

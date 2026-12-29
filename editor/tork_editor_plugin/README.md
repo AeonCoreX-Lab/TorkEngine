@@ -2,7 +2,13 @@
 
 Godot editor customisation for TorkEngine projects: a two-tier
 module panel, an ECS inspector dock, a PCG node-graph canvas, a
-Sequencer timeline, and the dark Tork theme with logo. Editor
+Sequencer timeline, a Module Hub dock, a terrain sculpt/paint
+brush panel, a GI/atmosphere/foliage/upscaling/SoundFont/
+accessibility settings dock, and the dark Tork theme with logo.
+The same docks ship in the desktop and Android editors (the
+plugin is embedded in the editor binary and installed into a
+project on first open); controls are touch-sized, wrap, and
+scroll so they fit phone width. Editor
 tooling only — it adds no runtime/engine features, and it does
 not change rendering (TorkEngine keeps one renderer; this
 styles editor UI).
@@ -34,15 +40,26 @@ editor/tork_editor_plugin/
  sequencer_model.gd sequencer logic (pure, tested)
  sequencer_canvas.gd timeline lanes/playhead canvas
  sequencer_dock.gd "Tork Sequencer" dock
+ hub_model.gd tork.lock / store index parse (pure)
+ hub_dock.gd "Tork Hub" dock
+ terrain_model.gd tork_terrain mirror: brush/undo/grass (pure)
+ terrain_canvas.gd top-down map + mouse/touch brush input
+ terrain_dock.gd "Tork Terrain" sculpt/paint dock
+ render_settings_model.gd settings schema/validate/presets (pure)
+ render_settings_dock.gd "Tork Render" settings dock
  tork_theme.gd navy/orange theme + logo header
  examples/
  tork_modules.cfg.example
  tork_ecs_snapshot.example.json
  tork_pcg_graph.example.json
  tork_sequencer.example.json
+ tork_terrain.example.json
+ tork_render_settings.example.json
  tests/
  harness.gd headless checks + click simulation
  run_harness.sh assembles a temp project, runs Godot
+ screenshot.gd renders every dock desktop + phone width
+ run_screenshots.sh Xvfb screenshot pass for visual checks
 ```
 
 ## Install
@@ -54,8 +71,9 @@ editor/tork_editor_plugin/
 2. Open the project in the editor (Godot/TorkEngine 4.8).
 3. Project → Project Settings → Plugins → enable
  **TorkEngine Editor**.
-4. Four docks appear: **Tork Modules** and **Tork PCG** (left),
- **Tork ECS** and **Tork Sequencer** (right). Drag them to
+4. Seven docks appear: **Tork Modules**, **Tork Hub**,
+ **Tork PCG** and **Tork Terrain** (left), **Tork ECS**,
+ **Tork Render** and **Tork Sequencer** (right). Drag them to
  other dock slots if you prefer; Godot remembers the layout
  per project.
 
@@ -102,8 +120,9 @@ Rust side owns (`ModuleSet::to_config` / `from_config` in
  truncate the config.
 
 The module table in `src/module_registry.gd` mirrors `MODULES`
-in `modules/tork_modules/src/lib.rs` (88 entries, re-synced; the earlier 36-entry mirror had drifted and missed
-daslang). That duplication is deliberate and documented in the
+in `modules/tork_modules/src/lib.rs` (91 entries: 87 integrated, 3 Godot addons, 1 queued;
+the summary line shows those counts, and addon/queued status
+is badged per row). That duplication is deliberate and documented in the
 file: the Rust registry has no generated export yet. Update
 both in the same change when modules are added/retiered.
 
@@ -230,23 +249,114 @@ document (path: project setting `tork/sequencer_path`, default
  fire on playhead crossing during playback, handed to the
  game). See `examples/tork_sequencer.example.json`.
 
+## Tork Terrain dock
+
+Sculpt/paint brush panel over the `tork_terrain` authoring
+model (path: project setting `tork/terrain_path`, default
+`res://tork_terrain.json`):
+
+- Top-down map shaded by height with the dominant paint layer
+ tinted in. Press-drag dabs along the path (interpolated, so
+ fast drags stay continuous); mouse and touch both work, for
+ the desktop and Android editors. One drag is one undo step:
+ stroke coalescing with sparse deltas, mirroring the Rust
+ command layer (earliest before, latest after, no-ops dropped).
+- Modes raise / lower / smooth (toward the pre-dab mean, no
+ scan-order bias) / flatten (toward a target height) / paint,
+ with constant/linear/smooth falloff, radius and strength.
+ Up to 8 splat layers; paint blends a layer toward full
+ coverage scaling the others proportionally, so weights always
+ sum to 1 — the mask source for PCG scatter.
+- Undo/redo, dab-at-centre, new terrain (grid size, cell size,
+ layer count), and a deterministic grass-scatter preview
+ (slope/height/paint filtered; painting rock over a meadow
+ clears its grass). Preview counts/shapes are representative;
+ the hash differs from Rust, so it is not the cooked list.
+- Export/import JSON. Honest limits: `tork_terrain` has no
+ serialisation yet, so this JSON is the editor interchange
+ document a future Rust loader reads (field names mirror the
+ Rust types). No GPU upload, no Terrain3D file interop and no
+ 3D-viewport brush yet — those consume this same model.
+ See `examples/tork_terrain.example.json`.
+
+## Tork Render dock
+
+Settings for the newer modules, rendered from one schema
+(`src/render_settings_model.gd`) so desktop and Android show
+the identical panel. Save writes ProjectSettings
+(`tork/render/...`, `tork/accessibility/...`) plus
+`res://tork_render_settings.json`; Load re-reads them.
+
+- **Global illumination**: tier choice mirroring `tork_gpu`
+ `GiMode` (off / screen-space / SSGI / Radiance Cascades /
+ Brixelizer / cascade+SSGI / brixel+SSGI), quality preset,
+ temporal hysteresis, cascade levels/spacing/octa/interval,
+ SSGI radius/rays/steps/thickness/temporal/denoise/half-res,
+ Brixelizer probe/cache/hysteresis fields. Compile-time tiers
+ warn that the build must include the backend.
+- **Atmosphere (Hillaire)**: budget/full LUT quality, sun
+ elevation/azimuth/intensity, Mie g/scattering, Rayleigh
+ scale height, ozone centre, ground albedo.
+- **Foliage**: bending recovery/interactor, fire spread/burn/
+ wind, regrowth/moisture, flora generator (L-system / space
+ colonization), seed, attraction points, pipe exponent.
+- **Upscaling**: target platform, path (auto / FSR SDK
+ temporal / shader pass / XeSS opt-in / none), FSR quality
+ mode with live render-scale and render-size readouts at
+ 1080p and phone resolution, RCAS sharpness, DRS target.
+ Validation mirrors `tork_upscale::policy`: XeSS without the
+ opt-in tick and the SDK path on mobile without the explicit
+ acknowledgement are errors and Save refuses them; FSR stays
+ the default and XeSS is never a default (queued backend).
+- **SoundFont**: FluidSynth opt-in tick, `.sf2` path, sample
+ rate, gain, polyphony. Enabling warns plainly: LGPL,
+ compile-time `fluidsynth-ffi` feature, dynamic link only,
+ notices + replaceable library in a shipped build.
+- **Accessibility & locale**: locale (bn_BD first), subtitles
+ (font scale, background opacity, lines, speaker labels, SDH
+ cues, position, reading speed), colour-vision correction
+ kind/strength, game-speed preset.
+- Quality preset buttons (Low/Medium/High/Ultra) retune
+ GI/SSGI/FSR/atmosphere/foliage together, mirroring the
+ `tork_scalability` ladder. Honest limit: no Rust loader
+ reads the settings JSON yet; field names/defaults/ranges
+ mirror the Rust structs and invalid combinations are
+ refused here first, so the loader is mechanical.
+ See `examples/tork_render_settings.example.json`.
+
+## Tork Hub dock
+
+Download-on-demand view over `res://tork.lock` and the offline
+module cache (cached / to-download / no-download per locked
+module), the registry summary line, and browsing of the
+decentralised Tork Store index next to a Godot Asset Library
+link. Installing runs through the hub tooling, which verifies
+every pack against the lockfile SHA-256 pin before caching.
+
 ## Tests
 
 `tests/run_harness.sh` assembles a throwaway Godot project
 (harness + a copy of `addons/tork_editor`) under the cache dir
-and runs it headless (122 checks at last run): PCG/sequencer/
-ECS/module model logic, PCG preview evaluation, dock
-construction, and **click/press simulation** on every dock —
-button presses, runtime tick toggles saving the config, module
-filter, GraphEdit connect/disconnect/delete requests, param
-spinbox edits, timeline ruler scrub, key select/drag,
-double-click add-key, transport play/pause/stop with cue
-crossing, ECS refresh + entity filter, export/import buttons.
+and runs it headless (188 checks at last run): PCG/sequencer/
+ECS/module/terrain/render-settings/hub model logic, PCG
+preview evaluation, dock construction for all seven docks, and
+**click/press simulation** on every dock — button presses,
+runtime tick toggles saving the config, module filter,
+GraphEdit connect/disconnect/delete requests, param spinbox
+edits, timeline ruler scrub, key select/drag, double-click
+add-key, transport play/pause/stop with cue crossing, ECS
+refresh + entity filter, Hub lockfile refresh, terrain
+mouse + touch brush strokes with undo/redo/paint/grass/
+export/import/new-terrain, render preset buttons, XeSS and
+mobile-SDK validation refusals, SoundFont opt-in, settings
+save/load/reset, a 360px phone-width layout check, and
+export/import buttons.
 Set `GODOT=/path/to/godot` to override the binary.
 
 The docks were also rendered and screenshot-checked under Xvfb
-at desktop (1280×900) and narrow dock (440×900) widths, and
-the plugin loads in a headless editor run with all four docks.
+at desktop (1280×900) and phone (390×844) widths
+(`tests/run_screenshots.sh`, 14 shots, inspected visually),
+and the plugin script compiles/loads in the harness.
 What that does not prove: real mouse-drag feel on the canvas,
 dock dragging in a human editor session, and layout on a
 physical phone-sized editor window still want a human look.
@@ -271,8 +381,8 @@ a full editor reskin.
 
 ## Honest limits
 
-- Verified headless on Godot 4.8 (plugin loads in the editor
- with all four docks, harness checks pass — see
+- Verified headless on Godot 4.8 (all seven docks construct,
+ harness checks pass — see
  `tests/run_harness.sh`) plus Xvfb screenshots of each dock.
  Real drag interaction, dock dragging, the whole-editor theme
  opt-in, and phone-sized editor windows still want a human
@@ -282,10 +392,12 @@ a full editor reskin.
 - No live ECS bridge, no entity editing, no module build
  triggering from the editor. Compile-time changes stay a
  build-system action.
-- PCG/Sequencer JSON has no Rust loader yet (neither crate
- serialises); the docks author the interchange documents and
- mirror the Rust rules. PCG run preview is an editor mirror,
- not bit-identical Rust evaluation; sequencer preview is
- silent and fires no game events.
+- PCG/Sequencer/Terrain/Render-settings JSON has no Rust
+ loader yet (those crates do not serialise); the docks author
+ the interchange documents and mirror the Rust rules. PCG run
+ preview and terrain grass preview are editor mirrors, not
+ bit-identical Rust evaluation; sequencer preview is silent
+ and fires no game events; terrain has no GPU upload,
+ Terrain3D interop or 3D-viewport brush yet.
 - One project at a time: config and snapshot paths are
  per-project, as they should be.

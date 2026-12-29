@@ -2,7 +2,7 @@
 extends EditorPlugin
 ## TorkEngine editor customisation plugin.
 ##
-## Adds four docks and the Tork theme:
+## Adds seven docks and the Tork theme:
 ## - "Tork Modules" (left): two-tier module panel backed by
 ##   res://tork_modules.cfg. Runtime modules are live checkboxes;
 ##   compile-time backends are shown locked / needs rebuild.
@@ -15,6 +15,14 @@ extends EditorPlugin
 ##   tork_sequencer timeline JSON document (track lanes,
 ##   keyframe/cue drag, playhead scrub, transport preview with
 ##   crossed-cue listing, export).
+## - "Tork Terrain" (left): sculpt/paint brush panel over the
+##   tork_terrain model (modes/falloff/layers, stroke undo,
+##   grass preview, JSON interchange; mouse + touch).
+## - "Tork Render" (right): GI tier, Hillaire atmosphere,
+##   foliage, FSR/XeSS upscaling, SoundFont and accessibility
+##   settings with quality presets and live validation.
+## - "Tork Hub" (left): Module Hub lockfile/cache plan and
+##   Tork Store index browsing.
 ## - Theme: dark navy/orange (branding/logo.svg palette) applied
 ##   to both docks. Optionally applied to the whole editor base
 ##   control when project setting tork/editor/apply_theme_to_editor
@@ -31,18 +39,24 @@ const EcsInspector := preload("res://addons/tork_editor/src/ecs_inspector.gd")
 const PcgDock := preload("res://addons/tork_editor/src/pcg_dock.gd")
 const SequencerDock := preload("res://addons/tork_editor/src/sequencer_dock.gd")
 const HubDock := preload("res://addons/tork_editor/src/hub_dock.gd")
+const TerrainDock := preload("res://addons/tork_editor/src/terrain_dock.gd")
+const RenderSettingsDock := preload("res://addons/tork_editor/src/render_settings_dock.gd")
 const TorkTheme := preload("res://addons/tork_editor/src/tork_theme.gd")
 
 const SETTING_APPLY_TO_EDITOR := "tork/editor/apply_theme_to_editor"
 const SETTING_SNAPSHOT_PATH := "tork/ecs_snapshot_path"
 const SETTING_PCG_PATH := "tork/pcg_graph_path"
 const SETTING_SEQUENCER_PATH := "tork/sequencer_path"
+const SETTING_TERRAIN_PATH := "tork/terrain_path"
+const SETTING_RENDER_PATH := "tork/render_settings_path"
 
 var _module_panel: Control
 var _ecs_inspector: Control
 var _pcg_dock: Control
 var _sequencer_dock: Control
 var _hub_dock: Control
+var _terrain_dock: Control
+var _render_dock: Control
 var _previous_editor_theme: Theme
 var _applied_to_editor := false
 
@@ -71,13 +85,21 @@ func _enter_tree() -> void:
 	_hub_dock.theme = theme
 	add_control_to_dock(DOCK_SLOT_LEFT_UL, _hub_dock)
 
+	_terrain_dock = TerrainDock.new()
+	_terrain_dock.theme = theme
+	add_control_to_dock(DOCK_SLOT_LEFT_BL, _terrain_dock)
+
+	_render_dock = RenderSettingsDock.new()
+	_render_dock.theme = theme
+	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _render_dock)
+
 	if bool(ProjectSettings.get_setting(SETTING_APPLY_TO_EDITOR, false)):
 		var base := EditorInterface.get_base_control()
 		_previous_editor_theme = base.theme
 		base.theme = theme
 		_applied_to_editor = true
 
-	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS + Tork PCG + Tork Sequencer + Tork Hub docks.")
+	print("TorkEngine Editor plugin loaded: Tork Modules + Tork ECS + Tork PCG + Tork Sequencer + Tork Hub + Tork Terrain + Tork Render docks.")
 
 
 func _exit_tree() -> void:
@@ -105,6 +127,14 @@ func _exit_tree() -> void:
 		remove_control_from_docks(_hub_dock)
 		_hub_dock.queue_free()
 		_hub_dock = null
+	if _terrain_dock != null:
+		remove_control_from_docks(_terrain_dock)
+		_terrain_dock.queue_free()
+		_terrain_dock = null
+	if _render_dock != null:
+		remove_control_from_docks(_render_dock)
+		_render_dock.queue_free()
+		_render_dock = null
 
 
 func _get_plugin_name() -> String:
@@ -126,7 +156,9 @@ func _register_settings() -> void:
 	ProjectSettings.set_initial_value(SETTING_SNAPSHOT_PATH,
 		"res://tork_ecs_snapshot.json")
 	for path_setting in [[SETTING_PCG_PATH, "res://tork_pcg_graph.json"],
-			[SETTING_SEQUENCER_PATH, "res://tork_sequencer.json"]]:
+			[SETTING_SEQUENCER_PATH, "res://tork_sequencer.json"],
+			[SETTING_TERRAIN_PATH, "res://tork_terrain.json"],
+			[SETTING_RENDER_PATH, "res://tork_render_settings.json"]]:
 		if not ProjectSettings.has_setting(path_setting[0]):
 			ProjectSettings.set_setting(path_setting[0], path_setting[1])
 		ProjectSettings.set_initial_value(path_setting[0], path_setting[1])
