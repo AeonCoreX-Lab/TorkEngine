@@ -585,19 +585,24 @@ never default.
 - **Kira** — already-covered-by-`tork_synth` + libpd/SoLoud +
   Godot audio bus: interactive-music/DSP layer exists; Kira
   duplicates the audio-graph role.
-- **AccessKit** — queued: fits as the screen-reader bridge over
-  `tork_access` (localization/accessibility logic exists, platform
-  accessibility-tree exposure does not). Licence to verify from
-  source (expected MIT OR Apache-2.0); optional, editor + game UI.
+- **AccessKit** — done (Chunk C): screen-reader tree model in
+  `tork_access::a11y` (roles/labels/bounds/focus, validation)
+  with a real AccessKit 0.25 bridge behind the `accesskit`
+  feature (MIT OR Apache-2.0 verified from crate source;
+  optional, never default): `A11yTree::to_tree_update()` +
+  action-request mapping, unit-tested. Platform adapter
+  (winit/unix/windows/macos) wiring in editor/game UI queued.
 - **ASTC** — in-progress: `tork_basis` transcode ladder already
   targets ASTC (with BC7/ETC2) from Basis/KTX2; remaining work is
   cook-time ASTC encode quality/perf measurement on device.
 - **puffin** — already-covered-by-`tork_profile` + `tork_debugui`:
   Tracy-style zones/counters/Chrome-Trace export and the debug
   overlay exist; puffin duplicates the profiler role.
-- **sccache** — queued: fits CI/editor build caching (Rust + C++
-  Godot patch builds); licence to verify (expected Apache-2.0).
-  Build-time tool only, never shipped in games.
+- **sccache** — done (Chunk C): mozilla-actions/sccache-action
+  in module-tests + native-fluidsynth CI (GitHub Actions cache
+  backend, `RUSTC_WRAPPER=sccache`, `CARGO_INCREMENTAL=0`).
+  Build-time tool only, never shipped in games; editor C++
+  build caching remains a later step.
 
 ### Round 2
 - **Meshlets** — in-progress: `tork_meshlet` builds meshlet
