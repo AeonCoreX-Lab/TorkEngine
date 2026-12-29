@@ -166,10 +166,15 @@ any claim:
   the instance form is now dispatched on RenderingDevice
   (`tork_hiz::instance` + `gpu/tork_instancing_rd.gd`:
   frustum + Hi-Z cull, scan, deterministic indirect
-  compaction, lavapipe parity-asserted in CI). Queued:
-  LOD selection in the cull pass, meshlet-form dispatch,
-  scene-draw consumption of the indirect buffer, and measured
-  real-device frame-time proof.
+  compaction, lavapipe parity-asserted in CI). Scene-draw
+  consumption is wired (`gpu/tork_indirect_draw_rd.gd`: one
+  `draw_list_draw_indirect` over the compacted commands,
+  per-instance records fetched via visible IDs from the
+  BufferedVRAM consumer; demo scene draws into the scene
+  colour/depth, offscreen pixel counts asserted on lavapipe).
+  Queued: LOD selection in the cull pass, meshlet-form
+  dispatch, production material/lighting on the indirect path,
+  and measured real-device frame-time proof.
   Clustered lighting is NOT rebuilt: Godot Forward+ already
   owns it (see `docs/borealis-study.md`).
 - **Morph / reduced LOD**: morph-target LOD and aggressively
@@ -851,8 +856,12 @@ until the registry and a real-device run say so.
    moving = 126,933 upload bytes/frame vs 6.4 MB full (50.4x
    less; per-slot two-frame lag included). This is the data
    path the GPU-driven cull/indirect-draw item feeds from.
-   Remaining: RenderingDevice consumer wiring and real-GPU
-   frame-time measurement — no GPU claim until then.
+   RenderingDevice consumer wired (`gpu/tork_vram_rd.gd`:
+   slot-ring storage buffers, dirty-range `buffer_update`,
+   fence gating, budgeted plans, realloc; lavapipe readback +
+   indirect-draw pixel assertions in CI, demo scene draw
+   submitted every frame). Remaining: real-GPU frame-time
+   measurement — no performance claim until then.
 2. **Order-independent transparency tier (MLAB-style)**
    (RavEngine) — queued, optional tier. Moment-based layered
    transparency for foliage/water/glass-heavy scenes where
@@ -874,10 +883,13 @@ until the registry and a real-device run say so.
    plugin, not a second editor.
 
 ### Implement queue (in order)
-1. BufferedVRAM mirror (new item 1) — done in `tork_vram`;
-   RenderingDevice consumer + real-GPU measurement remain.
+1. BufferedVRAM mirror (new item 1) — done in `tork_vram`
+   with RenderingDevice consumer + indirect demo draw
+   (`gpu/tork_vram_rd.gd`, `gpu/tork_indirect_draw_rd.gd`,
+   lavapipe-asserted); real-GPU measurement remains.
 2. GPU-driven cull + depth pyramid + indirect dispatch
-   (merged item) on RenderingDevice, real-GPU measured.
+   (merged item) on RenderingDevice — cull/compaction/draw
+   wired and lavapipe-asserted; real-GPU measurement remains.
 3. `tork_gpu` resource-state/binding-by-frequency hardening +
    validation-clean CI gate (merged item).
 4. Explicit task graph over `tork_tasks` for ECS/render/audio
