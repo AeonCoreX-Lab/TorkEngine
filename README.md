@@ -180,8 +180,8 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. The registry holds **89 modules:
-85 integrated** (real implementation in this repo, tests passing),
+and default state. The registry holds **90 modules:
+86 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
 (Intel XeSS).
@@ -195,10 +195,10 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Character, animation & traversal | 9 | 9 | ozz-animation pipeline, learned motion matching, IK retargeting, quadruped locomotion, camera rig, parkour/grapple, qinggong, martial combat timing, kinesthetic combat |
 | AI, crowd & living world | 10 | 9 | LimboAI (addon), ORCA crowd, Detour-style tile navmesh, perception/EQS, living ecosystem, persistent world/encounters, social memory/bounty, witness/wanted AI, living ecology, base automation/creatures |
 | Networking & competitive | 4 | 4 | UDP transport (own implementation), rollback netcode, 128-tick competitive netcode, replay/observer/voice framing |
-| Audio, narrative & music | 6 | 5 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), interactive music, Ink runtime, Yarn Spinner (addon) |
+| Audio, narrative & music | 7 | 6 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), FluidSynth SoundFont (LGPL, dynamic opt-in, never default), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
 | Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
-| **Total** | **89** | **85** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+| **Total** | **90** | **86** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
 this repo. Where a module is currently a CPU reference or logic layer
