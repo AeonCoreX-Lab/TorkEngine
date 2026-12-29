@@ -12,7 +12,8 @@ now has a real compute shader + CompositorEffect dispatch in
 | ocean_evolve/ifft/assemble | tork_ocean | Tessendorf FFT, 8 dispatches | off (runtime toggle) |
 | deform_stamp | tork_deform | RG32F stamp queue API, bounding-box dispatch, validated/capped queue | off |
 | foliage_bend | tork_foliage | spring bend field (CPU-parity cell centres + smoothstep falloff) | on |
-| particle_integrate | tork_particle | GPU particles (gravity/drag/bend sway/hash respawn) | on |
+| particle_integrate | tork_particle | unified SoA GPU particles (full forces, curves, analytic collision, bend sway, hash respawn) | on |
+| atmosphere_sky | tork_postfx | Hillaire LUT builds (transmittance -> multi-scatter -> sky-view) on sun/parameter change; apply mode in self-test | off (`enable_atmosphere`) |
 | gi_update | tork_gi | legacy screen-space interval gather, half-res | off |
 | gi_voxelise | tork_gi | registered triangle mesh -> sparse SDF brick atlas | off (`enable_gi_cascade`) |
 | gi_probe_classify (per level) | tork_gi | probe relocation / deactivation from brick SDF | off |
@@ -197,13 +198,24 @@ data correctness, not real-GPU visual/performance proof.
  job prints `SIM_SELFTEST` from `debug_read_sim_stats()` —
  Hi-Z level count + coarsest/level-0 depth, bend max
  displacement (must be displaced yet within the clamp) +
- nonzero fraction, particle alive fraction + mean life, deform
- min height + max darken from the queued stamp — and CI
- asserts every value. Before this, these four passes only
- dispatched; nothing read their output back. Lavapipe is CPU
- Vulkan: wiring/data correctness, not real-GPU proof. The
+ nonzero fraction, particle alive fraction + mean remaining
+ life + lowest alive y (ground collision keeps it on/above
+ the contact surface), deform min height + max darken from
+ the queued stamp — and CI asserts every value. Lavapipe is
+ CPU Vulkan: wiring/data correctness, not real-GPU proof. The
  phone result below exercised the older pass set (including
  these passes at tier sizes) but did not read values back.
+- Particle SoA + atmosphere numeric parity: the same job's
+ `CHUNK2_SELFTEST` dispatches `particle_integrate` on the
+ locked fixture (ground/sphere bounce with restitution +
+ Coulomb friction, kill plane, full-force step with curl +
+ attractor, hash respawn) and `atmosphere_sky` LUT builds +
+ apply, asserting readback values against the Rust CPU
+ references (`tork_particle/tests/gpu_parity.rs`,
+ `tork_postfx/tests/atmosphere_gpu_parity.rs`) to float /
+ half-float tolerance. `ATMO_SELFTEST` additionally asserts
+ the harness-dispatched LUT texels. This is CPU-Vulkan data
+ correctness, not real-GPU visual/performance proof.
 - **Real-device proof (older pass set):** `examples/gpu_phone_test`
  runs the earlier pass set on a Redmi 15C through Godot's Mobile renderer (Forward
  Mobile, Vulkan RenderingDevice; desktop keeps Forward+ for
@@ -253,10 +265,15 @@ data correctness, not real-GPU visual/performance proof.
 - Ocean displacement/normal textures are exposed for material
  sampling; the demo does not draw an ocean surface yet.
 - Particles/bend/deform buffers exposed; render-side instancing
- in the demo is queued. The GPU particle integrator is a
- subset (gravity/drag/sway/respawn, interleaved 32-byte
- records); the CPU system's SoA descriptor layout, collision
- and full force set are not consumed by the shader yet. The
- bend buffer has no flatten channel (CPU field has one), and
- no cull shader consumes the Hi-Z pyramid yet — occlusion and
- indirect compaction remain CPU references in `tork_hiz`.
+ in the demo is queued. The GPU particle pool is fixed-size
+ respawn (no emission-rate accumulator; harness exports a
+ ground + one sphere collider, contract cap 16); mesh /
+ depth-buffer collision and particle-particle interaction do
+ not exist on either side. Atmosphere LUTs build in the
+ harness and apply is self-test-proven with synthetic linear
+ depth, but frame compositing awaits a linear-depth-km
+ conversion pass, and Earth parameters are compiled into the
+ shader (non-Earth sets CPU-only). The bend buffer has no
+ flatten channel (CPU field has one), and no cull shader
+ consumes the Hi-Z pyramid yet — occlusion and indirect
+ compaction remain CPU references in `tork_hiz`.

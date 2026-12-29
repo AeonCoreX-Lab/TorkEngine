@@ -34,6 +34,9 @@
 //!   multiple scattering, sky-view, aerial perspective) as a CPU
 //!   reference for `gpu/shaders/atmosphere_sky.glsl`; day-night
 //!   sky, sun disc composited separately, budget/full tiers.
+//! - [`atmosphere_gpu`]: dispatch contract (modes, bindings,
+//!   push constants, step counts) for the harness-dispatched
+//!   LUT builds + apply pass, lavapipe readback-asserted.
 //!
 //! ```rust
 //! use tork_postfx::cas::{sharpen, CasParams};
@@ -49,6 +52,7 @@
 #![forbid(unsafe_code)]
 
 pub mod atmosphere;
+pub mod atmosphere_gpu;
 pub mod cas;
 pub mod contact_shadow;
 pub mod mlab;

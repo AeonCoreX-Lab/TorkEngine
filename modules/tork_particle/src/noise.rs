@@ -1,16 +1,27 @@
 //! Deterministic value noise and a curl-ish flow field: the curl
 //! of a scalar potential gives divergence-free swirling motion for
 //! smoke/embers without clumping.
+//!
+//! The lattice hash is deliberately 32-bit integer arithmetic
+//! (wrapping multiplies + xorshift finaliser) so the GLSL port in
+//! `gpu/shaders/particle_integrate.glsl` reproduces it bit-for-bit
+//! with `uint` ops — CPU and GPU curl forces are the same field,
+//! not two similar ones. Only the low 32 bits of `seed` (folded
+//! with the high half) participate.
 
 fn hash3(x: i32, y: i32, z: i32, seed: u64) -> f32 {
-    let mut h = seed
-        ^ (x as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ (y as i64 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
-        ^ (z as i64 as u64).wrapping_mul(0x1656_6679_19E3_779F);
-    h ^= h >> 29;
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h ^= h >> 32;
-    (h >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0
+    let seed32 = (seed as u32) ^ ((seed >> 32) as u32);
+    let mut h = seed32
+        ^ (x as u32).wrapping_mul(0x9E37_79B1)
+        ^ (y as u32).wrapping_mul(0x85EB_CA77)
+        ^ (z as u32).wrapping_mul(0xC2B2_AE3D);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7FEB_352D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846C_A68B);
+    h ^= h >> 16;
+    // Top 24 bits -> [0, 1) exactly representable, then [-1, 1).
+    (h >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
 }
 
 fn smooth(t: f32) -> f32 {
@@ -22,8 +33,6 @@ pub fn value_noise(p: [f32; 3], seed: u64) -> f32 {
     let base = [p[0].floor(), p[1].floor(), p[2].floor()];
     let frac = [p[0] - base[0], p[1] - base[1], p[2] - base[2]];
     let (x0, y0, z0) = (base[0] as i32, base[1] as i32, base[2] as i32);
-    let mut result = 0.0f32;
-    // Trilinear interpolation over the 8 corners.
     let mut corners = [[0.0f32; 2]; 4];
     for dz in 0..2 {
         for dy in 0..2 {
@@ -41,12 +50,12 @@ pub fn value_noise(p: [f32; 3], seed: u64) -> f32 {
     }
     let front = rows[0] * (1.0 - sy) + rows[1] * sy;
     let back = rows[2] * (1.0 - sy) + rows[3] * sy;
-    result += front * (1.0 - sz) + back * sz;
-    result
+    front * (1.0 - sz) + back * sz
 }
 
 /// Curl-ish flow: finite-difference curl of a 3-component potential
 /// built from offset noise samples. Approximately divergence-free.
+/// The GLSL port uses the identical offsets, epsilon and hash.
 pub fn curl_flow(p: [f32; 3], scale: f32, seed: u64) -> [f32; 3] {
     let e = 0.1f32;
     let potential = |q: [f32; 3]| -> [f32; 3] {

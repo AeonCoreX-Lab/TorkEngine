@@ -7,6 +7,15 @@ extends RefCounted
 ## reference scene), each dispatched on the real RenderingDevice and
 ## read back with value assertions — dispatching without error
 ## is not proof the wiring produced the right data.
+## feedback, the unified SoA particle step (collision +
+## full forces + respawn) and the Hillaire atmosphere LUT
+## builds + apply, each dispatched on the real
+## RenderingDevice and read back with numeric assertions
+## against the Rust CPU references (fixture values locked in
+## modules/tork_particle/tests/gpu_parity.rs and
+## modules/tork_postfx/tests/atmosphere_gpu_parity.rs) —
+## dispatching without error is not proof the wiring
+## produced the right data.
 ##
 ## Run on the render thread. Returns a report dictionary;
 ## `ok` is true only when every assertion held. This proves
@@ -27,6 +36,8 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_vat(rd, report)
 	_test_impostor(rd, report)
 	_test_instancing(rd, report)
+	_test_particle_soa(rd, report)
+	_test_atmosphere(rd, report)
 	report["ok"] = (report["failures"] as Array).is_empty()
 	return report
 
@@ -343,3 +354,268 @@ static func _test_instancing(rd: RenderingDevice, report: Dictionary) -> void:
 	inst.shutdown()
 	report["instancing_ok"] = \
 			(report["failures"] as Array).size() == failures_before
+static func _close(report: Dictionary, actual: float, expected: float,
+		tol: float, label: String) -> void:
+	_check(report, absf(actual - expected) <= tol,
+			"%s actual=%f expected=%f" % [label, actual, expected])
+
+
+static func _buf_vec4(data: PackedByteArray, index: int) -> Vector4:
+	return Vector4(data.decode_float(index * 16),
+			data.decode_float(index * 16 + 4),
+			data.decode_float(index * 16 + 8),
+			data.decode_float(index * 16 + 12))
+
+
+## 208-byte particle uniform block (descriptor::pack_uniforms)
+## for the parity fixture: emitter (0,0.5,0) up, speed 2.2,
+## spread 0.35, lifetime 3.5 jitter 0.4, start size 0.2,
+## seed 42, capacity 4, 3 colliders, size curve constant 1,
+## alpha fade-in-out.
+static func _particle_uniforms(dt: float, time: float, gravity: Vector3,
+		drag: float, wind: Vector3, curl_strength: float,
+		attractor_on: bool, respawn: bool) -> PackedByteArray:
+	return PackedFloat32Array([
+		0.0, 0.5, 0.0, 0.0,
+		0.0, 1.0, 0.0, 2.2,
+		gravity.x, gravity.y, gravity.z, drag,
+		wind.x, wind.y, wind.z, curl_strength,
+		0.0, 4.0, 0.0, 2.0 if attractor_on else 0.0,
+		3.5, 0.4, 0.2, 0.35,
+		dt, time, 42.0, 4.0,
+		0.5, 1.0 if attractor_on else 0.0, 42.0, 0.0,
+		0.0, 0.33, 0.66, 1.0,
+		1.0, 1.0, 1.0, 1.0,
+		0.0, 0.2, 0.7, 1.0,
+		0.0, 1.0, 1.0, 0.0,
+		0.5, 3.0, 1.0 if respawn else 0.0, 0.0,
+	]).to_byte_array()
+
+
+## Unified SoA particle step vs the Rust fixture: A) force-free
+## ground/sphere bounce + kill plane, B) full forces (gravity,
+## drag, wind, curl, attractor) on the free particle,
+## C) hash respawn of the killed slot.
+static func _test_particle_soa(rd: RenderingDevice, report: Dictionary) -> void:
+	var shader := TorkRdCommon.compile_compute(rd,
+			"res://shaders/particle_integrate.glsl")
+	_check(report, shader.is_valid(), "particle shader compile")
+	if not shader.is_valid():
+		return
+	var pipeline := rd.compute_pipeline_create(shader)
+	var pos_data := PackedFloat32Array([
+		0.0, 0.11, 0.0, 0.2, 1.13, 2.0, 0.0, 0.2,
+		0.3, 2.7, 1.1, 0.2, -1.85, 3.0, 0.0, 0.2])
+	var vel_data := PackedFloat32Array([
+		2.0, -4.0, 0.0, 0.0, -4.0, 0.0, 0.0, 0.0,
+		0.5, 0.0, -0.25, 0.0, -10.0, 0.0, 0.0, 0.0])
+	var meta_data := PackedFloat32Array([
+		10.0, 0.0, 0.25, 0.0, 10.0, 0.0, 0.5, 0.0,
+		10.0, 0.0, 0.75, 0.0, 10.0, 0.0, 0.125, 0.0])
+	var collider_data := PackedFloat32Array([
+		0.0, 0.0, 0.5, 0.25, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0,
+		1.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+		0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, -2.0, 0.0, 0.0, 0.0, 0.0])
+	var pos_buf := rd.storage_buffer_create(64, pos_data.to_byte_array())
+	var vel_buf := rd.storage_buffer_create(64, vel_data.to_byte_array())
+	var meta_buf := rd.storage_buffer_create(64, meta_data.to_byte_array())
+	var bend_buf := rd.storage_buffer_create(16)
+	var collider_buf := rd.storage_buffer_create(144,
+			collider_data.to_byte_array())
+	var uniform_buf := rd.uniform_buffer_create(208)
+	var uniform_set := rd.uniform_set_create([
+		TorkRdCommon.uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, pos_buf),
+		TorkRdCommon.uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, vel_buf),
+		TorkRdCommon.uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, meta_buf),
+		TorkRdCommon.uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, bend_buf),
+		TorkRdCommon.uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, collider_buf),
+		TorkRdCommon.uniform(5, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, uniform_buf),
+	], shader, 0)
+	_check(report, uniform_set.is_valid(), "particle uniform set")
+	var push := PackedFloat32Array([1.0, 1.0, 0.0, 0.0, 1.0, 3.0]).to_byte_array()
+	var dispatch := func(uniforms: PackedByteArray) -> void:
+		rd.buffer_update(uniform_buf, 0, 208, uniforms)
+		TorkRdCommon.dispatch(rd, pipeline, uniform_set,
+				Vector3i(1, 1, 1), push, true)
+	# A) force-free collision step.
+	dispatch.call(_particle_uniforms(0.01, 0.0, Vector3.ZERO, 0.0,
+			Vector3.ZERO, 0.0, false, false))
+	var pos := rd.buffer_get_data(pos_buf)
+	var vel := rd.buffer_get_data(vel_buf)
+	var meta := rd.buffer_get_data(meta_buf)
+	_close(report, _buf_vec4(pos, 0).x, 0.005, 0.0002, "particle ground x")
+	_close(report, _buf_vec4(pos, 0).y, 0.1, 0.0002, "particle ground y")
+	_close(report, _buf_vec4(vel, 0).x, 0.5, 0.0002, "particle ground vx friction")
+	_close(report, _buf_vec4(vel, 0).y, 2.0, 0.0002, "particle ground vy restitution")
+	_close(report, _buf_vec4(pos, 1).x, 1.1, 0.0002, "particle sphere x")
+	_close(report, _buf_vec4(vel, 1).x, 4.0, 0.0002, "particle sphere vx elastic")
+	_close(report, _buf_vec4(pos, 2).x, 0.305, 0.0002, "particle free x")
+	_close(report, _buf_vec4(meta, 2).y, 0.005, 0.0002, "particle alpha curve")
+	_check(report, _buf_vec4(meta, 3).y == 0.0
+			and _buf_vec4(vel, 3).w >= 10.0, "particle kill plane dead")
+	# B) full forces.
+	dispatch.call(_particle_uniforms(1.0 / 60.0, 0.0,
+			Vector3(0.0, -9.8, 0.0), 0.1, Vector3(1.0, 0.0, 0.5),
+			3.0, true, false))
+	pos = rd.buffer_get_data(pos_buf)
+	vel = rd.buffer_get_data(vel_buf)
+	var b_pos := _buf_vec4(pos, 2)
+	var b_vel := _buf_vec4(vel, 2)
+	_close(report, b_pos.x, 0.3136194, 0.0005, "particle forces pos x")
+	_close(report, b_pos.y, 2.6965263, 0.0005, "particle forces pos y")
+	_close(report, b_pos.z, 1.0936271, 0.0005, "particle forces pos z")
+	_close(report, b_vel.x, 0.51716375, 0.0005, "particle forces vel x")
+	_close(report, b_vel.y, -0.20841946, 0.0005, "particle forces vel y")
+	_close(report, b_vel.z, -0.23237064, 0.0005, "particle forces vel z")
+	report["particle_b_pos"] = b_pos
+	# C) respawn the killed slot.
+	dispatch.call(_particle_uniforms(0.016, 1.0, Vector3.ZERO, 0.0,
+			Vector3.ZERO, 0.0, false, true))
+	pos = rd.buffer_get_data(pos_buf)
+	vel = rd.buffer_get_data(vel_buf)
+	meta = rd.buffer_get_data(meta_buf)
+	var c_pos := _buf_vec4(pos, 3)
+	var c_vel := _buf_vec4(vel, 3)
+	var c_meta := _buf_vec4(meta, 3)
+	_close(report, c_pos.x, 0.0, 0.0002, "particle respawn x")
+	_close(report, c_pos.y, 0.5, 0.0002, "particle respawn y")
+	_close(report, c_vel.x, -0.31750578, 0.0005, "particle respawn vx")
+	_close(report, c_vel.y, 2.4215093, 0.0005, "particle respawn vy")
+	_close(report, c_vel.z, -0.651888, 0.0005, "particle respawn vz")
+	_close(report, c_meta.x, 4.5770626, 0.0005, "particle respawn lifetime")
+	_close(report, c_meta.z, 0.814048, 0.0005, "particle respawn seed")
+	for rid in [uniform_set, pos_buf, vel_buf, meta_buf, bend_buf,
+			collider_buf, uniform_buf, pipeline, shader]:
+		TorkRdCommon.free_rid(rd, rid)
+
+
+static func _atmo_push(size: Vector2i, mode: float, forward: Vector3,
+		up: Vector3) -> PackedByteArray:
+	# Sun elevation 60 degrees azimuth 0, altitude 0, intensity 10.
+	return PackedFloat32Array([
+		float(size.x), float(size.y), mode, 0.0,
+		0.0, 0.86602545, 0.5, 10.0,
+		0.0, 0.0, 0.0, 0.0,
+		1.0, 0.0, 0.0, 0.7673,
+		up.x, up.y, up.z, 1.0,
+		forward.x, forward.y, forward.z, 0.0,
+	]).to_byte_array()
+
+
+static func _texel_half(data: PackedByteArray, width: int,
+		x: int, y: int) -> Vector3:
+	var idx := (y * width + x) * 8
+	return Vector3(data.decode_half(idx), data.decode_half(idx + 2),
+			data.decode_half(idx + 4))
+
+
+## Hillaire LUT builds (transmittance -> multi-scatter ->
+## sky-view) + apply, vs the Rust fixture texels.
+static func _test_atmosphere(rd: RenderingDevice, report: Dictionary) -> void:
+	var shader := TorkRdCommon.compile_compute(rd,
+			"res://shaders/atmosphere_sky.glsl")
+	_check(report, shader.is_valid(), "atmosphere shader compile")
+	if not shader.is_valid():
+		return
+	var pipeline := rd.compute_pipeline_create(shader)
+	var half := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	var dummy := TorkRdCommon.make_texture(rd, 1, 1, half)
+	var trans := TorkRdCommon.make_texture(rd, 128, 32, half)
+	var multi := TorkRdCommon.make_texture(rd, 16, 16, half)
+	var sky := TorkRdCommon.make_texture(rd, 96, 48, half)
+	var builds := [
+		[0.0, Vector2i(128, 32), trans],
+		[3.0, Vector2i(16, 16), multi],
+		[1.0, Vector2i(96, 48), sky],
+	]
+	for build in builds:
+		var mode: float = build[0]
+		var size: Vector2i = build[1]
+		var target: RID = build[2]
+		var uniform_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, dummy),
+			TorkRdCommon.uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 1.0 else sky),
+			TorkRdCommon.uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, dummy),
+			TorkRdCommon.uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, target),
+			TorkRdCommon.uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 0.0 else trans),
+			TorkRdCommon.uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 3.0 else multi),
+		], shader, 0)
+		_check(report, uniform_set.is_valid(),
+				"atmosphere uniform set mode %f" % mode)
+		TorkRdCommon.dispatch(rd, pipeline, uniform_set,
+				TorkRdCommon.groups_for(Vector3i(size.x, size.y, 1),
+						Vector3i(8, 8, 1)),
+				_atmo_push(size, mode, Vector3(0, 0, -1), Vector3.UP), true)
+		rd.free_rid(uniform_set)
+	var trans_data := rd.texture_get_data(trans, 0)
+	var zenith := _texel_half(trans_data, 128, 127, 0)
+	_close(report, zenith.x, 0.9517961, 0.003, "atmo trans zenith r")
+	_close(report, zenith.y, 0.8875572, 0.003, "atmo trans zenith g")
+	_close(report, zenith.z, 0.801568, 0.003, "atmo trans zenith b")
+	var horizon := _texel_half(trans_data, 128, 64, 0)
+	_close(report, horizon.x, 0.25999326, 0.003, "atmo trans horizon r")
+	_close(report, horizon.y, 0.045278605, 0.003, "atmo trans horizon g")
+	_close(report, horizon.z, 0.0013354972, 0.002, "atmo trans horizon b")
+	var below := _texel_half(trans_data, 128, 0, 0)
+	_check(report, below.length() < 0.001, "atmo trans below horizon zero")
+	var multi_data := rd.texture_get_data(multi, 0)
+	var ms_day := _texel_half(multi_data, 16, 14, 0)
+	_close(report, ms_day.x, 0.43619087, 0.005, "atmo ms day r")
+	_close(report, ms_day.y, 0.4905972, 0.005, "atmo ms day g")
+	_close(report, ms_day.z, 0.5930531, 0.005, "atmo ms day b")
+	var sky_data := rd.texture_get_data(sky, 0)
+	var sky_zenith := _texel_half(sky_data, 96, 0, 47)
+	_close(report, sky_zenith.x, 0.07878821, 0.005, "atmo sky zenith r")
+	_close(report, sky_zenith.y, 0.1609063, 0.005, "atmo sky zenith g")
+	_close(report, sky_zenith.z, 0.35576013, 0.005, "atmo sky zenith b")
+	var sky_horizon := _texel_half(sky_data, 96, 0, 24)
+	_close(report, sky_horizon.x, 0.9040388, 0.01, "atmo sky horizon r")
+	_close(report, sky_horizon.z, 1.1559962, 0.01, "atmo sky horizon b")
+	report["atmo_sky_zenith"] = sky_zenith
+	# Apply: 1x1 sky (depth 0, forward zenith) and 1x1 aerial
+	# (depth 10 km, forward horizontal toward sun azimuth,
+	# scene grey 0.5).
+	var scene_data := PackedByteArray()
+	scene_data.resize(8)
+	scene_data.encode_half(0, 0.5)
+	scene_data.encode_half(2, 0.5)
+	scene_data.encode_half(4, 0.5)
+	scene_data.encode_half(6, 1.0)
+	var scene := TorkRdCommon.make_texture(rd, 1, 1, half, scene_data)
+	var work := TorkRdCommon.make_texture(rd, 1, 1, half)
+	var apply_cases := [
+		[0.0, Vector3.UP, Vector3(0, 0, -1),
+				Vector3(0.07878821, 0.1609063, 0.35576013), "sky"],
+		[10.0, Vector3(0, 0, 1), Vector3.UP,
+				Vector3(0.5464244, 0.59296906, 0.70367634), "aerial"],
+	]
+	for apply_case in apply_cases:
+		var depth_data := PackedFloat32Array([apply_case[0]]).to_byte_array()
+		var depth := TorkRdCommon.make_texture(rd, 1, 1,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT, depth_data)
+		var uniform_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, scene),
+			TorkRdCommon.uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE, sky),
+			TorkRdCommon.uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+			TorkRdCommon.uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, work),
+			TorkRdCommon.uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE, trans),
+			TorkRdCommon.uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE, multi),
+		], shader, 0)
+		TorkRdCommon.dispatch(rd, pipeline, uniform_set, Vector3i.ONE,
+				_atmo_push(Vector2i.ONE, 2.0, apply_case[1], apply_case[2]),
+				true)
+		rd.free_rid(uniform_set)
+		rd.free_rid(depth)
+		var colour := _texel_half(rd.texture_get_data(work, 0), 1, 0, 0)
+		var expected: Vector3 = apply_case[3]
+		_close(report, colour.x, expected.x, 0.01,
+				"atmo apply %s r" % apply_case[4])
+		_close(report, colour.y, expected.y, 0.01,
+				"atmo apply %s g" % apply_case[4])
+		_close(report, colour.z, expected.z, 0.01,
+				"atmo apply %s b" % apply_case[4])
+	for rid in [dummy, trans, multi, sky, scene, work, pipeline, shader]:
+		TorkRdCommon.free_rid(rd, rid)

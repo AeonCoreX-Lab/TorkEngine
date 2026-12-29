@@ -34,6 +34,7 @@ func _ready() -> void:
 	_effect.enable_gi_cascade = true
 	_effect.enable_ssgi = true
 	_effect.enable_postfx = true
+	_effect.enable_atmosphere = true
 	_register_gi_mesh()
 	_effect.enable_upscale_fsr = true
 	if _selftest:
@@ -192,11 +193,20 @@ func _report_brixel() -> void:
 	# queued deform stamp depressed + darkened the field), not
 	# merely dispatched without errors.
 	var sim: Dictionary = _effect.debug_read_sim_stats()
-	print("SIM_SELFTEST hiz_levels=%d hiz_coarsest=%f hiz_level0_max=%f bend_max=%f bend_nonzero=%f particle_alive=%f particle_life=%f deform_min=%f deform_darken=%f" % [
+	print("SIM_SELFTEST hiz_levels=%d hiz_coarsest=%f hiz_level0_max=%f bend_max=%f bend_nonzero=%f particle_alive=%f particle_life=%f deform_min=%f deform_darken=%f particle_min_y=%f" % [
 			sim["hiz_levels"], sim["hiz_coarsest"], sim["hiz_level0_max"],
 			sim["bend_max_displacement"], sim["bend_nonzero_fraction"],
 			sim["particle_alive_fraction"], sim["particle_mean_life"],
-			sim["deform_min_height"], sim["deform_max_darken"]])
+			sim["deform_min_height"], sim["deform_max_darken"],
+			sim["particle_min_y"]])
+	# Hillaire LUTs built by the harness dispatch (sun/parameter
+	# change only): readback texels vs the CPU fixture.
+	var atmo: Dictionary = _effect.debug_read_atmosphere_stats()
+	var trans_zenith: Vector3 = atmo["trans_zenith"]
+	var sky_zenith: Vector3 = atmo["sky_zenith"]
+	print("ATMO_SELFTEST builds=%d trans_zenith=%f,%f,%f sky_zenith=%f,%f,%f sky_mean=%f" % [
+			atmo["builds"], trans_zenith.x, trans_zenith.y, trans_zenith.z,
+			sky_zenith.x, sky_zenith.y, sky_zenith.z, atmo["sky_mean"]])
 	# Chunk-3 wiring (PSO cache, texture streaming, VAT/impostor
 	# baking, mip feedback): dispatch + readback assertions.
 	var rd := RenderingServer.get_rendering_device()
@@ -215,3 +225,9 @@ func _report_brixel() -> void:
 				% [str(report["ok"]), str(report["failures"]),
 				int(report.get("pso_hits", 0))]
 				+ "impostor_covered=%d" % int(report.get("impostor_covered", 0)))
+		# Chunk-2 wiring (unified SoA particles + collision,
+		# Hillaire LUT dispatch) is asserted inside the same
+		# self-test run; surface it under its own line so CI
+		# can fail on it independently.
+		print("CHUNK2_SELFTEST ok=%s failures=%s" % [
+				str(report["ok"]), str(report["failures"])])

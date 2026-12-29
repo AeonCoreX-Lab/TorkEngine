@@ -674,9 +674,11 @@ never default.
   pass in `tork_postfx` (inactive since 2025-10-05, see audit
   below). Status: implemented — transmittance /
   multiple-scattering / sky-view LUTs + aerial perspective
-  CPU reference with tests, `atmosphere_sky.glsl` compute
-  shader compile-verified; harness dispatch + real-GPU proof
-  still owed. See `docs/atmosphere-flora-audio-upscale.md`.
+  CPU reference with tests, `atmosphere_sky.glsl` harness-
+  dispatched (LUT builds on sun/parameter change) with
+  lavapipe readback asserted against the CPU fixture;
+  real-GPU proof and frame compositing still owed. See
+  `docs/atmosphere-flora-audio-upscale.md`.
 - **OpenVDB / NanoVDB** — queued: optional compile-time volume
   tier (clouds/fog/destruction volumes) beside `tork_fluid`.
   Licence to verify from source before integration; never

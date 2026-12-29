@@ -52,17 +52,26 @@ of Fuzzy Objects", ACM Transactions on Graphics 2(2), 1983
  bind pose, skinning matrices (`world * inverse(bind)`), up to
  4 weighted influences per vertex, linear-blend skinning, and a
  grid-mesh generator with triangulation for deformable sprites.
-- **Compute descriptor + packing** (`descriptor`): the exact
- GPU data contract, packable and tested today even though no
- shader is dispatched yet — three vec4 SoA storage buffers
+- **Unified GPU contract** (`descriptor` + `gpu_step`): one
+ layout both sides consume — three vec4 SoA storage buffers
  (bindings 0/1/2, 16-byte stride: position+size, velocity+age,
- lifetime/alpha/seed/pad), workgroup size and dispatch groups,
- and a 128-byte uniform block (eight vec4s mirroring
- emitter+forces, incl. curl scale and attractor flag).
- `pack_buffer` / `pack_all` write little-endian f32 bytes,
- optionally in sorted index order so the uploaded buffer is
- already back-to-front; `pack_uniforms` writes the uniform
- block. Byte offsets are asserted in tests.
+ lifetime/alpha/seed/pad), the foliage bend field (binding 3),
+ analytic collider records (binding 4, 48 bytes each, max 16,
+ `pack_colliders`), and a 208-byte uniform block (binding 5,
+ thirteen vec4s mirroring emitter+forces+curves+step
+ parameters, `pack_uniforms`). `gpu/shaders/
+ particle_integrate.glsl` integrates that pool in place with
+ the full force set, lifetime curves, bend sway and
+ continuous collision; `gpu_step::step_packed` is the CPU
+ reference for the packed pool and tracks
+ `ParticleSystem::update` particle-for-particle (parity test,
+ 120 steps, full forces + ground/sphere/container/kill
+ colliders). The 32-bit noise/respawn hashes are bit-identical
+ in Rust and GLSL. `pack_buffer` / `pack_all` write
+ little-endian f32 bytes, optionally in sorted index order so
+ the uploaded buffer is already back-to-front. Byte offsets
+ are asserted in tests; the lavapipe self-test dispatches the
+ shader on the locked fixture and asserts readback values.
 
 ## Bench, this VM (AMD EPYC, 1.5 shared CPUs, neighbour load
 varies): `cargo run --release --example bench`, 100,000
@@ -80,13 +89,14 @@ integrator in `gpu/` is for.
 
 ## Honest limits
 
-Particles run on **CPU**, single-threaded, in this crate. The
-GPU integrator (`gpu/shaders/particle_integrate.glsl`, harness
-dispatched, lavapipe readback-asserted in CI) covers
-gravity/drag/bend-sway/hash-respawn over an interleaved
-32-byte record; it does not consume `descriptor`'s SoA staging
-layout, and GPU collision/forces beyond that subset are
-queued. Collision is analytic planes/spheres only: no
+The CPU system in this crate is single-threaded. The GPU pool
+is a fixed-size respawn pool: no emission-rate accumulator
+(pool size is the emission budget), dead slots respawn from
+the emitter instead of swap-removing, and respawn randomness
+mirrors the CPU spawn distribution, not its RNG sequence.
+Harness exports expose a ground plane + one sphere/container
+collider; the shader/CPU contract accepts any list up to 16.
+Collision is analytic planes/spheres only: no
 mesh or depth-buffer collision, no particle-particle
 interaction, no sub-emitters (death/collision spawning into
 another system). Curl flow is a finite-difference approximation,
@@ -96,7 +106,7 @@ sharp bends) and parents must precede children in the bone list.
 
 ## Tests
 
-19 tests: `cargo test --release` — emission rate/burst/capacity,
+25 tests: `cargo test --release` — emission rate/burst/capacity,
 lifetime death, gravity and drag, lifetime curves, determinism
 with curl forces, noise bounds and curl flow, ribbon
 taper/age-out/spacing, bind-pose identity and rotated skinning
@@ -106,5 +116,8 @@ descriptor math, plane bounce restitution + Coulomb friction
 bounce + containment, continuous collision (no tunnelling
 through plane/sphere, offset miss), kill/stick responses,
 back-to-front sorting with tie-break and SoA-consistent
-permutation, GPU buffer + uniform packing byte contracts,
-collision determinism with grounded invariant.
+permutation, GPU buffer + uniform + collider packing byte
+contracts, collision determinism with grounded invariant,
+packed-pool parity against the CPU system, bend sway,
+respawn pool semantics, canonical noise hash values, and the
+lavapipe fixture values.

@@ -160,9 +160,14 @@ fn affine_inverse_and_grid_mesh() {
 #[test]
 fn compute_descriptor_contract() {
     let desc = ComputeDescriptor::for_system(10_000, &Emitter::default(), &Forces::default());
-    assert_eq!(desc.dispatch_groups(), 40); // ceil(10000/256)
-    assert_eq!(desc.buffers.len(), 3);
-    assert_eq!(desc.total_buffer_bytes(), 3 * 16 * 10_000);
+    assert_eq!(desc.dispatch_groups(), 157); // ceil(10000/64)
+    assert_eq!(desc.buffers.len(), 4); // 3 SoA + colliders
+    assert_eq!(desc.staging_buffer_bytes(), 3 * 16 * 10_000);
+    assert_eq!(
+        desc.total_buffer_bytes(),
+        3 * 16 * 10_000 + MAX_GPU_COLLIDERS * 48
+    );
+    assert_eq!(desc.uniform_bytes, UNIFORM_BYTES);
     assert!(!desc.uniform_layout().is_empty());
 }
 
@@ -332,8 +337,8 @@ fn gpu_buffer_packing_contract() {
     ps.pos[1] = [7.0, 8.0, 9.0];
 
     let desc = ComputeDescriptor::for_system(4, &emitter, &Forces::default());
-    assert_eq!(desc.total_buffer_bytes(), 3 * 16 * 4);
-    let mut staging = vec![0u8; desc.total_buffer_bytes()];
+    assert_eq!(desc.staging_buffer_bytes(), 3 * 16 * 4);
+    let mut staging = vec![0u8; desc.staging_buffer_bytes()];
     assert_eq!(pack_all(&desc, &ps, None, &mut staging), 2);
     // PositionSize region (binding 0): slot 0 then slot 1.
     assert_eq!(decode_f32(&staging, 0), 1.0);
@@ -381,8 +386,20 @@ fn gpu_uniform_packing_contract() {
         curl_scale: 0.5,
         attractor: Some(([4.0, 5.0, 6.0], 7.0)),
     };
-    let bytes = pack_uniforms(&emitter, &forces, 0.016, 1.5, 0x123_4567, 1000);
-    assert_eq!(bytes.len(), 128);
+    let params = UniformParams {
+        dt: 0.016,
+        time: 1.5,
+        seed: 0x123_4567,
+        capacity: 1000,
+        size_curve: Curve::constant(1.0),
+        alpha_curve: Curve::fade_in_out(),
+        collision_radius_scale: 0.5,
+        collider_count: 3,
+        respawn: true,
+        sway: 2.0,
+    };
+    let bytes = pack_uniforms(&emitter, &forces, &params);
+    assert_eq!(bytes.len(), UNIFORM_BYTES);
     assert_eq!(decode_f32(&bytes, 0), 1.0); // emitter pos x
     assert_eq!(decode_f32(&bytes, 3), 10.0); // rate
     assert_eq!(decode_f32(&bytes, 7), 3.0); // speed
@@ -395,9 +412,21 @@ fn gpu_uniform_packing_contract() {
     assert_eq!(decode_f32(&bytes, 27), 1000.0); // capacity
     assert_eq!(decode_f32(&bytes, 28), 0.5); // curl scale
     assert_eq!(decode_f32(&bytes, 29), 1.0); // attractor on
+    assert_eq!(decode_f32(&bytes, 30), (0x4567) as f32); // seed lo16
+    assert_eq!(decode_f32(&bytes, 31), (0x123) as f32); // seed hi16
+    // Curves: size constant 1 (t then v), alpha fade keys.
+    assert_eq!(decode_f32(&bytes, 32), 0.0);
+    assert_eq!(decode_f32(&bytes, 36), 1.0);
+    assert_eq!(decode_f32(&bytes, 41), 0.2); // alpha t1
+    assert_eq!(decode_f32(&bytes, 45), 1.0); // alpha v1
+    // Misc: radius scale, collider count, respawn, sway.
+    assert_eq!(decode_f32(&bytes, 48), 0.5);
+    assert_eq!(decode_f32(&bytes, 49), 3.0);
+    assert_eq!(decode_f32(&bytes, 50), 1.0);
+    assert_eq!(decode_f32(&bytes, 51), 2.0);
 
     let no_attractor = Forces { attractor: None, ..forces };
-    let bytes = pack_uniforms(&emitter, &no_attractor, 0.016, 0.0, 0, 1);
+    let bytes = pack_uniforms(&emitter, &no_attractor, &params);
     assert_eq!(decode_f32(&bytes, 16), 0.0);
     assert_eq!(decode_f32(&bytes, 29), 0.0, "attractor flag off");
 }

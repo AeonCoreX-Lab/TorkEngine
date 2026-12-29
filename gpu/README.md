@@ -35,10 +35,20 @@ through a `CompositorEffect`.
  (mirrors `tork_foliage`): persistent per-cell displacement +
  spring velocity, up to 8 interactors with radial falloff,
  damped-spring recovery. Buffer exposed via `get_bend_buffer`.
-- `shaders/particle_integrate.glsl` — GPU particle integration
- (mirrors `tork_particle`): gravity/drag, sway sampled from the
- foliage bend field (hence the barrier before it), deterministic
- hash respawn. Buffer exposed via `get_particle_buffer`.
+- `shaders/particle_integrate.glsl` — GPU particle step
+ (mirrors `tork_particle`): unified SoA pool
+ (position+size / velocity+age / lifetime-alpha-seed),
+ full force set, lifetime curves, analytic collision
+ (ground/sphere/container/stick/kill), sway sampled from the
+ foliage bend field (hence the barrier before it),
+ deterministic hash respawn. Buffers exposed via
+ `get_particle_buffer` / `get_particle_buffers`.
+- `shaders/atmosphere_sky.glsl` — Hillaire atmosphere LUTs
+ (mirrors `tork_postfx::atmosphere`): transmittance,
+ multi-scatter and sky-view builds dispatched by the harness
+ on sun/parameter change (`enable_atmosphere`), plus an
+ apply mode (aerial perspective + sky + sun disc) proven in
+ the self-test. LUTs exposed via `get_atmosphere_luts`.
 - `shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
  `gi_cascade.glsl`, `gi_cascade_sample.glsl` — mesh voxelisation
  into sparse SDF bricks, probe classification/relocation,

@@ -11,22 +11,26 @@
 //!
 //! GPU wiring: `gpu/shaders/particle_integrate.glsl` (dispatched
 //! by `gpu/tork_gpu_harness.gd`, lavapipe readback-asserted in
-//! CI) integrates an interleaved 32-byte-per-particle buffer
-//! (pos_life + vel_size) with gravity/drag, foliage bend-field
-//! sway and hash respawn. That is a deliberately smaller GPU
-//! subset: `descriptor`'s three-buffer SoA packing contract is
-//! the CPU staging layout for the full force/collision system
-//! and does NOT match the harness shader layout byte-for-byte;
-//! unifying them is queued. Collision is analytic
+//! CI) integrates the same three-buffer SoA layout `descriptor`
+//! packs — position+size, velocity+age, lifetime/alpha/seed —
+//! with the full force set, lifetime curves, foliage bend sway
+//! and analytic collision (up to `MAX_GPU_COLLIDERS` colliders),
+//! mirroring `gpu_step::step_packed`, the CPU reference for the
+//! packed pool. One layout, one step definition, both sides.
+//! Pool semantics: dead GPU slots respawn from the emitter
+//! (hash-seeded) instead of swap-removing; there is no emission
+//! rate accumulator on GPU. Collision is analytic
 //! planes/spheres only (no mesh/depth-buffer collision, no
 //! particle-particle interaction, no sub-emitters). Curl flow
-//! is a finite-difference approximation, not true curl noise.
-//! Ribbons are camera-facing strips (no twist/roll control).
-//! 2D skinning is linear-blend (volume loss at sharp bends),
-//! parents must precede children in the bone list.
+//! is a finite-difference approximation, not true curl noise,
+//! but the 32-bit lattice hash makes CPU and GPU fields
+//! identical. Ribbons are camera-facing strips (no twist/roll
+//! control). 2D skinning is linear-blend (volume loss at sharp
+//! bends), parents must precede children in the bone list.
 
 pub mod collision;
 pub mod descriptor;
+pub mod gpu_step;
 pub mod noise;
 pub mod particle;
 pub mod ribbon;
@@ -35,8 +39,10 @@ pub mod sort;
 
 pub use collision::{Collider, ColliderShape, CollisionOutcome, CollisionResponse};
 pub use descriptor::{
-    pack_all, pack_buffer, pack_uniforms, BufferDesc, BufferKind, ComputeDescriptor,
+    pack_all, pack_buffer, pack_colliders, pack_push_constants, pack_uniforms, BufferDesc,
+    BufferKind, ComputeDescriptor, PackError, UniformParams, MAX_GPU_COLLIDERS, UNIFORM_BYTES,
 };
+pub use gpu_step::{respawn_hash, step_packed, BendGrid, PackedParticles, StepParams, StepStats};
 pub use noise::{curl_flow, value_noise};
 pub use particle::{Curve, Emitter, Forces, ParticleSystem};
 pub use ribbon::{Ribbon, RibbonPoint, RibbonVertex};

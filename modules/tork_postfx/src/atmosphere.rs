@@ -14,7 +14,12 @@
 //! paper's description — no upstream code copied.
 //!
 //! This module is the ground truth the compute shader
-//! `gpu/shaders/atmosphere_sky.glsl` mirrors. It is a CPU
+//! `gpu/shaders/atmosphere_sky.glsl` mirrors (harness-dispatched
+//! in `gpu/tork_gpu_harness.gd`, lavapipe readback-asserted
+//! against the fixture values in `tests/atmosphere_gpu_parity.rs`).
+//! All LUTs use texel-centre mapping on both sides, and the
+//! shader bilinearly samples transmittance/multi-scatter with
+//! the same weights as `sample` here. It is a CPU
 //! reference: LUT builds are milliseconds-to-tens-of-ms work
 //! for a parameter/sun change, not per-pixel work. The sky
 //! pass itself is two texture fetches (sky-view + sun-disc
@@ -277,10 +282,12 @@ impl TransmittanceLut {
         }
         let mut data = Vec::with_capacity(width * height);
         for y in 0..height {
-            let alt = y as f32 / (height - 1) as f32 * params.atmosphere_height_km();
+            // Texel-centre mapping, identical to the shader's
+            // (pos + 0.5) / size uv.
+            let alt = (y as f32 + 0.5) / height as f32 * params.atmosphere_height_km();
             let origin = [0.0, params.ground_radius_km + alt, 0.0];
             for x in 0..width {
-                let mu = x as f32 / (width - 1) as f32 * 2.0 - 1.0;
+                let mu = (x as f32 + 0.5) / width as f32 * 2.0 - 1.0;
                 let dir = [(1.0 - mu * mu).max(0.0).sqrt(), mu, 0.0];
                 data.push(transmittance_to_space(params, origin, dir, steps));
             }
@@ -294,12 +301,24 @@ impl TransmittanceLut {
 
     /// Bilinear sample by altitude (km) and zenith cosine.
     pub fn sample(&self, params: &AtmosphereParams, altitude_km: f32, mu: f32) -> [f32; 3] {
-        let u = ((mu.clamp(-1.0, 1.0) + 1.0) * 0.5 * (self.width - 1) as f32)
-            .clamp(0.0, (self.width - 1) as f32);
-        let v = (altitude_km / params.atmosphere_height_km() * (self.height - 1) as f32)
-            .clamp(0.0, (self.height - 1) as f32);
+        let (u, v) = lut_sample_coords(
+            self.width,
+            self.height,
+            altitude_km / params.atmosphere_height_km(),
+            mu,
+        );
         bilinear(&self.data, self.width, self.height, u, v)
     }
+}
+
+/// Texel-space bilinear coordinates for a LUT whose texel
+/// centres map x: mu in [-1, 1], y: altitude fraction in
+/// [0, 1]. The shader's manual bilinear fetch uses the same
+/// formula (`lut_uv_to_texel` in atmosphere_sky.glsl).
+pub fn lut_sample_coords(width: usize, height: usize, alt_fraction: f32, mu: f32) -> (f32, f32) {
+    let u = ((mu.clamp(-1.0, 1.0) + 1.0) * 0.5 * width as f32 - 0.5).clamp(0.0, (width - 1) as f32);
+    let v = (alt_fraction.clamp(0.0, 1.0) * height as f32 - 0.5).clamp(0.0, (height - 1) as f32);
+    (u, v)
 }
 
 fn bilinear(data: &[[f32; 3]], w: usize, h: usize, u: f32, v: f32) -> [f32; 3] {
@@ -355,10 +374,10 @@ impl MultiScatterLut {
 
         let mut data = Vec::with_capacity(width * height);
         for y in 0..height {
-            let alt = y as f32 / (height - 1) as f32 * params.atmosphere_height_km();
+            let alt = (y as f32 + 0.5) / height as f32 * params.atmosphere_height_km();
             let origin = [0.0, params.ground_radius_km + alt, 0.0];
             for x in 0..width {
-                let mu_sun = x as f32 / (width - 1) as f32 * 2.0 - 1.0;
+                let mu_sun = (x as f32 + 0.5) / width as f32 * 2.0 - 1.0;
                 let sun_dir = [(1.0 - mu_sun * mu_sun).max(0.0).sqrt(), mu_sun, 0.0];
                 // Average single-scattered radiance over directions
                 // (the L2 estimate) and the mean scattering
@@ -398,10 +417,12 @@ impl MultiScatterLut {
     }
 
     pub fn sample(&self, params: &AtmosphereParams, altitude_km: f32, mu_sun: f32) -> [f32; 3] {
-        let u = ((mu_sun.clamp(-1.0, 1.0) + 1.0) * 0.5 * (self.width - 1) as f32)
-            .clamp(0.0, (self.width - 1) as f32);
-        let v = (altitude_km / params.atmosphere_height_km() * (self.height - 1) as f32)
-            .clamp(0.0, (self.height - 1) as f32);
+        let (u, v) = lut_sample_coords(
+            self.width,
+            self.height,
+            altitude_km / params.atmosphere_height_km(),
+            mu_sun,
+        );
         bilinear(&self.data, self.width, self.height, u, v)
     }
 }

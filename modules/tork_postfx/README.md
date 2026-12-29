@@ -69,7 +69,15 @@ Zero dependencies. Modules:
 `atmosphere` — Hillaire 2020 LUT sky: transmittance,
 multiple-scattering and sky-view LUTs, aerial perspective,
 sun-disc compositing, day-night by sun elevation, budget/
-full tiers. CPU reference for `gpu/shaders/atmosphere_sky.glsl`
-(compile-verified; harness dispatch + real-GPU proof owed).
-Design note and limits: `docs/atmosphere-flora-audio-upscale.md`. Tests:
-`tests/atmosphere.rs` (7).
+full tiers. CPU reference for `gpu/shaders/atmosphere_sky.glsl`,
+dispatched by the `gpu/` harness (`enable_atmosphere`:
+transmittance -> multi-scatter -> sky-view builds on
+sun/parameter change, barriers between LUTs; apply mode
+proven in the lavapipe self-test with synthetic linear depth,
+frame compositing awaits a linear-depth conversion pass).
+Texel-centre mapping + bilinear sampling are identical on
+both sides; readback texels are asserted against the CPU
+fixture. Earth parameters are compiled into the shader;
+non-Earth sets are CPU-only. Design note and limits:
+`docs/atmosphere-flora-audio-upscale.md`. Tests:
+`tests/atmosphere.rs` (7) + `tests/atmosphere_gpu_parity.rs` (4).

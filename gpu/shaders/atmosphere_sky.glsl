@@ -3,25 +3,37 @@
 
 // TorkEngine Hillaire-style atmosphere (own implementation of
 // Hillaire, EGSR 2020 — see modules/tork_postfx/src/atmosphere.rs
-// for the CPU reference this shader mirrors).
+// for the CPU reference this shader mirrors, and
+// atmosphere_gpu.rs for the dispatch contract).
 //
-// One shader, three modes selected by push constant:
+// One shader, four modes selected by push constant, dispatched
+// by gpu/tork_gpu_harness.gd in dependency order with barriers:
 //   mode 0: build the transmittance LUT (x = zenith cosine,
 //           y = altitude fraction) into work_img.
+//   mode 3: build the multiple-scattering LUT (x = sun-zenith
+//           cosine, y = altitude fraction) sampling the
+//           transmittance LUT — the directional-integral +
+//           geometric-series estimate of the CPU reference,
+//           same 64 Fibonacci directions x 12 march steps.
 //   mode 1: build the sky-view LUT for the current camera
-//           altitude + sun direction, sampling the
-//           transmittance LUT (color_tex) and a multiple-
-//           scattering factor passed as a push constant
-//           (the CPU reference computes the full MS LUT; the
-//           shader path uses its camera-altitude value).
+//           altitude + sun direction, sampling transmittance
+//           and multi-scatter LUTs per march step.
 //   mode 2: apply aerial perspective + sky to a frame:
 //           color_tex = scene colour, depth_tex = linear
 //           depth in km in .r (0 = sky), gi_tex = sky-view
 //           LUT; writes work_img. Sun disc is composited
 //           here from a transmittance fetch, not stored in
-//           the sky-view LUT (Hillaire §5.3).
+//           the sky-view LUT (Hillaire section 5.3).
 //
-// Units: km. Earth parameters match AtmosphereParams::default.
+// All LUTs use texel-centre mapping and manual bilinear
+// fetches with the CPU reference's weights, so readback
+// texels match the Rust fixture values to half-float
+// precision. Earth parameters match AtmosphereParams::default
+// (compiled in; non-Earth sets are CPU-only for now).
+// Units: km.
+//
+// Bindings: 0 scene colour, 1 sky-view, 2 linear depth,
+// 3 work image, 4 transmittance, 5 multi-scatter.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -29,14 +41,16 @@ layout(set = 0, binding = 0) uniform texture2D color_tex;
 layout(set = 0, binding = 1) uniform texture2D gi_tex;
 layout(set = 0, binding = 2) uniform texture2D depth_tex;
 layout(set = 0, binding = 3, rgba16f) uniform restrict writeonly image2D work_img;
+layout(set = 0, binding = 4) uniform texture2D transmittance_tex;
+layout(set = 0, binding = 5) uniform texture2D multi_scatter_tex;
 
 layout(push_constant, std430) uniform PushConstants {
 	vec2 size;            // output size in texels
-	float mode;           // 0 transmittance, 1 sky-view, 2 apply
+	float mode;           // 0 transmittance, 1 sky-view, 2 apply, 3 multi-scatter
 	float camera_alt_km;
 	vec3 sun_dir;         // normalised, y-up
 	float sun_intensity;
-	vec3 multi_scatter;   // MS factor at camera altitude
+	vec3 multi_scatter;   // legacy constant, unused (LUT texture now)
 	float _pad0;
 	// mode 2 camera basis (rows: right, up, forward) + tan(fov/2)
 	vec3 cam_right;
@@ -87,12 +101,40 @@ vec3 transmittance_to_space(vec3 origin, vec3 dir, int steps) {
 	return exp(-optical);
 }
 
+// Manual bilinear fetch with texel-centre coordinates,
+// identical weights to the CPU bilinear() (samplerless
+// texelFetch only; no sampler state to drift).
+vec3 bilinear_lut(texture2D tex, vec2 texel_coord) {
+	ivec2 tex_size = textureSize(tex, 0);
+	vec2 clamped = clamp(texel_coord, vec2(0.0), vec2(tex_size - 1));
+	ivec2 p0 = ivec2(floor(clamped));
+	ivec2 p1 = min(p0 + 1, tex_size - 1);
+	vec2 f = clamped - vec2(p0);
+	vec3 a = texelFetch(tex, p0, 0).rgb * (1.0 - f.x)
+		+ texelFetch(tex, ivec2(p1.x, p0.y), 0).rgb * f.x;
+	vec3 b = texelFetch(tex, ivec2(p0.x, p1.y), 0).rgb * (1.0 - f.x)
+		+ texelFetch(tex, p1, 0).rgb * f.x;
+	return a * (1.0 - f.y) + b * f.y;
+}
+
+// LUT sample by altitude + zenith cosine: texel centres map
+// x: mu in [-1, 1], y: altitude fraction in [0, 1]
+// (atmosphere::lut_sample_coords).
+vec3 sample_lut(texture2D tex, float alt_km, float mu) {
+	ivec2 tex_size = textureSize(tex, 0);
+	vec2 coord = vec2(
+		(clamp(mu, -1.0, 1.0) + 1.0) * 0.5 * float(tex_size.x) - 0.5,
+		clamp(alt_km / (TOP_R - GROUND_R), 0.0, 1.0)
+			* float(tex_size.y) - 0.5);
+	return bilinear_lut(tex, coord);
+}
+
 vec3 sample_transmittance(float alt_km, float mu) {
-	ivec2 tex_size = textureSize(color_tex, 0);
-	vec2 uv = vec2((clamp(mu, -1.0, 1.0) + 1.0) * 0.5,
-		clamp(alt_km / (TOP_R - GROUND_R), 0.0, 1.0));
-	ivec2 pos = clamp(ivec2(uv * vec2(tex_size)), ivec2(0), tex_size - 1);
-	return texelFetch(color_tex, pos, 0).rgb;
+	return sample_lut(transmittance_tex, alt_km, mu);
+}
+
+vec3 sample_multi_scatter(float alt_km, float mu_sun) {
+	return sample_lut(multi_scatter_tex, alt_km, mu_sun);
 }
 
 float rayleigh_phase(float cos_theta) {
@@ -105,10 +147,12 @@ float mie_phase(float cos_theta) {
 	return (1.0 - g2) / (4.0 * PI * denom * sqrt(denom));
 }
 
-// March single scattering (+ MS factor) from origin along dir
-// for at most max_dist km. Returns radiance; transmittance
-// is returned through the inout parameter.
-vec3 march(vec3 origin, vec3 dir, float max_dist, int steps, inout vec3 throughput) {
+// March single scattering (+ multi-scatter LUT term when
+// use_ms) from origin along dir for at most max_dist km.
+// Returns radiance; transmittance through the inout parameter.
+// Mirrors atmosphere::march_scattering with LUT sun visibility.
+vec3 march(vec3 origin, vec3 dir, vec3 sun_dir, float max_dist,
+		int steps, bool use_ms, inout vec3 throughput) {
 	float t_max = max_dist;
 	bool hit_ground = false;
 	vec2 ground = ray_sphere(origin, dir, GROUND_R);
@@ -121,7 +165,7 @@ vec3 march(vec3 origin, vec3 dir, float max_dist, int steps, inout vec3 throughp
 	throughput = vec3(1.0);
 	if (t_max <= 0.0) return vec3(0.0);
 	float dt = t_max / float(steps);
-	float cos_theta = clamp(dot(dir, pc.sun_dir), -1.0, 1.0);
+	float cos_theta = clamp(dot(dir, sun_dir), -1.0, 1.0);
 	float phase_r = rayleigh_phase(cos_theta);
 	float phase_m = mie_phase(cos_theta);
 	vec3 radiance = vec3(0.0);
@@ -130,7 +174,8 @@ vec3 march(vec3 origin, vec3 dir, float max_dist, int steps, inout vec3 throughp
 		float r = length(p);
 		float alt = r - GROUND_R;
 		vec3 up = p / r;
-		vec3 sun_t = sample_transmittance(alt, dot(up, pc.sun_dir));
+		float mu_sun = dot(up, sun_dir);
+		vec3 sun_t = sample_transmittance(alt, mu_sun);
 		float dens_r = exp(-max(alt, 0.0) / 8.0);
 		float dens_m = exp(-max(alt, 0.0) / 1.2);
 		vec3 ext = extinction(alt);
@@ -138,7 +183,9 @@ vec3 march(vec3 origin, vec3 dir, float max_dist, int steps, inout vec3 throughp
 		vec3 scat_r = RAYLEIGH * dens_r;
 		vec3 scat_m = vec3(MIE_SCAT * dens_m);
 		vec3 single = (scat_r * phase_r + scat_m * phase_m) * sun_t * pc.sun_intensity;
-		vec3 multi = (scat_r + scat_m) * pc.multi_scatter;
+		vec3 multi = use_ms
+			? (scat_r + scat_m) * sample_multi_scatter(alt, mu_sun)
+			: vec3(0.0);
 		vec3 integral = mix(vec3(dt), (vec3(1.0) - seg_t) / max(ext, vec3(1e-9)),
 			step(vec3(1e-9), ext));
 		radiance += throughput * (single + multi) * integral;
@@ -147,8 +194,8 @@ vec3 march(vec3 origin, vec3 dir, float max_dist, int steps, inout vec3 throughp
 	if (hit_ground) {
 		vec3 p = origin + dir * t_max;
 		vec3 up = normalize(p);
-		float n_dot_l = max(dot(up, pc.sun_dir), 0.0);
-		vec3 sun_t = sample_transmittance(0.0, dot(up, pc.sun_dir));
+		float n_dot_l = max(dot(up, sun_dir), 0.0);
+		vec3 sun_t = sample_transmittance(0.0, dot(up, sun_dir));
 		radiance += throughput * vec3(0.3) * n_dot_l * sun_t
 			* pc.sun_intensity / PI;
 	}
@@ -171,13 +218,34 @@ vec2 sky_view_uv(vec3 dir) {
 	return vec2(azimuth / (2.0 * PI), 0.5 + 0.5 * s);
 }
 
+// Sky-view sample with azimuth wrap, bilinear like the CPU
+// SkyViewLut::sample.
+vec3 sample_sky_view(vec3 dir) {
+	ivec2 tex_size = textureSize(gi_tex, 0);
+	vec2 uv = sky_view_uv(dir);
+	vec2 coord = vec2(uv.x * float(tex_size.x) - 0.5,
+		clamp(uv.y * float(tex_size.y) - 0.5, 0.0, float(tex_size.y - 1)));
+	float x = mod(coord.x, float(tex_size.x));
+	int x0 = int(floor(x)) % tex_size.x;
+	int x1 = (x0 + 1) % tex_size.x;
+	int y0 = min(int(floor(coord.y)), tex_size.y - 1);
+	int y1 = min(y0 + 1, tex_size.y - 1);
+	float fx = x - floor(x);
+	float fy = coord.y - float(y0);
+	vec3 a = texelFetch(gi_tex, ivec2(x0, y0), 0).rgb * (1.0 - fx)
+		+ texelFetch(gi_tex, ivec2(x1, y0), 0).rgb * fx;
+	vec3 b = texelFetch(gi_tex, ivec2(x0, y1), 0).rgb * (1.0 - fx)
+		+ texelFetch(gi_tex, ivec2(x1, y1), 0).rgb * fx;
+	return a * (1.0 - fy) + b * fy;
+}
+
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 	if (pos.x >= int(pc.size.x) || pos.y >= int(pc.size.y)) return;
 	vec2 uv = (vec2(pos) + 0.5) / pc.size;
 
 	if (pc.mode < 0.5) {
-		// Transmittance LUT.
+		// Transmittance LUT (40 steps, parity contract).
 		float mu = uv.x * 2.0 - 1.0;
 		float alt = uv.y * (TOP_R - GROUND_R);
 		vec3 origin = vec3(0.0, GROUND_R + alt, 0.0);
@@ -187,19 +255,47 @@ void main() {
 		return;
 	}
 
+	if (pc.mode > 2.5) {
+		// Multi-scatter LUT: directional integral of single
+		// scattering over 64 Fibonacci directions, geometric
+		// series sum — MultiScatterLut::build in the CPU
+		// reference, same directions and 12 march steps.
+		float mu_sun = uv.x * 2.0 - 1.0;
+		float alt = uv.y * (TOP_R - GROUND_R);
+		vec3 origin = vec3(0.0, GROUND_R + alt, 0.0);
+		vec3 sun_dir = vec3(sqrt(max(1.0 - mu_sun * mu_sun, 0.0)), mu_sun, 0.0);
+		int n_dir = 64;
+		float golden = PI * (3.0 - sqrt(5.0));
+		vec3 l2 = vec3(0.0);
+		vec3 f_ms = vec3(0.0);
+		for (int i = 0; i < n_dir; i++) {
+			float y = 1.0 - (float(i) + 0.5) / float(n_dir) * 2.0;
+			float r = sqrt(max(1.0 - y * y, 0.0));
+			float theta = golden * float(i);
+			vec3 dir = vec3(r * cos(theta), y, r * sin(theta));
+			vec3 throughput;
+			vec3 radiance = march(origin, dir, sun_dir, 1e9, 12, false, throughput);
+			l2 += radiance / float(n_dir);
+			f_ms += (vec3(1.0) - throughput) * 0.9 / float(n_dir);
+		}
+		vec3 psi = l2 / (vec3(1.0) - clamp(f_ms, vec3(0.0), vec3(0.95)));
+		imageStore(work_img, pos, vec4(psi, 1.0));
+		return;
+	}
+
 	vec3 origin = vec3(0.0, GROUND_R + max(pc.camera_alt_km, 0.0), 0.0);
 
 	if (pc.mode < 1.5) {
-		// Sky-view LUT.
+		// Sky-view LUT (32 steps, parity contract).
 		vec3 dir = sky_view_dir(uv);
 		vec3 throughput;
-		vec3 radiance = march(origin, dir, 1e9, 32, throughput);
+		vec3 radiance = march(origin, dir, pc.sun_dir, 1e9, 32, true, throughput);
 		imageStore(work_img, pos, vec4(radiance, 1.0));
 		return;
 	}
 
 	// Apply: aerial perspective on geometry, sky-view +
-	// sun disc where depth marks sky (<= 0).
+	// sun disc where depth marks sky (<= 0). 16 march steps.
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec3 dir = normalize(pc.cam_forward
 		+ pc.cam_right * (ndc.x * pc.aspect * pc.tan_half_fov)
@@ -207,10 +303,7 @@ void main() {
 	float depth_km = texelFetch(depth_tex, pos, 0).r;
 	vec3 colour;
 	if (depth_km <= 0.0) {
-		ivec2 sky_size = textureSize(gi_tex, 0);
-		ivec2 sky_pos = clamp(ivec2(sky_view_uv(dir) * vec2(sky_size)),
-			ivec2(0), sky_size - 1);
-		colour = texelFetch(gi_tex, sky_pos, 0).rgb;
+		colour = sample_sky_view(dir);
 		// Sun disc (angular radius ~0.00465 rad), attenuated
 		// by atmospheric transmittance toward the sun.
 		if (dot(dir, pc.sun_dir) > cos(0.00465)) {
@@ -219,7 +312,7 @@ void main() {
 		}
 	} else {
 		vec3 throughput;
-		vec3 inscatter = march(origin, dir, depth_km, 16, throughput);
+		vec3 inscatter = march(origin, dir, pc.sun_dir, depth_km, 16, true, throughput);
 		vec3 scene = texelFetch(color_tex, pos, 0).rgb;
 		colour = scene * throughput + inscatter;
 	}

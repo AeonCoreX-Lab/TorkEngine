@@ -62,10 +62,10 @@ jobs:
               gi_brixel_irradiance_update gi_brixel_resolve \
               ssgi_raymarch ssgi_denoise \
               postfx upscale_fsr upscale_blit hiz_downsample \
-              foliage_bend particle_integrate vat_bake vat_deform \
-              impostor_bake texstream_resolve texstream_feedback \
-              instance_cull instance_scan instance_compact \
-              instance_clear_tail; do
+              foliage_bend particle_integrate atmosphere_sky vat_bake \
+              vat_deform impostor_bake texstream_resolve \
+              texstream_feedback instance_cull instance_scan \
+              instance_compact instance_clear_tail; do
             grep -rq "$pass" gpu/*.gd || { echo "::error::pass $pass not wired"; exit 1; }
             test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
           done
@@ -100,6 +100,9 @@ jobs:
           grep -q "SIM_SELFTEST" /tmp/lavapipe.log || { echo "::error::foliage/Hi-Z/particle/deform self-test did not report"; exit 1; }
           grep -qE "HARNESS_INSTANCING visible=[1-9][0-9]* overflow=0" /tmp/lavapipe.log || { echo "::error::harness instancing path did not cull registered instances"; grep HARNESS_INSTANCING /tmp/lavapipe.log; exit 1; }
           grep -q "INSTANCING_SELFTEST ok=true visible=3" /tmp/lavapipe.log || { echo "::error::instancing cull self-test (frustum+Hi-Z+compaction parity) failed"; grep INSTANCING /tmp/lavapipe.log; exit 1; }
+          grep -q "CHUNK2_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk2 self-test (SoA particle collision/forces/respawn + Hillaire LUT/apply numeric parity) failed"; grep CHUNK2 /tmp/lavapipe.log; exit 1; }
+          grep -q "ATMO_SELFTEST" /tmp/lavapipe.log || { echo "::error::atmosphere LUT harness dispatch did not report"; exit 1; }
+          echo "CHUNK2 WIRING OK"
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
           import re, sys
@@ -121,11 +124,11 @@ jobs:
           if not (probes > 0 and frame > 10 and mean > 0.0005 and peak > 0.01 and nonzero > 0.2):
               print("::error::brixel GI output implausibly dark"); sys.exit(1)
           print("LAVAPIPE BRIXEL GI OK")
-          m = re.search(r"SIM_SELFTEST hiz_levels=(\d+) hiz_coarsest=([0-9.]+) hiz_level0_max=([0-9.]+) bend_max=([0-9.]+) bend_nonzero=([0-9.]+) particle_alive=([0-9.]+) particle_life=([0-9.]+) deform_min=(-[0-9.]+) deform_darken=([0-9.]+)", log)
+          m = re.search(r"SIM_SELFTEST hiz_levels=(\d+) hiz_coarsest=([0-9.]+) hiz_level0_max=([0-9.]+) bend_max=([0-9.]+) bend_nonzero=([0-9.]+) particle_alive=([0-9.]+) particle_life=([0-9.]+) deform_min=(-[0-9.]+) deform_darken=([0-9.]+) particle_min_y=(-?[0-9.]+)", log)
           if not m:
               print("::error::SIM_SELFTEST line unparseable"); sys.exit(1)
           levels = int(m.group(1))
-          coarsest, level0_max, bend_max, bend_nz, alive, life, deform_min, darken = map(float, m.groups()[1:])
+          coarsest, level0_max, bend_max, bend_nz, alive, life, deform_min, darken, particle_min_y = map(float, m.groups()[1:])
           print(f"SIM levels={levels} coarsest={coarsest} level0_max={level0_max} bend_max={bend_max} bend_nz={bend_nz} alive={alive} life={life} deform_min={deform_min} darken={darken}")
           # 640x360 depth -> ceil-halved pyramid reaches 1x1 in 10
           # levels; coarsest is the farthest depth (sky = 1.0 in
@@ -135,7 +138,27 @@ jobs:
           if not (levels >= 8 and 0.5 < coarsest <= 1.0 and level0_max <= 1.0
                   and 0.01 < bend_max <= 1.51 and bend_nz > 0.0
                   and alive > 0.9 and life > 0.5
-                  and -0.21 < deform_min < -0.15 and 0.5 < darken <= 0.61):
+                  and -0.21 < deform_min < -0.15 and 0.5 < darken <= 0.61
+                  and 0.0 <= particle_min_y < 1.0):
               print("::error::SIM pass outputs implausible"); sys.exit(1)
           print("LAVAPIPE SIM PASSES OK")
+          # Hillaire LUT harness dispatch: builds happened and
+          # readback texels match the Rust CPU fixture (sun
+          # elevation 60, budget LUT sizes) to half precision.
+          m = re.search(r"ATMO_SELFTEST builds=(\d+) trans_zenith=([0-9.]+),([0-9.]+),([0-9.]+) sky_zenith=([0-9.]+),([0-9.]+),([0-9.]+) sky_mean=([0-9.]+)", log)
+          if not m:
+              print("::error::ATMO_SELFTEST line unparseable"); sys.exit(1)
+          builds = int(m.group(1))
+          tz = list(map(float, m.groups()[1:4]))
+          sz = list(map(float, m.groups()[4:7]))
+          sky_mean = float(m.group(8))
+          print(f"ATMO builds={builds} trans_zenith={tz} sky_zenith={sz} sky_mean={sky_mean}")
+          if not (builds >= 1
+                  and abs(tz[0] - 0.9517961) < 0.01
+                  and abs(tz[2] - 0.801568) < 0.01
+                  and abs(sz[0] - 0.07878821) < 0.01
+                  and abs(sz[2] - 0.35576013) < 0.01
+                  and sky_mean > 0.1):
+              print("::error::atmosphere LUT readback diverges from CPU fixture"); sys.exit(1)
+          print("LAVAPIPE ATMOSPHERE OK")
           PY

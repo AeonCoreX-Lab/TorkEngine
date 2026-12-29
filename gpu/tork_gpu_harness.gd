@@ -13,7 +13,11 @@ extends CompositorEffect
 ##   hiz_downsample   (tork_hiz)      depth -> Hi-Z pyramid, level
 ##                                    by level, barrier per level
 ##   foliage_bend     (tork_foliage)  persistent bend-field update
-##   particle_integrate (tork_particle) reads the bend field, so a
+##   particle_integrate (tork_particle) unified SoA pool
+##                                    (position+size / velocity+age /
+##                                    lifetime-alpha-seed buffers,
+##                                    analytic colliders, full force
+##                                    set); reads the bend field, so a
 ##                                    barrier precedes it
 ##   instance_cull/scan/compact/clear_tail (tork_hiz) GPU
 ##                                    instancing: frustum + Hi-Z
@@ -23,6 +27,10 @@ extends CompositorEffect
 ##                                    compaction (tork_instancing_rd.gd;
 ##                                    off by default, register with
 ##                                    register_instances)
+##   atmosphere_sky   (tork_postfx)   Hillaire LUT builds
+##                                    (transmittance -> multi-scatter
+##                                    -> sky-view, barrier per LUT)
+##                                    on sun/parameter change only
 ##
 ## GI paths (runtime toggles, off by default):
 ##   gi_update        legacy screen-space interval gather
@@ -58,6 +66,7 @@ extends CompositorEffect
 ## Standard-frame passes wired 2026-12-27 (ocean/deform/GI/postfx/
 ## FSR). Off by default so existing scenes keep their cost; turn on
 ## per project (two-tier module rule: runtime toggle, no rebuild).
+@export var enable_atmosphere: bool = false
 @export var enable_ocean: bool = false
 @export var enable_deform: bool = false
 @export var enable_gi: bool = false
@@ -215,12 +224,55 @@ extends CompositorEffect
 		[Vector4(0.0, 0.0, 3.0, 25.0)])
 
 @export_group("Particles")
+## Unified SoA pool (tork_particle::descriptor): three vec4
+## buffers + collider records + 208-byte uniform block, stepped
+## by particle_integrate.glsl mirroring step_packed on CPU.
 @export var particle_count: int = 262144
 @export var particle_gravity: float = -3.0
 @export var particle_drag: float = 0.4
 @export var particle_sway: float = 2.0
-@export var emitter_radius: float = 6.0
-@export var emitter_y: float = 0.5
+@export var emitter_pos: Vector3 = Vector3(0.0, 0.5, 0.0)
+@export var emitter_dir: Vector3 = Vector3(0.0, 1.0, 0.0)
+@export var emitter_speed: float = 2.2
+@export var emitter_spread: float = 0.35
+@export var emitter_lifetime: float = 3.5
+@export var emitter_lifetime_jitter: float = 0.4
+@export var emitter_start_size: float = 0.1
+@export var particle_wind: Vector3 = Vector3.ZERO
+@export var particle_curl_strength: float = 0.0
+@export var particle_curl_scale: float = 0.5
+@export var particle_attractor_on: bool = false
+@export var particle_attractor_pos: Vector3 = Vector3.ZERO
+@export var particle_attractor_strength: float = 0.0
+@export var particle_respawn: bool = true
+@export var particle_seed: int = 42
+@export var particle_collision_radius_scale: float = 0.5
+## Analytic colliders (max 16 records; harness exposes a ground
+## plane + one sphere/container, the shader/CPU contract takes
+## any list up to the cap).
+@export var particle_ground_on: bool = true
+@export var particle_ground_y: float = 0.0
+@export var particle_ground_restitution: float = 0.45
+@export var particle_ground_friction: float = 0.3
+@export var particle_sphere_on: bool = false
+@export var particle_sphere_center: Vector3 = Vector3.ZERO
+@export var particle_sphere_radius: float = 1.0
+@export var particle_sphere_container: bool = false
+@export var particle_sphere_restitution: float = 0.6
+@export var particle_sphere_friction: float = 0.2
+
+@export_group("Atmosphere (Hillaire LUTs)")
+## LUTs rebuild only when sun/altitude/sizes change (dirty
+## signature), never per frame. Earth parameters are compiled
+## into the shader (AtmosphereParams::default); the apply mode
+## needs a linear-depth-km texture, so frame compositing is
+## not wired here yet — LUTs are exposed for sky materials.
+@export var atmosphere_sun_dir: Vector3 = Vector3(0.0, 0.8660254, 0.5)
+@export var atmosphere_camera_alt_km: float = 0.0
+@export var atmosphere_sun_intensity: float = 10.0
+@export var atmosphere_transmittance_size: Vector2i = Vector2i(128, 32)
+@export var atmosphere_multi_scatter_size: Vector2i = Vector2i(16, 16)
+@export var atmosphere_sky_view_size: Vector2i = Vector2i(96, 48)
 
 var _rd: RenderingDevice
 var _pipelines: Dictionary = {} # pass name -> pipeline RID
@@ -229,8 +281,18 @@ var _shaders: Dictionary = {} # pass name -> shader RID
 var _bend_buffer: RID
 var _interactor_buffer: RID
 var _foliage_uniform_set: RID
-var _particle_buffer: RID
+var _particle_pos_buffer: RID
+var _particle_vel_buffer: RID
+var _particle_meta_buffer: RID
+var _particle_collider_buffer: RID
+var _particle_uniform_buffer: RID
 var _particle_uniform_set: RID
+var _atmo_transmittance: RID
+var _atmo_multi_scatter: RID
+var _atmo_sky_view: RID
+var _atmo_dummy: RID
+var _atmo_signature: String = ""
+var _atmo_builds: int = 0
 
 var _hiz_textures: Array[RID] = []
 var _hiz_sizes: Array[Vector2i] = []
@@ -408,7 +470,11 @@ func _free_all() -> void:
 	_free_rid(_particle_uniform_set)
 	_free_rid(_bend_buffer)
 	_free_rid(_interactor_buffer)
-	_free_rid(_particle_buffer)
+	for rid in [_particle_pos_buffer, _particle_vel_buffer,
+			_particle_meta_buffer, _particle_collider_buffer,
+			_particle_uniform_buffer, _atmo_transmittance,
+			_atmo_multi_scatter, _atmo_sky_view, _atmo_dummy]:
+		_free_rid(rid)
 	for rid in _pipelines.values():
 		_free_rid(rid)
 	for rid in _shaders.values():
@@ -494,10 +560,34 @@ func _ensure_instancing() -> void:
 		_pending_instance_count = -1
 
 
-## Persistent particle storage buffer (32 bytes per particle:
-## pos_life vec4 + vel_size vec4), for render-side instancing.
+## Persistent particle position+size SoA buffer (16 bytes per
+## particle: xyz position, w size), for render-side instancing.
 func get_particle_buffer() -> RID:
-	return _particle_buffer
+	return _particle_pos_buffer
+
+
+## All unified SoA particle buffers by descriptor name:
+## position_size / velocity_age / meta (16 bytes per particle
+## each) plus colliders (48-byte records).
+func get_particle_buffers() -> Dictionary:
+	return {
+		"position_size": _particle_pos_buffer,
+		"velocity_age": _particle_vel_buffer,
+		"meta": _particle_meta_buffer,
+		"colliders": _particle_collider_buffer,
+	}
+
+
+## Hillaire LUT textures (rgba16f), invalid until the first
+## atmosphere build dispatch. Sky materials sample sky_view;
+## transmittance/multi_scatter are exposed for aerial terms.
+func get_atmosphere_luts() -> Dictionary:
+	return {
+		"transmittance": _atmo_transmittance,
+		"multi_scatter": _atmo_multi_scatter,
+		"sky_view": _atmo_sky_view,
+		"builds": _atmo_builds,
+	}
 
 
 ## Persistent foliage bend buffer (16 bytes per cell:
@@ -682,6 +772,7 @@ func debug_read_sim_stats() -> Dictionary:
 		"bend_nonzero_fraction": 0.0,
 		"particle_alive_fraction": 0.0,
 		"particle_mean_life": 0.0,
+		"particle_min_y": 0.0,
 		"deform_min_height": 0.0,
 		"deform_max_darken": 0.0,
 	}
@@ -718,22 +809,32 @@ func debug_read_sim_stats() -> Dictionary:
 			i += stride
 		stats["bend_max_displacement"] = peak
 		stats["bend_nonzero_fraction"] = float(nonzero) / float(maxi(sampled, 1))
-	if _particle_buffer.is_valid():
-		var data := _rd.buffer_get_data(_particle_buffer)
+	if _particle_pos_buffer.is_valid() and _particle_vel_buffer.is_valid() \
+			and _particle_meta_buffer.is_valid():
+		# Unified SoA: alive = lifetime > 0 and age < lifetime;
+		# mean remaining life and lowest alive y (ground
+		# collision keeps it at/above the contact surface).
+		var pos_data := _rd.buffer_get_data(_particle_pos_buffer)
+		var vel_data := _rd.buffer_get_data(_particle_vel_buffer)
+		var meta_data := _rd.buffer_get_data(_particle_meta_buffer)
 		var stride := maxi(particle_count / 65536, 1)
 		var sampled := 0
 		var alive := 0
 		var life_sum := 0.0
+		var min_y := 1e9
 		var i := 0
 		while i < particle_count:
-			var life := data.decode_float(i * 32 + 12)
-			if life > 0.0:
+			var lifetime := meta_data.decode_float(i * 16)
+			var age := vel_data.decode_float(i * 16 + 12)
+			if lifetime > 0.0 and age < lifetime:
 				alive += 1
-				life_sum += life
+				life_sum += lifetime - age
+				min_y = minf(min_y, pos_data.decode_float(i * 16 + 4))
 			sampled += 1
 			i += stride
 		stats["particle_alive_fraction"] = float(alive) / float(maxi(sampled, 1))
 		stats["particle_mean_life"] = life_sum / float(maxi(alive, 1))
+		stats["particle_min_y"] = min_y if alive > 0 else 0.0
 	if _deform_texture.is_valid():
 		var data := _rd.texture_get_data(_deform_texture, 0)
 		var texels := deform_size * deform_size
@@ -747,6 +848,55 @@ func debug_read_sim_stats() -> Dictionary:
 			i += stride
 		stats["deform_min_height"] = min_height
 		stats["deform_max_darken"] = max_darken
+	return stats
+
+
+## Read back the Hillaire LUTs and summarise them (specific
+## texels + means). Debug/self-test only, render thread, stalls
+## the GPU. Texels match the CPU fixture in
+## modules/tork_postfx/tests/atmosphere_gpu_parity.rs when the
+## exports hold the fixture values (budget sizes, sun elevation
+## 60 degrees, altitude 0).
+func debug_read_atmosphere_stats() -> Dictionary:
+	var stats := {
+		"builds": _atmo_builds,
+		"trans_zenith": Vector3.ZERO,
+		"trans_horizon": Vector3.ZERO,
+		"ms_day": Vector3.ZERO,
+		"sky_zenith": Vector3.ZERO,
+		"sky_horizon": Vector3.ZERO,
+		"sky_mean": 0.0,
+	}
+	if _rd == null:
+		return stats
+	var texel := func(tex: RID, size: Vector2i, x: int, y: int) -> Vector3:
+		if not tex.is_valid():
+			return Vector3.ZERO
+		var data := _rd.texture_get_data(tex, 0)
+		var idx := (clampi(y, 0, size.y - 1) * size.x
+				+ clampi(x, 0, size.x - 1)) * 8
+		return Vector3(data.decode_half(idx), data.decode_half(idx + 2),
+				data.decode_half(idx + 4))
+	stats["trans_zenith"] = texel.call(_atmo_transmittance,
+			atmosphere_transmittance_size,
+			atmosphere_transmittance_size.x - 1, 0)
+	stats["trans_horizon"] = texel.call(_atmo_transmittance,
+			atmosphere_transmittance_size,
+			atmosphere_transmittance_size.x / 2, 0)
+	stats["ms_day"] = texel.call(_atmo_multi_scatter,
+			atmosphere_multi_scatter_size,
+			atmosphere_multi_scatter_size.x - 2, 0)
+	stats["sky_zenith"] = texel.call(_atmo_sky_view,
+			atmosphere_sky_view_size, 0, atmosphere_sky_view_size.y - 1)
+	stats["sky_horizon"] = texel.call(_atmo_sky_view,
+			atmosphere_sky_view_size, 0, atmosphere_sky_view_size.y / 2)
+	if _atmo_sky_view.is_valid():
+		var data := _rd.texture_get_data(_atmo_sky_view, 0)
+		var pixels := atmosphere_sky_view_size.x * atmosphere_sky_view_size.y
+		var sum := 0.0
+		for i in pixels:
+			sum += data.decode_half(i * 8 + 4)
+		stats["sky_mean"] = sum / float(maxi(pixels, 1))
 	return stats
 
 
@@ -873,6 +1023,171 @@ func _blit_variant(color: RID) -> Array:
 			return ["upscale_blit", "upscale_blit.glsl"]
 
 
+## Collider records for the particle step, packed exactly as
+## tork_particle::descriptor::pack_colliders: 3 vec4 per record
+## (kind/response/restitution/friction, shape, rest_speed).
+## Returns the record count (ground plane + optional sphere).
+func _particle_collider_records() -> PackedFloat32Array:
+	var records := PackedFloat32Array()
+	if particle_ground_on:
+		records.append_array(PackedFloat32Array([
+			0.0, 0.0, particle_ground_restitution, particle_ground_friction,
+			0.0, 1.0, 0.0, particle_ground_y,
+			0.5, 0.0, 0.0, 0.0,
+		]))
+	if particle_sphere_on:
+		records.append_array(PackedFloat32Array([
+			2.0 if particle_sphere_container else 1.0, 0.0,
+			particle_sphere_restitution, particle_sphere_friction,
+			particle_sphere_center.x, particle_sphere_center.y,
+			particle_sphere_center.z, maxf(particle_sphere_radius, 0.0),
+			0.5, 0.0, 0.0, 0.0,
+		]))
+	return records
+
+
+## Upload collider records + the 208-byte uniform block
+## (descriptor::pack_uniforms layout, thirteen vec4s) for this
+## frame's particle step. Returns the collider count for the
+## push constants. Size curve is constant 1, alpha curve is
+## the CPU fade-in-out default.
+func _upload_particle_params(dt: float) -> int:
+	var records := _particle_collider_records()
+	var collider_count := records.size() / 12
+	if collider_count > 0:
+		_rd.buffer_update(_particle_collider_buffer, 0,
+				records.size() * 4, records.to_byte_array())
+	var seed := particle_seed & 0xFFFFFFFF
+	var dir := emitter_dir.normalized() if emitter_dir.length() > 1e-6 \
+			else Vector3.UP
+	var uniforms := PackedFloat32Array([
+		emitter_pos.x, emitter_pos.y, emitter_pos.z, 0.0,
+		dir.x, dir.y, dir.z, emitter_speed,
+		0.0, particle_gravity, 0.0, particle_drag,
+		particle_wind.x, particle_wind.y, particle_wind.z,
+		particle_curl_strength,
+		particle_attractor_pos.x if particle_attractor_on else 0.0,
+		particle_attractor_pos.y if particle_attractor_on else 0.0,
+		particle_attractor_pos.z if particle_attractor_on else 0.0,
+		particle_attractor_strength if particle_attractor_on else 0.0,
+		emitter_lifetime, emitter_lifetime_jitter,
+		emitter_start_size, emitter_spread,
+		dt, _time, float(seed & 0xFFFFFF), float(particle_count),
+		particle_curl_scale, 1.0 if particle_attractor_on else 0.0,
+		float(seed & 0xFFFF), float((seed >> 16) & 0xFFFF),
+		0.0, 0.33, 0.66, 1.0, # size curve t (constant 1)
+		1.0, 1.0, 1.0, 1.0, # size curve v
+		0.0, 0.2, 0.7, 1.0, # alpha curve t (fade in/out)
+		0.0, 1.0, 1.0, 0.0, # alpha curve v
+		particle_collision_radius_scale, float(collider_count),
+		1.0 if particle_respawn else 0.0, particle_sway,
+	])
+	_rd.buffer_update(_particle_uniform_buffer, 0, 208,
+			uniforms.to_byte_array())
+	return collider_count
+
+
+## Hillaire LUT textures + dummy bindings. Sizes clamp to the
+## CPU LUT caps; textures recreate when sizes change.
+func _ensure_atmosphere() -> bool:
+	atmosphere_transmittance_size = Vector2i(
+			clampi(atmosphere_transmittance_size.x, 2, 1024),
+			clampi(atmosphere_transmittance_size.y, 2, 1024))
+	atmosphere_multi_scatter_size = Vector2i(
+			clampi(atmosphere_multi_scatter_size.x, 2, 256),
+			clampi(atmosphere_multi_scatter_size.y, 2, 256))
+	atmosphere_sky_view_size = Vector2i(
+			clampi(atmosphere_sky_view_size.x, 4, 1024),
+			clampi(atmosphere_sky_view_size.y, 4, 1024))
+	if not _ensure_pipeline("atmosphere_sky", "atmosphere_sky.glsl"):
+		return false
+	if not _atmo_dummy.is_valid():
+		_atmo_dummy = _make_texture(1, 1,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+	var sizes := [atmosphere_transmittance_size,
+			atmosphere_multi_scatter_size, atmosphere_sky_view_size]
+	var textures := [_atmo_transmittance, _atmo_multi_scatter, _atmo_sky_view]
+	for i in 3:
+		if textures[i].is_valid():
+			var fmt := _rd.texture_get_format(textures[i])
+			if fmt.width == sizes[i].x and fmt.height == sizes[i].y:
+				continue
+			_free_rid(textures[i])
+			textures[i] = RID()
+		textures[i] = _make_texture(sizes[i].x, sizes[i].y,
+				RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+		if not textures[i].is_valid():
+			return false
+		_atmo_signature = "" # force rebuild into the new texture
+	_atmo_transmittance = textures[0]
+	_atmo_multi_scatter = textures[1]
+	_atmo_sky_view = textures[2]
+	return _atmo_dummy.is_valid()
+
+
+func _atmosphere_push(size: Vector2i, mode: float) -> PackedByteArray:
+	# 24 f32 / 96 bytes, atmosphere_gpu::AtmospherePush layout.
+	var sun := atmosphere_sun_dir.normalized() \
+			if atmosphere_sun_dir.length() > 1e-6 else Vector3.UP
+	return PackedFloat32Array([
+		float(size.x), float(size.y), mode, atmosphere_camera_alt_km,
+		sun.x, sun.y, sun.z, atmosphere_sun_intensity,
+		0.0, 0.0, 0.0, 0.0,
+		1.0, 0.0, 0.0, 0.7673,
+		0.0, 1.0, 0.0, 1.0,
+		0.0, 0.0, -1.0, 0.0,
+	]).to_byte_array()
+
+
+## LUT build steps when the sun/altitude/size signature
+## changed: transmittance (mode 0) -> barrier -> multi-scatter
+## (mode 3) -> barrier -> sky-view (mode 1). Empty when the
+## LUTs are current — rebuilds are parameter-change work, not
+## per-frame work.
+func _atmosphere_steps() -> Array:
+	if not _ensure_atmosphere():
+		return []
+	var sun := atmosphere_sun_dir.normalized() \
+			if atmosphere_sun_dir.length() > 1e-6 else Vector3.UP
+	var signature := "%s|%f|%f|%s|%s|%s" % [sun,
+			atmosphere_camera_alt_km, atmosphere_sun_intensity,
+			atmosphere_transmittance_size,
+			atmosphere_multi_scatter_size, atmosphere_sky_view_size]
+	if signature == _atmo_signature:
+		return []
+	_atmo_signature = signature
+	_atmo_builds += 1
+	var steps: Array = []
+	var builds := [
+		[0.0, atmosphere_transmittance_size, _atmo_transmittance],
+		[3.0, atmosphere_multi_scatter_size, _atmo_multi_scatter],
+		[1.0, atmosphere_sky_view_size, _atmo_sky_view],
+	]
+	for i in builds.size():
+		var mode: float = builds[i][0]
+		var size: Vector2i = builds[i][1]
+		var target: RID = builds[i][2]
+		# The LUT being written binds the dummy in its sampled
+		# slot: one resource must not be storage image and
+		# sampled texture in the same dispatch.
+		var uniform_set := _cached_set("atmosphere_sky", [
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _atmo_dummy),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					_atmo_dummy if mode == 1.0 else _atmo_sky_view),
+			_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE, _atmo_dummy),
+			_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, target),
+			_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					_atmo_dummy if mode == 0.0 else _atmo_transmittance),
+			_uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					_atmo_dummy if mode == 3.0 else _atmo_multi_scatter),
+		])
+		steps.append(_step("atmosphere_sky", uniform_set,
+				_atmosphere_push(size, mode),
+				_groups(Vector3i(size.x, size.y, 1), Vector3i(8, 8, 1)),
+				i > 0))
+	return steps
+
+
 func _ensure_simulation_buffers() -> bool:
 	# Sanitise exports before they size allocations / push
 	# constants: a zero/negative grid or particle count would
@@ -897,17 +1212,31 @@ func _ensure_simulation_buffers() -> bool:
 		], _shaders["foliage_bend"], 0)
 		if not _foliage_uniform_set.is_valid():
 			return false
-	if enable_particles and not _particle_buffer.is_valid():
-		# Zero-filled: life = 0, so every particle respawns frame one.
-		_particle_buffer = _rd.storage_buffer_create(particle_count * 32)
-		if not _particle_buffer.is_valid():
+	if enable_particles and not _particle_pos_buffer.is_valid():
+		# Zero-filled SoA pool: lifetime = 0, so every slot
+		# respawns from the emitter on frame one.
+		_particle_pos_buffer = _rd.storage_buffer_create(particle_count * 16)
+		_particle_vel_buffer = _rd.storage_buffer_create(particle_count * 16)
+		_particle_meta_buffer = _rd.storage_buffer_create(particle_count * 16)
+		# Collider records: 16 max x 48 bytes (descriptor cap).
+		_particle_collider_buffer = _rd.storage_buffer_create(16 * 48)
+		_particle_uniform_buffer = _rd.uniform_buffer_create(208)
+		if not (_particle_pos_buffer.is_valid()
+				and _particle_vel_buffer.is_valid()
+				and _particle_meta_buffer.is_valid()
+				and _particle_collider_buffer.is_valid()
+				and _particle_uniform_buffer.is_valid()):
 			return false
 	if enable_particles and not _particle_uniform_set.is_valid():
 		if not _ensure_pipeline("particle_integrate", "particle_integrate.glsl"):
 			return false
 		_particle_uniform_set = _rd.uniform_set_create([
-			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_buffer),
-			_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
+			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_pos_buffer),
+			_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_vel_buffer),
+			_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_meta_buffer),
+			_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _bend_buffer),
+			_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _particle_collider_buffer),
+			_uniform(5, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, _particle_uniform_buffer),
 		], _shaders["particle_integrate"], 0)
 		if not _particle_uniform_set.is_valid():
 			return false
@@ -1104,11 +1433,17 @@ func apply_tier(tier: String) -> void:
 	_hiz_source_size = Vector2i.ZERO
 	_cached_depth = RID()
 	if _rd != null:
-		for rid in [_bend_buffer, _particle_buffer,
+		for rid in [_bend_buffer, _particle_pos_buffer,
+				_particle_vel_buffer, _particle_meta_buffer,
+				_particle_collider_buffer, _particle_uniform_buffer,
 				_foliage_uniform_set, _particle_uniform_set]:
 			_free_rid(rid)
 		_bend_buffer = RID()
-		_particle_buffer = RID()
+		_particle_pos_buffer = RID()
+		_particle_vel_buffer = RID()
+		_particle_meta_buffer = RID()
+		_particle_collider_buffer = RID()
+		_particle_uniform_buffer = RID()
 		_foliage_uniform_set = RID()
 		_particle_uniform_set = RID()
 
@@ -1929,17 +2264,22 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 		steps.append(_step("foliage_bend", _foliage_uniform_set, push,
 				_groups(Vector3i(cells, 1, 1), Vector3i(64, 1, 1)), false))
 	if sim_due and enable_particles:
+		var collider_count := _upload_particle_params(sim_dt)
+		# Push constants: bend-grid geometry + collider count
+		# (descriptor::pack_push_constants); the rest of the
+		# step parameters ride the 208-byte uniform block.
 		var push := PackedFloat32Array([
-			sim_dt, float(particle_count), particle_gravity, particle_drag, _time,
 			float(foliage_grid.x), float(foliage_grid.y),
 			foliage_origin.x, foliage_origin.y, foliage_cell_size,
-			particle_sway, emitter_radius, emitter_y,
+			float(collider_count),
 		]).to_byte_array()
 		# Reads the bend buffer foliage_bend just wrote: barrier,
 		# as the frame graph schedules it.
 		steps.append(_step("particle_integrate", _particle_uniform_set, push,
 				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
 				sim_due and enable_foliage))
+	if enable_atmosphere:
+		steps.append_array(_atmosphere_steps())
 	if (enable_gi or enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
 			and color.is_valid() and _ensure_screen_textures(internal_size):
 		var screen_groups := _groups(

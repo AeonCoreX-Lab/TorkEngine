@@ -28,18 +28,27 @@ latitude mapping, sun disc composited separately with a
 transmittance fetch, aerial-perspective evaluation for
 froxel/fragment use, day-night by sun elevation (no special
 cases), budget/full quality tiers. CPU reference in
-`modules/tork_postfx/src/atmosphere.rs`; compute shader
+`modules/tork_postfx/src/atmosphere.rs`, dispatch contract
+in `atmosphere_gpu.rs`; compute shader
 `gpu/shaders/atmosphere_sky.glsl` (modes: transmittance
-LUT, sky-view LUT, apply aerial perspective + sky + sun
-disc) mirrors the same math.
+LUT, multi-scatter LUT, sky-view LUT, apply aerial
+perspective + sky + sun disc) mirrors the same math with
+texel-centre mapping and identical bilinear weights. The
+`gpu/` harness dispatches the three LUT builds in dependency
+order (barrier per LUT) when `enable_atmosphere` is on and
+the sun/altitude/size signature changes; LUTs are exposed
+via `get_atmosphere_luts()`.
 
 Proof: 7 CPU tests (noon blue / sunset red / night dark,
 transmittance ordering, phase normalisation, aerial fade,
-sun-disc reddening). Shader compile-verified to SPIR-V with
-glslang (the gpu-shaders CI glob covers it). Not yet wired
-into the `gpu/` harness dispatch list and not run on a real
-GPU — lavapipe/real-device proof is still owed; the CPU
-reference is the ground truth until then.
+sun-disc reddening) + 4 parity-fixture tests locking the
+texel/apply values. The gpu-shaders CI lavapipe job asserts
+shader readback against those values (LUT texels and 1x1
+apply sky/aerial) and the harness-built LUT texels
+(`ATMO_SELFTEST`). Lavapipe is CPU Vulkan: data correctness,
+not real-GPU visual/performance proof. Frame compositing of
+the apply mode awaits a linear-depth-km conversion pass;
+Earth parameters are compiled into the shader.
 
 Limits: no clouds, no volumetric shadows, multiple
 scattering is an estimate not path tracing, ground is a
