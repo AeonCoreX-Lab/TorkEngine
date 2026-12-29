@@ -51,6 +51,7 @@ editor/tork_editor_plugin/
  render_settings_model.gd settings schema/validate/presets (pure)
  render_settings_dock.gd "Tork Render" settings dock
  tork_theme.gd navy/orange theme + logo header
+ dock_host.gd scroll host + lazy-load placeholder per dock
  examples/
  tork_modules.cfg.example
  tork_ecs_snapshot.example.json
@@ -74,11 +75,24 @@ editor/tork_editor_plugin/
 2. Open the project in the editor (Godot/TorkEngine 4.8).
 3. Project → Project Settings → Plugins → enable
  **TorkEngine Editor**.
-4. Seven docks appear: **Tork Modules**, **Tork Hub**,
- **Tork PCG** and **Tork Terrain** (left), **Tork ECS**,
- **Tork Render** and **Tork Sequencer** (right). Drag them to
- other dock slots if you prefer; Godot remembers the layout
- per project.
+4. Seven docks appear as one tab strip in the upper-left dock
+ slot — **Modules**, **Terrain**, **Render**, **Hub**, **PCG**,
+ **ECS**, **Sequencer** — so every dock is reachable in the
+ Android editor at phone width, where only that column stays
+ visible. Short tab names keep the first tabs on screen; each
+ dock's header carries the full Tork title. Drag them to other
+ dock slots if you prefer; Godot remembers the layout per
+ project.
+
+Startup is lazy: placeholder hosts appear immediately and
+each dock builds one per frame with progress text, so the
+editor presents its first frame without parsing and building
+all seven docks first. Per-dock build times print to Output.
+Each dock also sits in a scroll host that bounds its minimum
+size; without it, stacked autowrap labels made dock minimum
+heights reach tens of thousands of pixels and squeezed the
+central viewport render target past the GPU texture limit
+(RenderingDevice error spam on the phone editor).
 
 To uninstall: disable the plugin, then delete
 `addons/tork_editor/`. Your `tork_modules.cfg` stays — it is a
