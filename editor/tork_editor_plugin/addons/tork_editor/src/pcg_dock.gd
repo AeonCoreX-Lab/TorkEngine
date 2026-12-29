@@ -55,7 +55,7 @@ var _reframe_frames := 0
 
 
 func _ready() -> void:
-	name = "Tork PCG"
+	name = "PCG"
 	add_theme_constant_override("separation", 6)
 	add_child(TorkTheme.build_header("TorkEngine PCG"))
 
