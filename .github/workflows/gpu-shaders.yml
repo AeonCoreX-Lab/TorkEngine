@@ -29,6 +29,7 @@ on:
       - "modules/tork_meshlet/**"
       - "modules/tork_particle/**"
       - "modules/tork_deform/**"
+      - "modules/tork_vram/**"
       - ".github/workflows/gpu-shaders.yml"
 jobs:
   shaders:
@@ -119,6 +120,9 @@ jobs:
           grep -q "CHUNK_D_SELFTEST ok=true atmo_composite=true mlab=true" /tmp/lavapipe.log || { echo "::error::chunk D self-test (atmosphere frame composite + MLAB GPU parity/A-B) failed"; grep CHUNK_D /tmp/lavapipe.log; exit 1; }
           grep -qE "MLAB_HARNESS fragments=[1-9][0-9]* overflow=0 dispatches=[1-9][0-9]* composites=[1-9][0-9]*" /tmp/lavapipe.log || { echo "::error::harness MLAB/atmosphere composite did not dispatch in frame"; grep MLAB_HARNESS /tmp/lavapipe.log; exit 1; }
           echo "CHUNK D WIRING OK"
+          grep -qE "VRAM_INDIRECT_SELFTEST ok=true red_px=[0-9]+ magenta_px=[0-9]+ vram_uploaded=416 slot_busy=1" /tmp/lavapipe.log || { echo "::error::BufferedVRAM consumer + indirect draw self-test failed"; grep VRAM_INDIRECT /tmp/lavapipe.log; exit 1; }
+          grep -qE "HARNESS_INDIRECT_DRAW draws=[1-9][0-9]* commands=100 slot_busy_skips=0" /tmp/lavapipe.log || { echo "::error::demo scene indirect draw did not submit"; grep HARNESS_INDIRECT /tmp/lavapipe.log; exit 1; }
+          echo "VRAM INDIRECT DRAW OK"
           echo "CHUNK2 WIRING OK"
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
