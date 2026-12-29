@@ -59,10 +59,18 @@ jobs:
       - name: Verify dynamic link (never static)
         working-directory: modules/tork_soundfont
         run: |
-          bin=$(find target/debug/deps -maxdepth 1 -name 'soundfont-*' -type f -executable | head -1)
-          echo "test binary: $bin"
-          ldd "$bin"
-          ldd "$bin" | grep -i fluidsynth
+          ls -la target/debug/deps/ | grep -i soundfont || true
+          for bin in $(find target/debug/deps -maxdepth 1 -name 'soundfont-*' -type f -executable); do
+            echo "candidate: $bin"
+            readelf -d "$bin" 2>/dev/null | grep NEEDED || true
+            if readelf -d "$bin" 2>/dev/null | grep -qi fluidsynth; then
+              echo "DYNAMIC_LINK_OK $bin"
+              ldd "$bin" | grep -i fluidsynth || true
+              exit 0
+            fi
+          done
+          echo "no test binary dynamically links libfluidsynth"
+          exit 1
       - name: sccache stats
         if: always()
         run: sccache --show-stats || true
