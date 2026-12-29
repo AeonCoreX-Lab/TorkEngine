@@ -25,6 +25,8 @@ const Registry := preload("res://addons/tork_editor/src/module_registry.gd")
 const PcgPreview := preload("res://addons/tork_editor/src/pcg_preview.gd")
 const EcsSnapshot := preload("res://addons/tork_editor/src/ecs_snapshot_model.gd")
 const TerrainModel := preload("res://addons/tork_editor/src/terrain_model.gd")
+const TerrainMesh := preload("res://addons/tork_editor/src/terrain_mesh.gd")
+const TerrainBrush3D := preload("res://addons/tork_editor/src/terrain_brush3d.gd")
 const SettingsModel := preload("res://addons/tork_editor/src/render_settings_model.gd")
 const HubModel := preload("res://addons/tork_editor/src/hub_model.gd")
 
@@ -52,6 +54,7 @@ func _initialize() -> void:
 	_test_ecs_snapshot_model()
 	_test_existing_logic()
 	_test_terrain_model()
+	_test_terrain_3d()
 	_test_render_settings_model()
 	_test_hub_model()
 	# Dock _ready() runs once the root enters the tree, i.e. on
@@ -767,6 +770,70 @@ func _test_terrain_model() -> void:
 		TerrainModel.example().stats()["max_height"] > 1.0)
 
 
+func _test_terrain_3d() -> void:
+	# Analytic ray-heightfield pick (no physics, no editor).
+	var flat = TerrainModel.new(65, 65, 1.0, 4)
+	var hit: Variant = TerrainBrush3D.ray_heightfield_intersect(
+			flat, Vector3(32, 40, 72),
+			(Vector3(32, 0, 32) - Vector3(32, 40, 72)).normalized())
+	check("terrain3d: ray pick hits flat terrain centre",
+		hit != null and Vector3(hit).distance_to(
+			Vector3(32, 0, 32)) < 0.5)
+	check("terrain3d: upward ray misses",
+		TerrainBrush3D.ray_heightfield_intersect(
+			flat, Vector3(32, 40, 32), Vector3.UP) == null)
+	var hill = TerrainModel.example()
+	var hill_hit: Variant = TerrainBrush3D \
+			.ray_heightfield_intersect(hill, Vector3(32, 60, 32),
+			Vector3.DOWN)
+	check("terrain3d: vertical ray lands on hill height",
+		hill_hit != null and absf(Vector3(hill_hit).y
+			- hill.sample_height(32, 32)) < 0.01)
+
+	# Chunked ArrayMesh node: dirty-only rebuilds, LOD, grass,
+	# collision.
+	var node = TerrainMesh.new()
+	root.add_child(node)
+	node.set_model(TerrainModel.example())
+	check("terrain3d: 65x65 builds 2x2 chunks, all flushed",
+		node.chunk_count() == 4 and node.dirty_count() == 0
+		and int(node.stats["chunk_rebuilds"]) == 4)
+	var arrays: Array = node.build_chunk_arrays(Vector2i(0, 0), 0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	check("terrain3d: chunk arrays carry surface + apron",
+		verts.size() == 33 * 33 + 128
+		and idx.size() == (32 * 32 * 6 + 128 * 6))
+	node.mark_dirty_rect(Vector2(8, 8), 4.0)
+	check("terrain3d: small dab dirties one chunk only",
+		node.dirty_count() == 1 and node.flush_dirty() == 1
+		and node.dirty_count() == 0)
+	node.mark_dirty_rect(Vector2(32, 32), 4.0)
+	check("terrain3d: border dab dirties neighbour chunks",
+		node.dirty_count() == 4)
+	check("terrain3d: budgeted flush defers the rest",
+		node.flush_dirty(2) == 2 and node.dirty_count() == 2
+		and node.flush_dirty() == 2)
+	var lod_changed: int = node.update_lod_for_position(
+		Vector3(600, 0, 600))
+	check("terrain3d: far camera coarsens chunk LOD",
+		lod_changed == 4 and node.chunk_lod(Vector2i(0, 0)) > 0)
+	node.update_lod_for_position(Vector3(32, 20, 32))
+	check("terrain3d: near camera restores LOD 0",
+		node.chunk_lod(Vector2i(0, 0)) == 0)
+	var grass: Dictionary = node.model.scatter_grass(
+		{"density": 1.0, "seed": 7, "max_instances": 500})
+	node.set_grass(grass["points"])
+	check("terrain3d: grass becomes one MultiMesh",
+		node.grass_instance_count() == int(grass["count"])
+		and node.get_node_or_null("TorkTerrainGrass") != null)
+	var body := node.get_node_or_null("TorkTerrainCollision")
+	check("terrain3d: HeightMap collision follows model",
+		body != null and body.get_child(0).shape is HeightMapShape3D
+		and body.get_child(0).shape.map_width == 65)
+	node.queue_free()
+
+
 func _test_render_settings_model() -> void:
 	var defaults: Dictionary = SettingsModel.defaults()
 	check("settings: defaults cover whole schema",
@@ -1083,6 +1150,61 @@ func _test_terrain_interactions(dock: Control) -> void:
 		and FileAccess.file_exists("res://tork_terrain.json")
 		and _press(dock, "Import JSON")
 		and dock.model.width == 65)
+	# 3D viewport brush through the dock (synthetic camera).
+	var scene_root := Node3D.new()
+	root.add_child(scene_root)
+	var terrain_node: Node3D = dock.create_terrain_node(scene_root)
+	check("click: terrain Create 3D node builds chunks",
+		terrain_node.chunk_count() == 4
+		and terrain_node.dirty_count() == 0)
+	dock._brush3d_toggle.button_pressed = true
+	check("click: terrain 3D brush toggle enables controller",
+		dock.brush3d.enabled)
+	root.size = Vector2i(800, 600)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.transform = Transform3D(
+		Basis.looking_at((Vector3(32, 0, 32)
+			- Vector3(32, 40, 72)).normalized()),
+		Vector3(32, 40, 72))
+	camera.current = true
+	var height_before: float = dock.model.sample_height(32, 32)
+	var undo_before: int = dock.model.undo_depth()
+	var centre_screen := Vector2(400, 300)
+	check("click: terrain 3D press consumed + preview ring",
+		dock.handle_3d_input(camera,
+			_mouse_button(centre_screen, true))
+		and dock.brush3d.preview_visible())
+	dock.handle_3d_input(camera,
+		_mouse_motion(centre_screen + Vector2(40, 0)))
+	check("click: terrain 3D drag stroke = one undo step",
+		dock.handle_3d_input(camera, _mouse_button(
+			centre_screen + Vector2(40, 0), false))
+		and dock.model.undo_depth() == undo_before + 1)
+	var right := InputEventMouseButton.new()
+	right.button_index = MOUSE_BUTTON_RIGHT
+	right.pressed = true
+	right.position = centre_screen
+	check("click: terrain 3D right button passes to camera nav",
+		not dock.handle_3d_input(camera, right))
+	check("click: terrain 3D undo restores + re-dirties chunks",
+		_press(dock, "Undo")
+		and absf(dock.model.sample_height(32, 32)
+			- height_before) < 0.001
+		and terrain_node.dirty_count() == 0)
+	# Touch stroke in the viewport (Android editor path).
+	var touch3d := InputEventScreenTouch.new()
+	touch3d.pressed = true
+	touch3d.position = centre_screen
+	var touch_ok: bool = dock.handle_3d_input(camera, touch3d)
+	touch3d.pressed = false
+	check("click: terrain 3D touch stroke dabs and ends",
+		touch_ok and dock.handle_3d_input(camera, touch3d)
+		and dock._status.text.contains("Stroke"))
+	dock._brush3d_toggle.button_pressed = false
+	camera.queue_free()
+	scene_root.queue_free()
+	dock.terrain_node = null
 	dock._size_spin.value = 33
 	dock._layers_spin.value = 3
 	check("click: terrain New terrain button resets grid",
