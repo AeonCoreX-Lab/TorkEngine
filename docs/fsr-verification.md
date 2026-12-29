@@ -36,7 +36,7 @@ document is the verification gate behind it.
   is a CPU reference + GLSL contract, not FSR 3.1 quality; see
   the crate README's limit list.
 
-## Upstream activity (checked 2026-12-28)
+## Upstream activity
 
 AMD's FSR upstream is active: FSR SDK 2.4 (Oct/Nov 2026)
 ships FSR 3.1.6 with Vulkan support at DX12 feature parity,
