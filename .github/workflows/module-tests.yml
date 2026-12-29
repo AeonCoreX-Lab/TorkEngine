@@ -44,6 +44,8 @@ jobs:
           - tork_crash
           - tork_quirrel
           - tork_lua
+          - tork_terrain
+          - tork_audio_spatial
           - tork_hub
           - tork_upscale
           - tork_pso
