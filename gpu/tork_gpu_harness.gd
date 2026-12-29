@@ -403,6 +403,14 @@ func get_hiz_level_count() -> int:
 	return _hiz_textures.size()
 
 
+## Texel size of Hi-Z level `level` (level 0 = half res, ceiling
+## division per level, matching tork_hiz::DepthPyramid).
+func get_hiz_size(level: int) -> Vector2i:
+	if level >= 0 and level < _hiz_sizes.size():
+		return _hiz_sizes[level]
+	return Vector2i.ZERO
+
+
 ## Persistent particle storage buffer (32 bytes per particle:
 ## pos_life vec4 + vel_size vec4), for render-side instancing.
 func get_particle_buffer() -> RID:
@@ -574,12 +582,115 @@ func debug_read_gi_texture() -> Dictionary:
 	}
 
 
+## Read back the foliage/Hi-Z/particle/deform pass outputs and
+## summarise them. Debug/self-test only: call on the render
+## thread (RenderingServer.call_on_render_thread), it stalls the
+## GPU. This is the per-pass proof surface — dispatching without
+## error is not proof the passes produced the right data, so CI
+## asserts these values on lavapipe (see docs/gpu-wiring.md).
+## Particle/bend buffers are stride-sampled to bound readback
+## cost at desktop counts; fractions are over the sample.
+func debug_read_sim_stats() -> Dictionary:
+	var stats := {
+		"hiz_levels": _hiz_textures.size(),
+		"hiz_coarsest": -1.0,
+		"hiz_level0_max": -1.0,
+		"bend_max_displacement": 0.0,
+		"bend_nonzero_fraction": 0.0,
+		"particle_alive_fraction": 0.0,
+		"particle_mean_life": 0.0,
+		"deform_min_height": 0.0,
+		"deform_max_darken": 0.0,
+	}
+	if _rd == null:
+		return stats
+	if not _hiz_textures.is_empty():
+		var coarse := _rd.texture_get_data(_hiz_textures[-1], 0)
+		if coarse.size() >= 4:
+			stats["hiz_coarsest"] = coarse.decode_float(0)
+		var level0 := _rd.texture_get_data(_hiz_textures[0], 0)
+		var texels := _hiz_sizes[0].x * _hiz_sizes[0].y
+		var peak := 0.0
+		var stride := maxi(texels / 65536, 1)
+		var i := 0
+		while i < texels:
+			peak = maxf(peak, level0.decode_float(i * 4))
+			i += stride
+		stats["hiz_level0_max"] = peak
+	if _bend_buffer.is_valid():
+		var data := _rd.buffer_get_data(_bend_buffer)
+		var cells := foliage_grid.x * foliage_grid.y
+		var stride := maxi(cells / 65536, 1)
+		var sampled := 0
+		var nonzero := 0
+		var peak := 0.0
+		var i := 0
+		while i < cells:
+			var disp := Vector2(data.decode_float(i * 16),
+					data.decode_float(i * 16 + 4))
+			peak = maxf(peak, disp.length())
+			if disp.length() > 0.001:
+				nonzero += 1
+			sampled += 1
+			i += stride
+		stats["bend_max_displacement"] = peak
+		stats["bend_nonzero_fraction"] = float(nonzero) / float(maxi(sampled, 1))
+	if _particle_buffer.is_valid():
+		var data := _rd.buffer_get_data(_particle_buffer)
+		var stride := maxi(particle_count / 65536, 1)
+		var sampled := 0
+		var alive := 0
+		var life_sum := 0.0
+		var i := 0
+		while i < particle_count:
+			var life := data.decode_float(i * 32 + 12)
+			if life > 0.0:
+				alive += 1
+				life_sum += life
+			sampled += 1
+			i += stride
+		stats["particle_alive_fraction"] = float(alive) / float(maxi(sampled, 1))
+		stats["particle_mean_life"] = life_sum / float(maxi(alive, 1))
+	if _deform_texture.is_valid():
+		var data := _rd.texture_get_data(_deform_texture, 0)
+		var texels := deform_size * deform_size
+		var stride := maxi(texels / 65536, 1)
+		var min_height := 0.0
+		var max_darken := 0.0
+		var i := 0
+		while i < texels:
+			min_height = minf(min_height, data.decode_float(i * 8))
+			max_darken = maxf(max_darken, data.decode_float(i * 8 + 4))
+			i += stride
+		stats["deform_min_height"] = min_height
+		stats["deform_max_darken"] = max_darken
+	return stats
+
+
+## Max stamps dispatched per frame; extra queued stamps wait for
+## the next frame instead of growing the queue without bound
+## (e.g. queueing while enable_deform is off).
+const MAX_DEFORM_STAMPS_PER_FRAME := 256
+
 ## Queue one deformation stamp (mud/snow track, crater) for the
 ## next frame's deform pass. Center/radius in field texels.
+## Returns false (and queues nothing) for non-finite input or a
+## non-positive radius — the shader divides by the radius, so a
+## bad stamp must never reach it. Depth/darken clamp in-shader
+## to deform_max_depth / [0, 1].
 func queue_deform_stamp(center_texel: Vector2, radius_texel: float,
-		depth: float, darken: float) -> void:
+		depth: float, darken: float) -> bool:
+	if not (center_texel.is_finite() and is_finite(radius_texel)
+			and is_finite(depth) and is_finite(darken)) \
+			or radius_texel <= 0.0:
+		push_error("TorkGpu: deform stamp rejected (non-finite or radius <= 0)")
+		return false
+	if _deform_stamps.size() >= MAX_DEFORM_STAMPS_PER_FRAME * 4:
+		push_error("TorkGpu: deform stamp queue full, stamp dropped")
+		return false
 	_deform_stamps.append(Vector4(center_texel.x, center_texel.y, radius_texel, depth))
 	_deform_stamp_darkens.append(darken)
+	return true
 
 
 func _make_texture(width: int, height: int,
@@ -680,6 +791,13 @@ func _blit_variant(color: RID) -> Array:
 
 
 func _ensure_simulation_buffers() -> bool:
+	# Sanitise exports before they size allocations / push
+	# constants: a zero/negative grid or particle count would
+	# create empty buffers and dispatch zero work silently.
+	foliage_grid = Vector2i(clampi(foliage_grid.x, 1, 1024),
+			clampi(foliage_grid.y, 1, 1024))
+	particle_count = clampi(particle_count, 1, 4194304)
+	foliage_cell_size = maxf(foliage_cell_size, 0.01)
 	var cells := foliage_grid.x * foliage_grid.y
 	if (enable_foliage or enable_particles) and not _bend_buffer.is_valid():
 		# Zero-filled: displacement and velocity start at rest.
@@ -729,14 +847,19 @@ func _ensure_hiz(depth: RID, internal_size: Vector2i) -> bool:
 			_free_rid(rid)
 		_hiz_textures.clear()
 		_hiz_sizes.clear()
-		var size := Vector2i(maxi(internal_size.x / 2, 1), maxi(internal_size.y / 2, 1))
+		# Ceiling division, matching tork_hiz::DepthPyramid: floor
+		# would drop the last row/column of odd-sized sources and
+		# the pyramid max would stop being conservative there.
+		var size := Vector2i(maxi((internal_size.x + 1) / 2, 1),
+				maxi((internal_size.y + 1) / 2, 1))
 		while _hiz_textures.size() < maxi(hiz_max_levels, 1):
 			var format := RDTextureFormat.new()
 			format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
 			format.width = size.x
 			format.height = size.y
 			format.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT \
-					| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
+					| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT \
+					| RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
 			var texture := _rd.texture_create(format, RDTextureView.new())
 			if not texture.is_valid():
 				return false
@@ -744,7 +867,7 @@ func _ensure_hiz(depth: RID, internal_size: Vector2i) -> bool:
 			_hiz_sizes.append(size)
 			if size == Vector2i.ONE:
 				break
-			size = Vector2i(maxi(size.x / 2, 1), maxi(size.y / 2, 1))
+			size = Vector2i(maxi((size.x + 1) / 2, 1), maxi((size.y + 1) / 2, 1))
 		_hiz_source_size = internal_size
 	for level in _hiz_textures.size():
 		var src := depth if level == 0 else _hiz_textures[level - 1]
@@ -834,6 +957,8 @@ func _ensure_screen_textures(internal_size: Vector2i) -> bool:
 
 
 func _ensure_deform() -> bool:
+	deform_size = clampi(deform_size, 1, 8192)
+	deform_max_depth = maxf(deform_max_depth, 0.0)
 	if not enable_deform or _deform_texture.is_valid():
 		return true
 	if not _ensure_pipeline("deform_stamp", "deform_stamp.glsl"):
@@ -1664,17 +1789,35 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 		var deform_set := _cached_set("deform_stamp", [
 			_uniform(0, RenderingDevice.UNIFORM_TYPE_IMAGE, _deform_texture),
 		])
-		for i in _deform_stamps.size():
+		# Dispatch only each stamp's bounding box (clamped to the
+		# field), not the whole field per stamp; stamps past the
+		# per-frame cap stay queued for the next frame. Barrier
+		# between stamps: they read-modify-write the same image.
+		var dispatch_count := mini(_deform_stamps.size(),
+				MAX_DEFORM_STAMPS_PER_FRAME)
+		var dispatched := 0
+		for i in dispatch_count:
 			var s: Vector4 = _deform_stamps[i]
+			var bbox_min := Vector2i(
+					clampi(int(floor(s.x - s.z)), 0, deform_size),
+					clampi(int(floor(s.y - s.z)), 0, deform_size))
+			var bbox_max := Vector2i(
+					clampi(int(ceil(s.x + s.z)) + 1, 0, deform_size),
+					clampi(int(ceil(s.y + s.z)) + 1, 0, deform_size))
+			var bbox_size := bbox_max - bbox_min
+			if bbox_size.x <= 0 or bbox_size.y <= 0:
+				continue # stamp entirely outside the field
 			var push := PackedFloat32Array([
 				s.x, s.y, s.z, s.z, s.w,
 				_deform_stamp_darkens[i], deform_max_depth, 0.0,
+				float(bbox_min.x), float(bbox_min.y),
 			]).to_byte_array()
 			steps.append(_step("deform_stamp", deform_set, push,
-					_groups(Vector3i(deform_size, deform_size, 1), Vector3i(8, 8, 1)),
-					i > 0))
-		_deform_stamps.clear()
-		_deform_stamp_darkens.clear()
+					_groups(Vector3i(bbox_size.x, bbox_size.y, 1), Vector3i(8, 8, 1)),
+					dispatched > 0))
+			dispatched += 1
+		_deform_stamps = _deform_stamps.slice(dispatch_count)
+		_deform_stamp_darkens = _deform_stamp_darkens.slice(dispatch_count)
 	if enable_hiz and _ensure_hiz(depth, internal_size):
 		for level in _hiz_textures.size():
 			var src_size := internal_size if level == 0 else _hiz_sizes[level - 1]
