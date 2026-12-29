@@ -25,7 +25,19 @@
 //!   (BVH closest-point queries, pseudo-normal signed distance)
 //!   baked into the same brick grid, so real geometry feeds the
 //!   solver alongside analytic occluders.
-//! - **GPU layout contract** (`gpu_layout`): packed triangle /
+//! - **Brixelizer-style two-level radiance-cache GI**
+//!   (`brixel_gi`, `radiance_cache`, `screen_probe`,
+//!   `irradiance_cache`, `sh`, `brick_map`): previous-frame
+//!   radiance injected into a sparse per-brick 4^3 radiance
+//!   cache, screen probes (8x8 octahedral) sphere-traced
+//!   through the SDF bricks and shaded from that cache, probe
+//!   SH emitted into a per-brick L2 irradiance cache with
+//!   neighbour propagation and hysteresis, diffuse resolve by
+//!   SH convolution plus a mirror-ray specular term. The GI-1.0
+//!   two-level structure, own implementation; a runtime tier
+//!   beside the cascades, selected via `tork_gpu::GiMode`.
+//! - **GPU layout contracts** (`gpu_layout`,
+//!   `brixel_gpu_layout`): packed triangle /
 //!   brick-atlas / probe / ray buffers and the cascade dispatch
 //!   plan the RenderingDevice compute port
 //!   (`gpu/shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
@@ -39,15 +51,22 @@
 //! for limits and citations.
 
 pub mod brick;
+pub mod brick_map;
+pub mod brixel_gi;
+pub mod brixel_gpu_layout;
 pub mod cascade;
 pub mod cascade3;
 pub mod gpu_layout;
 pub mod interval;
+pub mod irradiance_cache;
 pub mod math;
 pub mod mesh;
 pub mod occluder;
 pub mod octa;
+pub mod radiance_cache;
 pub mod scene3;
+pub mod screen_probe;
+pub mod sh;
 pub mod solver;
 pub mod trace;
 pub mod voxelise;
@@ -76,3 +95,19 @@ pub use mesh::{
 pub use voxelise::{
     candidate_bricks, voxelise_mesh, DistanceMode, VoxeliseSettings, VoxeliseStats, VoxelisedMesh,
 };
+
+pub use brick_map::BrickMap;
+pub use brixel_gi::{BrixelFrameStats, BrixelGi, BrixelGiError, BrixelGiSettings};
+pub use brixel_gpu_layout::{
+    pack_caches, BrixelGpuPlan, BrixelPlanError, BRIXEL_CONFIG_VEC4S, CACHE_FIXED_SCALE,
+    MAX_PROBE_RAYS, MAX_SCREEN_PROBES, SH_FIXED_SCALE,
+};
+pub use irradiance_cache::{BrickSh, EmitStats, IrradianceCache};
+pub use radiance_cache::{
+    InjectStats, RadianceCache, RadianceSample, CACHE_EDGE, CACHE_TEXELS,
+};
+pub use screen_probe::{
+    fill_screen_probes, shade_hit, FillStats, ScreenProbe, ScreenProbeSettings,
+    SCREEN_PROBE_OCTA_RES,
+};
+pub use sh::{sh_basis, ShCoeffs, SH_COEFFS};
