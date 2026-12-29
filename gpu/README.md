@@ -40,6 +40,27 @@ through a `CompositorEffect`.
   uploads. Harness: `enable_instancing` +
   `register_instances(...)`; the pyramid tested is this
   frame's, feeding the next submission.
+- `tork_vram_rd.gd` — `TorkVramRd`, the BufferedVRAM
+  RenderingDevice consumer (executor half of `modules/tork_vram`):
+  CPU staging + double/triple-buffered slot ring of real storage
+  buffers, per-slot coalesced dirty ranges uploaded with
+  `buffer_update`, fence gating (`slot_busy` refusal), budgeted
+  plans with deferred remainder, growth realloc per slot,
+  byte-exact slot readback for verification. Godot exposes no
+  fence object, so completion is caller-reported
+  (`complete_fence`, local-device `sync_and_complete_all`, or the
+  bounded-latency `note_presented` ring model) — stated, not
+  hidden.
+- `tork_indirect_draw_rd.gd` — `TorkIndirectDrawRd`, the
+  scene-draw consumer of the instancing chain: one indexed cube
+  drawn with a single `draw_list_draw_indirect` over the
+  compacted commands, per-instance 32-byte records (centre +
+  half-extent, colour) fetched in the vertex shader via
+  `visible_ids[gl_InstanceIndex]` from the BufferedVRAM slot
+  buffer. `draw_to_scene` draws into the scene colour/depth
+  (reverse-Z) from the harness post-opaque callback
+  (`enable_indirect_draw` + `register_draw_records`);
+  `draw_offscreen` + pixel readback is the self-test path.
 - `shaders/foliage_bend.glsl` — foliage bend-field update
  (mirrors `tork_foliage`): persistent per-cell displacement +
  spring velocity, up to 8 interactors with radial falloff,
