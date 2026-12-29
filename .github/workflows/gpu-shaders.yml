@@ -122,6 +122,7 @@ jobs:
           echo "CHUNK D WIRING OK"
           grep -qE "VRAM_INDIRECT_SELFTEST ok=true red_px=[0-9]+ magenta_px=[0-9]+ vram_uploaded=416 slot_busy=1" /tmp/lavapipe.log || { echo "::error::BufferedVRAM consumer + indirect draw self-test failed"; grep VRAM_INDIRECT /tmp/lavapipe.log; exit 1; }
           grep -qE "HARNESS_INDIRECT_DRAW draws=[1-9][0-9]* commands=100 slot_busy_skips=0" /tmp/lavapipe.log || { echo "::error::demo scene indirect draw did not submit"; grep HARNESS_INDIRECT /tmp/lavapipe.log; exit 1; }
+          grep -qE "TERRAIN_SELFTEST ok=true px=[1-9][0-9]* changed_px=[1-9][0-9]* dirty_bytes=[1-9][0-9]*" /tmp/lavapipe.log || { echo "::error::terrain GPU upload self-test failed"; grep TERRAIN /tmp/lavapipe.log; exit 1; }
           echo "VRAM INDIRECT DRAW OK"
           echo "CHUNK2 WIRING OK"
           echo "CHUNK3 WIRING OK"
