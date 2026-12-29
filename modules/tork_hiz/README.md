@@ -41,10 +41,15 @@ Zero dependencies. Modules:
 
 ## Honest limits
 
-- **No GPU dispatch in this crate.** Pyramid build, occlusion test
-  and compaction are CPU references; the RenderingDevice compute
-  wiring (depth downsample chain, cull shader, indirect buffer
-  upload) is queued. No GPU run is claimed or verified here.
+- **GPU pyramid build wired, culling not yet.** The depth
+  downsample chain runs in `gpu/tork_gpu_harness.gd`
+  (`hiz_downsample.glsl`: reverse-Z conversion at level 0,
+  ceiling-division levels, NaN/inf depth sanitised to far —
+  same rules as `DepthPyramid`), with lavapipe dispatch +
+  readback assertions in CI (`SIM_SELFTEST`). The occlusion
+  test and indirect compaction are still CPU references; no
+  cull shader or indirect-draw upload consumes the pyramid
+  yet, and lavapipe is not a real-GPU performance proof.
 - Standard depth only. A reverse-Z pipeline would need min
   reduction and flipped comparisons; not implemented.
 - The occlusion test uses the previous frame's depth pyramid in a
