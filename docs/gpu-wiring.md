@@ -10,9 +10,9 @@ now has a real compute shader + CompositorEffect dispatch in
 | Pass | Module | Shader | Default |
 |---|---|---|---|
 | ocean_evolve/ifft/assemble | tork_ocean | Tessendorf FFT, 8 dispatches | off (runtime toggle) |
-| deform_stamp | tork_deform | RG32F stamp queue API | off |
-| foliage_bend | tork_foliage | bend field | on |
-| particle_integrate | tork_particle | GPU particles | on |
+| deform_stamp | tork_deform | RG32F stamp queue API, bounding-box dispatch, validated/capped queue | off |
+| foliage_bend | tork_foliage | spring bend field (CPU-parity cell centres + smoothstep falloff) | on |
+| particle_integrate | tork_particle | GPU particles (gravity/drag/bend sway/hash respawn) | on |
 | gi_update | tork_gi | legacy screen-space interval gather, half-res | off |
 | gi_voxelise | tork_gi | registered triangle mesh -> sparse SDF brick atlas | off (`enable_gi_cascade`) |
 | gi_probe_classify (per level) | tork_gi | probe relocation / deactivation from brick SDF | off |
@@ -24,7 +24,7 @@ now has a real compute shader + CompositorEffect dispatch in
 | gi_brixel_resolve | tork_gi | SH diffuse resolve + mirror-ray specular to half-res GI texture | off |
 | ssgi_raymarch | tork_postfx | hemisphere rays, depth-thickness march, temporal accumulation | off (`enable_ssgi`) |
 | ssgi_denoise | tork_postfx | bilateral denoise; adds cascade GI in combined mode | off |
-| hiz_downsample | tork_hiz | depth pyramid to 1x1 | on |
+| hiz_downsample | tork_hiz | depth pyramid to 1x1 (ceiling-division levels, NaN/inf depth sanitised to far) | on |
 | postfx + blit | tork_postfx | GI composite + CAS + contact darkening | off |
 | upscale_fsr + blit | tork_upscale | reactive mask + RCAS-style sharpen | off |
 | texstream_resolve | tork_texstream | finest resident mip -> stable full-size texture | on demand |
@@ -192,6 +192,17 @@ data correctness, not real-GPU visual/performance proof.
 - `cargo test` in `modules/tork_gi` (49 tests), `tork_postfx`
  (24 tests + doctest) and `tork_gpu` (23 tests + doctest) covers
  the CPU solvers, packed layouts/plans and frame-graph wiring.
+- Foliage/Hi-Z/particle/deform per-pass proof: the same lavapipe
+ job prints `SIM_SELFTEST` from `debug_read_sim_stats()` —
+ Hi-Z level count + coarsest/level-0 depth, bend max
+ displacement (must be displaced yet within the clamp) +
+ nonzero fraction, particle alive fraction + mean life, deform
+ min height + max darken from the queued stamp — and CI
+ asserts every value. Before this, these four passes only
+ dispatched; nothing read their output back. Lavapipe is CPU
+ Vulkan: wiring/data correctness, not real-GPU proof. The
+ phone result below exercised the older pass set (including
+ these passes at tier sizes) but did not read values back.
 - **Real-device proof (older pass set):** `examples/gpu_phone_test`
  runs the earlier pass set on a Redmi 15C through Godot's Mobile renderer (Forward
  Mobile, Vulkan RenderingDevice; desktop keeps Forward+ for
@@ -241,4 +252,10 @@ data correctness, not real-GPU visual/performance proof.
 - Ocean displacement/normal textures are exposed for material
  sampling; the demo does not draw an ocean surface yet.
 - Particles/bend/deform buffers exposed; render-side instancing
- in the demo is queued.
+ in the demo is queued. The GPU particle integrator is a
+ subset (gravity/drag/sway/respawn, interleaved 32-byte
+ records); the CPU system's SoA descriptor layout, collision
+ and full force set are not consumed by the shader yet. The
+ bend buffer has no flatten channel (CPU field has one), and
+ no cull shader consumes the Hi-Z pyramid yet — occlusion and
+ indirect compaction remain CPU references in `tork_hiz`.
