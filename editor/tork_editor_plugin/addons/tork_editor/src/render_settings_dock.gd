@@ -35,7 +35,7 @@ var _building := false
 
 
 func _ready() -> void:
-    name = "Tork Render"
+    name = "Render"
     add_theme_constant_override("separation", 6)
     add_child(TorkTheme.build_header("Tork Render Settings"))
     var intro := Label.new()
