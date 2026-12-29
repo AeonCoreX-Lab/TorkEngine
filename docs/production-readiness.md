@@ -13,10 +13,11 @@ RenderingDevice); FleX and XeSS are never default.
  crowd/navmesh/perception/ecosystem and the genre modules in the
  registry (89 modules, 85 integrated).
 - GPU wiring: `modules/tork_gpu` frame graph (passes, barriers,
- lifetimes, dispatch sizing, PSO prewarm plan; 22 tests + doctest)
+ lifetimes, dispatch sizing, PSO prewarm plan; 23 tests + doctest)
  plus `gpu/` CompositorEffect harness with the full compute pass
- set (SPIR-V compile-verified; cascade GI + SSGI also dispatch on
- Mesa lavapipe in CI with a GI readback assertion). The GPU phone-test scene runs
+ set (SPIR-V compile-verified; cascade GI, brixel
+ radiance-cache GI + SSGI also dispatch on Mesa lavapipe in CI
+ with lit GI readback assertions for both world tiers). The GPU phone-test scene runs
  these passes on a real Redmi 15C through Godot's Mobile renderer
  at **60 FPS on the mobile and balanced scalability tiers** and
  **31 FPS on the all-on stress tier** in device playtesting.
@@ -51,8 +52,9 @@ RenderingDevice); FleX and XeSS are never default.
  delta replication, interest filtering over `tork_net` transport.
 - Production depth: netcode Noise IK authenticated
  encryption + E2E relay (76 tests); 3D radiance-cascades GI solver
- with mesh voxelisation, hysteresis/multi-bounce and GPU layout
- plan (35 tests); own temporal-upscale core + GLSL (39 tests,
+ plus Brixelizer-style two-level radiance-cache GI (screen
+ probes, SH irradiance cache) with mesh voxelisation,
+ hysteresis/multi-bounce and GPU layout plans (49 tests); own temporal-upscale core + GLSL (39 tests,
  FSR default, XeSS opt-in only); SSGI CPU solver + GPU
  ray-march/denoise plan (24 tests + doctest);
  multithreaded flow (11 tests); particle collision/sorting/GPU
