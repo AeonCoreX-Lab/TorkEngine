@@ -7,7 +7,8 @@ extends RefCounted
 ## atmosphere + frame compositing and MLAB OIT
 ## (tork_postfx::atmosphere / ::mlab), foliage
 ## bending/fire/regrowth/growth (tork_foliage), FSR/XeSS
-## upscaling (tork_upscale), FluidSynth SoundFont
+## upscaling (tork_upscale), GPU instancing + BufferedVRAM
+## indirect draw (tork_hiz / tork_vram), FluidSynth SoundFont
 ## (tork_soundfont, compile-time opt-in, LGPL) and
 ## accessibility (tork_access). Field names, defaults and
 ## ranges mirror the Rust structs named in each section help.
@@ -56,6 +57,13 @@ const SECTIONS: Array = [
         + "pass is the phone-verified mobile default, the SDK "
         + "dispatch on mobile needs explicit opt-in, and XeSS "
         + "is opt-in only, never a default (queued backend)."],
+    ["instancing", "GPU instancing & BufferedVRAM",
+        "tork_hiz frustum + Hi-Z cull with deterministic "
+        + "indirect compaction, drawn by "
+        + "gpu/tork_indirect_draw_rd.gd; per-instance records "
+        + "upload through the BufferedVRAM consumer "
+        + "(gpu/tork_vram_rd.gd, dirty ranges only). Runtime "
+        + "toggles on the harness, no rebuild."],
     ["soundfont", "SoundFont (FluidSynth)",
         "tork_soundfont: LGPL-2.1-or-later, compile-time opt-in "
         + "only, dynamically linked, never a default and never "
@@ -349,6 +357,33 @@ const SCHEMA: Array = [
     ["soundfont.polyphony", "soundfont", "Polyphony (voices)",
         "int", 256, 1, 4096, 1, [], "Maximum simultaneous voices."],
 
+    ["instancing.enabled", "instancing", "GPU instancing cull",
+        "bool", false, 0, 0, 0, [],
+        "Harness enable_instancing; instances registered with "
+        + "register_instances()."],
+    ["instancing.mode", "instancing", "Cull mode", "enum",
+        "frustum_hiz", 0, 0, 0,
+        ["off", "frustum_only", "frustum_hiz"],
+        "Harness instancing_mode 0/1/2; Hi-Z tests last frame's "
+        + "pyramid with a conservative bias."],
+    ["instancing.bias", "instancing", "Hi-Z depth bias",
+        "float", 0.0, 0.0, 0.1, 0.001, [],
+        "Conservative occlusion bias (tork_hiz CullParams)."],
+    ["instancing.indirect_draw", "instancing",
+        "Indirect demo draw", "bool", false, 0, 0, 0, [],
+        "Harness enable_indirect_draw: one "
+        + "draw_list_draw_indirect into the scene colour/depth; "
+        + "needs the cull on and draw records registered."],
+    ["instancing.vram_buffering", "instancing",
+        "BufferedVRAM buffering", "enum", "triple", 0, 0, 0,
+        ["double", "triple"],
+        "Slot ring size (tork_vram Buffering); triple buys one "
+        + "extra frame of fence slack at 1.5x record VRAM."],
+    ["instancing.vram_upload_budget_kb", "instancing",
+        "VRAM upload budget (KiB/frame, -1 = all)", "int",
+        -1, -1, 65536, 16, [],
+        "Harness vram_upload_budget; deferred dirty ranges "
+        + "upload on the slot's next turn, never torn."],
     ["accessibility.locale", "accessibility", "Locale", "enum",
         "bn_BD", 0, 0, 0, ["bn_BD", "bn", "en", "ar", "ar_EG"],
         "Lookup falls back bn_BD -> bn -> default -> key."],
@@ -498,6 +533,16 @@ static func validate(settings: Dictionary) -> Dictionary:
         if path.is_empty():
             warnings.append("No .sf2 chosen yet; synthesis "
                 + "stays silent until a bank is loaded.")
+    if bool(s["instancing.indirect_draw"]) \
+            and not bool(s["instancing.enabled"]):
+        errors.append("Indirect draw needs the GPU instancing "
+            + "cull on: it draws the compacted command buffer "
+            + "the cull produces.")
+    if bool(s["instancing.enabled"]) \
+            and String(s["instancing.mode"]) == "off":
+        warnings.append("Instancing cull on with mode off: "
+            + "every registered instance is submitted, "
+            + "including disabled-flag handling only.")
     if float(s["atmosphere.mie_g"]) <= -1.0 \
             or float(s["atmosphere.mie_g"]) >= 1.0:
         errors.append("Mie g must lie in (-1, 1).")
