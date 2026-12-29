@@ -290,16 +290,23 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   mip residency, VRAM budget LRU, prioritised requests over tork_basis.
 - Material parameters `modules/tork_material` (13 tests): typed
   globals, dirty generations, std140 packing, weather presets.
-- GI `modules/tork_gi` (10 tests): Brixelizer-style sparse SDF
-  bricks + 2D radiance cascades, own implementation, GPU queued.
+- GI `modules/tork_gi` (49 tests): Brixelizer-style sparse SDF
+  bricks with two world-space tiers over the same voxelised
+  mesh — 3D radiance cascades and the two-level radiance-cache
+  GI (per-brick 4^3 radiance texels injected from lit output,
+  screen probes traced through the bricks, L2 SH irradiance
+  cache with propagation/hysteresis, diffuse+specular resolve),
+  own implementations of the published techniques.
   Runtime tier choice (WickedEngine study 2026-12-28, which
   ships DDGI + Surfel GI + VXGI + SSGI selectable at runtime):
-  one GI interface with quality tiers selectable per project/
-  device at runtime (SSGI low tier in `tork_postfx` up to the
-  SDF-brick/cascade tier), one standardised default — tiers are
-  a scalability ladder, not competing GI systems. Queued with
-  the GPU port; no tier is claimed working until it runs on a
-  real GPU with measured cost.
+  one GI interface (`tork_gpu::GiMode`: ScreenSpace / Cascade /
+  Brixel / Ssgi / CascadeSsgi / BrixelSsgi) with quality tiers
+  selectable per project/device at runtime, one standardised
+  default (screen-space gather) — tiers are a scalability
+  ladder, not competing GI systems. Both world tiers are wired
+  in the RenderingDevice harness and dispatch on Mesa lavapipe
+  in CI with lit readback assertions; no tier is claimed
+  real-GPU proven until it runs on a device with measured cost.
 - Flow `modules/tork_flow` (9 tests): grid fluid CPU reference;
   Flow proprietary — never default, licence review before upstream.
 - Motion matching `modules/tork_motion` (8 tests): database,
@@ -829,7 +836,9 @@ until the registry and a real-device run say so.
 4. Explicit task graph over `tork_tasks` for ECS/render/audio
    (merged item).
 5. GI runtime tier choice with the `tork_gi` GPU port
-   (merged item).
+   (merged item) — tiers implemented (cascade + brixel
+   radiance-cache + SSGI, lavapipe-proven); remaining is
+   real-device visual/performance measurement per tier.
 6. Far impostor + cluster LOD cook/runtime path (merged item).
 7. Lock-free snapshot audio (new item 3), incremental shader
    compile (merged item).
