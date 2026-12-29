@@ -77,6 +77,15 @@ func _process(delta: float) -> void:
 	_frame += 1
 	if _selftest and _frame == 30:
 		RenderingServer.call_on_render_thread(_report_gi)
+	if _selftest and _frame == 31:
+		# Second self-test phase: switch the world tier from
+		# cascade to the two-level radiance-cache (brixel) GI
+		# and let its caches converge before readback.
+		_effect.enable_gi_brixel = true
+		_effect.enable_gi_cascade = false
+		_effect.enable_ssgi = false
+	if _selftest and _frame == 55:
+		RenderingServer.call_on_render_thread(_report_brixel)
 	_time += delta
 	# Circle the interactor through the foliage bend field.
 	var pos := Vector2(cos(_time * 0.5), sin(_time * 0.5)) * 10.0
@@ -150,6 +159,17 @@ func _report_gi() -> void:
 		stats["triangles"], stats["allocated_bricks"], stats["levels"],
 		stats["probes"], stats["rays"], gi["mean"], gi["max"],
 		gi["nonzero_fraction"]])
+## Brixel phase of the self-test: after the tier switch, read
+## the GI texture back and print statistics so CI can assert
+## the two-level radiance-cache passes produced light (screen
+## probes ran, caches filled), not just dispatched.
+func _report_brixel() -> void:
+	var stats: Dictionary = _effect.get_gi_stats()
+	var gi: Dictionary = _effect.debug_read_gi_texture()
+	print("BRIXEL_SELFTEST triangles=%d bricks=%d probes=%d frame=%d mean=%f max=%f nonzero=%f" % [
+			stats["triangles"], stats["allocated_bricks"],
+			stats["screen_probes"], stats["brixel_frame"],
+			gi["mean"], gi["max"], gi["nonzero_fraction"]])
 	# Chunk-3 wiring (PSO cache, texture streaming, VAT/impostor
 	# baking, mip feedback): dispatch + readback assertions.
 	var rd := RenderingServer.get_rendering_device()
