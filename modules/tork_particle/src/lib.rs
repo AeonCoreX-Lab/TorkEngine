@@ -9,10 +9,15 @@
 //! bones, weighted linear-blend skinning, grid-mesh
 //! triangulation).
 //!
-//! Honest limits: particles run on CPU here — the compute-shader
-//! port is QUEUED; `descriptor` fixes and packs the exact
-//! buffer/uniform bytes the GPU version must match, but no
-//! shader is compiled or dispatched. Collision is analytic
+//! GPU wiring: `gpu/shaders/particle_integrate.glsl` (dispatched
+//! by `gpu/tork_gpu_harness.gd`, lavapipe readback-asserted in
+//! CI) integrates an interleaved 32-byte-per-particle buffer
+//! (pos_life + vel_size) with gravity/drag, foliage bend-field
+//! sway and hash respawn. That is a deliberately smaller GPU
+//! subset: `descriptor`'s three-buffer SoA packing contract is
+//! the CPU staging layout for the full force/collision system
+//! and does NOT match the harness shader layout byte-for-byte;
+//! unifying them is queued. Collision is analytic
 //! planes/spheres only (no mesh/depth-buffer collision, no
 //! particle-particle interaction, no sub-emitters). Curl flow
 //! is a finite-difference approximation, not true curl noise.
