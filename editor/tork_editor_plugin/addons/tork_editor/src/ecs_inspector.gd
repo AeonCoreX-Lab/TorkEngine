@@ -49,7 +49,7 @@ var _ready_done := false
 
 
 func _ready() -> void:
-	name = "Tork ECS"
+	name = "ECS"
 	add_theme_constant_override("separation", 6)
 	add_child(TorkTheme.build_header("TorkEngine ECS"))
 
