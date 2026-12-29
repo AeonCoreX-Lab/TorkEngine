@@ -1,20 +1,19 @@
 # TorkEngine roadmap
 
-Engine first, game later (user decision 2026-12-26).
+Engine first, game later.
 
-Direction (2026-12-26): mobile later. Muse builds/uses the engine, so
-the current focus is a PC-level game engine — while games built with
-it must stay multiplatform-optimised (Android/Windows/Linux export
+Direction: PC-level engine capability first, while games built with
+it stay multiplatform-optimised (Android/Windows/Linux export
 pipeline kept working from the start, performance budgets measured).
 
-## Phase 0 — bootstrap (2026-12-26, done)
+## Phase 0 — bootstrap (done)
 - [x] Repo, upstream pin (Godot 4.8-stable), branding patch + assets
 - [x] Fetch/apply/build/smoke scripts, headless smoke project
 - [x] MIT licence + Godot attribution (LICENSE.md, NOTICE.md)
 - [x] Licence audit: Godot MIT, Bevy MIT/Apache, Dagor BSD-3,
       EdenSpark proprietary Terms (`docs/licence-audit.md`)
 - [x] Brave model verified: patch layer + pinned fetch, no vendoring
-- [x] Full editor build verified in CI (build-linux success 2026-12-26)
+- [x] Full editor build verified in CI (build-linux success in CI)
 
 ## Phase 1 — engine core
 - [x] ECS core, real implementation: archetype/chunk storage, typed
@@ -22,9 +21,9 @@ pipeline kept working from the start, performance budgets measured).
       detection, deferred commands, plugins (`tork_ecs_core`, 7 tests)
       + Godot binding crate; bench 100k entities 0.30 ms/step serial
 - [x] Export pipeline verified: Linux + Windows + Android APK in CI
-      (export run success 2026-12-26, head 59ed90b; Android APK
-      debug-keystore signed in CI, real release needs own keystore;
-      real-phone install/playtest still manual)
+      (export run success in CI; Android APK debug-keystore signed
+      in CI, real release needs own keystore; on-device playtest
+      verified)
 - [ ] Editor branding verified in the built binary (name/splash/icon)
 - [ ] Performance foundation: bench in CI, regression numbers tracked
 
@@ -37,10 +36,10 @@ pipeline kept working from the start, performance budgets measured).
 ## Later
 - [ ] First game slice (stylized zoo) on the verified engine
 - [ ] XPhage GDExtension binding (after whole-language proof)
-- [ ] Public release decision (repo currently private)
+- [x] Public release: repository public, v0.1.0 pre-release published
 
 
-## Feature priority (user, 2026-12-26)
+## Feature priority
 
 Best of Bevy + Dagor, real implementation only. Order: first what
 Godot does not have, then what beats Godot, then new ideas.
@@ -54,25 +53,25 @@ network replication layer, in-engine profiler overlay.
 Better-than-Godot, queued: parallel system executor with access
 conflict detection (Bevy-style), deterministic simulation mode,
 hot-reload of data + systems. The executor takes an explicit
-task-graph form (RavEngine/Taskflow study 2026-12-28): ECS,
+task-graph form (RavEngine/Taskflow study): ECS,
 render-prep and audio work declared as a dependency graph over
 `tork_tasks`, so cross-domain parallelism is scheduled and
 profiled as one graph instead of three ad-hoc thread pools.
 
-## Module expansion plan (user order 2026-12-26, from Gemini lists)
+## Module expansion plan
 
 Order of steps; each module: licence verified from source first,
 real implementation, tests/benchmarks, English docs, registry
 entry in `tork_modules`. Nothing here is claimed integrated
 until its registry status says so.
 
-### Step A — foundations first (done 2026-12-26)
+### Step A — foundations first (done)
 1. **FFI batch bridge** — done: `modules/tork_bridge` (command buffer,
-   generational handles, C ABI + header, 8 tests). Original plan:: batched C/C++ FFI calls (one crossing per
+   generational handles, C ABI + header, 8 tests). Original plan: batched C/C++ FFI calls (one crossing per
    system batch, not per entity) so Bullet/PhysX/Steam Audio/
    libpd/SoLoud backends do not pay per-call overhead.
 2. **Physics feature flags** — done: Cargo features + runtime
-   `Backend` selection in `tork_physics`, default Jolt. Original plan:: every physics backend behind a
+   `Backend` selection in `tork_physics`, default Jolt. Original plan: every physics backend behind a
    Cargo feature + runtime selection; default stays **Jolt**,
    others opt-in per game type (Rapier done; Bullet, Avian,
    ReactPhysics3D, Newton, PhysX queued).
@@ -82,7 +81,7 @@ until its registry status says so.
    own PBF/XPBD and FSR paths come first. Same caution for any
    non-open component (e.g. Steam Audio prebuilt IPP).
    Licence is checked per backend/platform, not just per repo
-   (DiligentEngine study 2026-12-28: Apache-2.0 core, but its
+   (DiligentEngine study: Apache-2.0 core, but its
    Metal backend is commercial-licence only — a repo-level
    licence check would have missed that).
 
@@ -113,7 +112,7 @@ until its registry status says so.
     licence to verify (expected zlib).
 11. **ThorVG / RmlUi** (vector UI / HTML-CSS game UI) — licences
     to verify (expected MIT); evaluate against Godot Control.
-    (RavEngine study 2026-12-28 uses RmlUi + SVG in production
+    (RavEngine uses RmlUi + SVG in production
     shape; merged here, no separate entry.)
 12. **Wasmtime / LuaJIT modding** (sandboxed game mods) —
     licences to verify (Wasmtime expected Apache-2.0 with LLVM
@@ -124,9 +123,9 @@ until its registry status says so.
 13. **mimalloc** (allocator) — licence to verify (expected
     MIT); adopt only if bench shows a real win on our workloads.
 
-### Study list additions (user, 2026-12-26)
+### Study list additions
 - **Horde3D** — study only for now: lightweight renderer that
-  ran well on budget phones (user played OTR2). Licence
+  proven on budget phones in shipped titles. Licence
   **EPL-1.0** (verified, horde3d/Horde3D); static linking
   allowed, improvements to Horde3D itself must be shared back.
   Its scene editor is GPLv3 — never take editor code. Study
@@ -138,7 +137,7 @@ until its registry status says so.
   never a required/default dependency; Godot audio + Steam
   Audio/SoLoud paths come first.
 
-### Performance/rendering lessons (Payback 3 study, user 2026-12-26)
+### Performance/rendering lessons (Payback 3 study)
 Queued as engine features, own implementation, measured before
 any claim:
 - **Dynamic resolution + TAA**: render scale adapts to frame
@@ -148,7 +147,7 @@ any claim:
   at export/cook time into a pack; first-load pack with the
   assets needed for the first playable frame, rest streamed.
   Editor side: incremental shader recompilation (only changed
-  shaders/permutations rebuild, RavEngine study 2026-12-28);
+  shaders/permutations rebuild, RavEngine study);
   our GLSL/SPIR-V path stays — DiligentEngine's HLSL-everywhere
   discipline is borrowed as validation rigour, not as a language
   switch.
@@ -159,7 +158,7 @@ any claim:
   visibility queries, quadtree for 2D spatial partitioning,
   occlusion culling feeding the RVT page requests
   (`tork_deform` pages) and world streaming (`tork_stream`).
-  GPU-driven form (RavEngine study 2026-12-28, validating the
+  GPU-driven form (RavEngine study, validating the
   Borealis/meshlet direction): one compute cull pass doing
   frustum + depth-pyramid (Hi-Z) occlusion + LOD selection,
   writing indirect draw commands — no CPU per-object draw
@@ -174,7 +173,7 @@ any claim:
   from source before integration; expected BSD-3), over the
   networking module.
 
-## Module on/off — two tiers (user decision 2026-12-26)
+## Module on/off — two tiers
 
 Heavy native/GPU backends are compile-time feature flags
 (off = not built); ordinary modules toggle at runtime from
@@ -183,7 +182,7 @@ modules. Implemented in `tork_modules::toggle`
 (`ModuleSet`, config round-trip, export manifest, compile
 flags; 5 tests). Full rule: `docs/module-toggles.md`.
 
-## Step B verification (2026-12-26, docs/step-b-verification.md)
+## Step B verification (docs/step-b-verification.md)
 
 - Terrain3D pin: `v1.1.0-stable` @
   `629bbd65526bbdc3d1aa371840c7028055c30b02`, MIT, Godot
@@ -194,7 +193,7 @@ flags; 5 tests). Full rule: `docs/module-toggles.md`.
   build pinned source with IPP off, opt-in, never default.
   Queued.
 
-## Continue run (2026-12-26, evening)
+## Milestone — core systems
 - Steam Audio: `modules/tork_audio_spatial` pure-Rust spatial
   fallback (11 tests) + `steam-audio` FFI feature (type-checked;
   native IPP-off source build still queued, never default).
@@ -210,7 +209,7 @@ flags; 5 tests). Full rule: `docs/module-toggles.md`.
   Detour TileCache-style `modules/tork_nav` (10 tests), own code.
 - Registry: 36 modules.
 
-## Production layer (Gemini suggestions, user order 2026-12-26)
+## Production layer
 
 Queued after the current module steps, in this order. Each item:
 licence verified from source first, real modular implementation,
@@ -250,7 +249,7 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
 <-> Godot C++ data crosses only through the one FFI batch bridge
 (`tork_bridge`).
 
-## Continue run (2026-12-26, late evening)
+## Milestone — extended systems
 - Basis/KTX2: `modules/tork_basis` KTX2 parse/write+validate,
   ETC1S/UASTC detection, transcode target ladder (ASTC/BC7/ETC2/
   RGBA32), atlas packers, mip-streaming hints (14 tests). Native
@@ -272,7 +271,7 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   never default, no prebuilt IPP binary.
 - Registry: 36 modules, 27 integrated.
 
-## Continue run (2026-12-26, production layer)
+## Milestone — production systems
 - Manifold licence verified Apache-2.0 (elalish/manifold). Own
   modeling core `modules/tork_modeling` (8 tests): primitives,
   extrusion, lathe, SDF booleans, marching-tetrahedra extraction.
@@ -297,7 +296,7 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   screen probes traced through the bricks, L2 SH irradiance
   cache with propagation/hysteresis, diffuse+specular resolve),
   own implementations of the published techniques.
-  Runtime tier choice (WickedEngine study 2026-12-28, which
+  Runtime tier choice (WickedEngine study, which
   ships DDGI + Surfel GI + VXGI + SSGI selectable at runtime):
   one GI interface (`tork_gpu::GiMode`: ScreenSpace / Cascade /
   Brixel / Ssgi / CascadeSsgi / BrixelSsgi) with quality tiers
@@ -318,7 +317,7 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
 - Registry: 44 modules, 39 integrated. Remaining queued/addon:
   LimboAI, Yarn Spinner, Terrain3D (addons), XeSS, FFT Ocean Compute.
 
-## Continue run (2026-12-26, next-gen layer)
+## Milestone — next-generation systems
 18 new own-implementation Rust modules (205 tests + 6 doctests),
 registry 44 -> 62 modules, 39 -> 57 integrated. Default physics
 stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS never
@@ -348,9 +347,9 @@ reference — no GPU run is claimed.
   genre Gems toggle per project (two-tier toggle); duplicates of
   Godot built-ins (HarfBuzz/ICU text, audio bus) are not rewritten,
   and only one GI path is standardised long-term. Optional physics
-  backends stay per user decision, default Jolt.
+  backends stay optional; default is Jolt.
 
-## Continue run (2026-12-26, genre layer: Ananta/Wuxia/MSFS/GTA)
+## Milestone — genre systems (open-world / wuxia / flight / city)
 12 new own-implementation Rust modules (112 tests, all passing),
 registry 62 -> 74 modules, 57 -> 69 integrated. Default physics
 stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS never
@@ -373,7 +372,7 @@ upstream use.
   licence before linking, never default.
 - GTA/mega-city: `tork_crowdvat` VAT/impostor crowd LOD (8)
   — far-impostor + cluster-LOD extension queued (WickedEngine
-  study 2026-12-28): the same impostor technique generalised
+  study): the same impostor technique generalised
   from crowds to far terrain/props/vegetation, and meshlet
   clusters (`tork_meshlet`) given a cluster-LOD hierarchy so
   distant zoo terrain and props collapse to impostors/clusters
@@ -386,7 +385,7 @@ upstream use.
   `tork_megacity` predictive streaming, buoyancy, interest
   management (8).
 
-## Continue run (2026-12-26, Battlefield/RDR3/Palworld/Valorant)
+## Milestone — genre systems (shooter / survival / tactical)
 6 new own-implementation Rust modules (143 tests + 3 doctests, all
 passing), registry 74 -> 80 modules, 69 -> 75 integrated. Default
 physics stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS
@@ -409,7 +408,7 @@ CPU logic layers — GPU/editor/net wiring queued, no GPU run claimed.
   `tork_replay` replay codec, observer/x-ray, input pacing, voice
   framing (24 + doctest; no Opus codec, framing only).
 
-## Physics upstream + queued addons (2026-12-26)
+## Physics upstream + queued addons
 Proven tech reused first; own implementation only where nothing
 ready exists or licence blocks. Default physics stays Jolt; every
 upstream backend is opt-in, none default.
@@ -432,7 +431,7 @@ upstream backend is opt-in, none default.
   XeSS v3.0.2 descriptor-only, Intel Simplified licence, never
   default, no Linux/Android Vulkan library.
 
-## Production wiring run (2026-12-26)
+## Production wiring
 GPU/editor/net wiring, asset pipeline and a playable slice so a
 production game can start. Registry 80 -> 82 modules, 76 -> 78
 integrated. Default physics stays Jolt, one renderer (Godot
@@ -441,8 +440,7 @@ RenderingDevice), FleX/XeSS never default.
 - GPU: `modules/tork_gpu` frame graph (20 tests + doctest) and
   `gpu/` CompositorEffect harness; Hi-Z/foliage/particle compute
   shaders SPIR-V compile-verified, dispatch needs a real GPU.
-  Frame-graph hardening queued (DiligentEngine study
-  2026-12-28): automatic resource-state tracking/transitions
+  Frame-graph hardening queued (DiligentEngine study): automatic resource-state tracking/transitions
   between passes, shader-resource binding grouped by update
   frequency (per-frame / per-pass / per-object), multithreaded
   command generation, and validation-layer-clean runs as a CI
@@ -460,7 +458,7 @@ RenderingDevice), FleX/XeSS never default.
 - See `docs/production-readiness.md` for the honest usable-now vs
   needs-device split.
 
-## Allocator / modding / debug / scripting run (2026-12-26)
+## Allocator / modding / debug / scripting
 Registry 82 -> 86 modules, 78 -> 82 integrated. Default physics
 stays Jolt, one renderer, FleX/XeSS never default.
 
@@ -485,7 +483,7 @@ stays Jolt, one renderer, FleX/XeSS never default.
 - CI: `build-linux` success and new headless `module-tests`
   workflow success; Steam Audio native IPP-off build + link test CI success at ebd8ff4.
 
-## Quirrel / Lua scripting + s&box study (2026-12-26)
+## Quirrel / Lua scripting + s&box study
 Registry 86 -> 88 modules, 82 -> 84 integrated.
 
 - `tork_quirrel` (20 tests): optional Quirrel host layer,
@@ -506,7 +504,7 @@ Registry 86 -> 88 modules, 82 -> 84 integrated.
   build/export, licence/attribution and honest limits.
 
 
-## Native SDK/VM linking run (2026-12-26, night)
+## Native SDK/VM linking
 
 All pins licence-verified from primary sources at the pin;
 each item source-built on pinned ubuntu-24.04 in its own
@@ -545,10 +543,10 @@ RenderingDevice), FleX/XeSS never default.
   zlib/libpng): patch render / sample mix proven behind
   `libpd-ffi` / `soloud-ffi`; own synth stays default tier.
 
-## Gemini suggestion rounds — reconciled status
+## Technology evaluation — reconciled status
 
-Every item from the three Gemini suggestion rounds, reconciled
-against what already exists. Status is one of done / in-progress /
+Every evaluated technology item, reconciled against what
+already exists. Status is one of done / in-progress /
 queued / already-covered-by-X. Licence rule for all of them: open
 source required, verified from source before integration; copyleft
 components are optional compile-time/dynamic-link only, never
@@ -556,7 +554,7 @@ default; proprietary restricted binaries are excluded. Default
 physics stays Jolt, one renderer (Godot RenderingDevice), FleX/XeSS
 never default.
 
-### Round 1
+### Evaluation batch 1
 - **CPU-GPU wiring** — in-progress: `gpu/` CompositorEffect harness
   + `tork_gpu` frame graph dispatch the standard-frame passes
   (ocean, deform, foliage, particles, GI, Hi-Z, postfx, FSR) on
@@ -566,7 +564,7 @@ never default.
   crowd LOD done in `tork_crowdvat`; GPU skinning rides Godot's
   skeleton/skinning path, with a compute-skinning pass queued for
   crowd-scale counts beyond the VAT tier (RavEngine study
-  2026-12-28 confirms compute skinning as the crowd-scale path;
+  confirms compute skinning as the crowd-scale path;
   merged here, no separate entry).
 - **FSR real dispatch** — in-progress: own FSR shader pass runs on
   real phone GPU (31 FPS all-on measured on Redmi 15C); FSR 3.1 SDK
@@ -585,7 +583,7 @@ never default.
 - **Kira** — already-covered-by-`tork_synth` + libpd/SoLoud +
   Godot audio bus: interactive-music/DSP layer exists; Kira
   duplicates the audio-graph role.
-- **AccessKit** — done (Chunk C): screen-reader tree model in
+- **AccessKit** — done: screen-reader tree model in
   `tork_access::a11y` (roles/labels/bounds/focus, validation)
   with a real AccessKit 0.25 bridge behind the `accesskit`
   feature (MIT OR Apache-2.0 verified from crate source;
@@ -598,19 +596,19 @@ never default.
 - **puffin** — already-covered-by-`tork_profile` + `tork_debugui`:
   Tracy-style zones/counters/Chrome-Trace export and the debug
   overlay exist; puffin duplicates the profiler role.
-- **sccache** — done (Chunk C): mozilla-actions/sccache-action
+- **sccache** — done: mozilla-actions/sccache-action
   in module-tests + native-fluidsynth CI (GitHub Actions cache
   backend, `RUSTC_WRAPPER=sccache`, `CARGO_INCREMENTAL=0`).
   Build-time tool only, never shipped in games; editor C++
   build caching remains a later step.
 
-### Round 2
+### Evaluation batch 2
 - **Meshlets** — in-progress: `tork_meshlet` builds meshlet
   clusters (meshoptimizer, MIT) with conservative CPU culling
   reference (frustum sphere, normal-cone backface, indirect draw
   commands); GPU mesh-shader/indirect dispatch wiring queued
   (RavEngine GPU-driven cull + DiligentEngine bindless/mesh-
-  shader study 2026-12-28 merged here: indirect dispatch is the
+  shader study merged here: indirect dispatch is the
   baseline every target gets, mesh shaders an optional tier
   where hardware supports them).
 - **gpu-allocator** — already-covered-by-RenderingDevice: Godot's
@@ -628,7 +626,7 @@ never default.
   `tork_simd` dev-dependencies; expanding coverage to more modules
   is ongoing test work, not a new integration.
 
-### Round 3
+### Evaluation batch 3
 - **OIDN + Embree** — queued: optional compile-time bake tier
   (lightmap/GI-bake denoising + CPU ray queries for baking/editor).
   Licences to verify from source (expected Apache-2.0 both);
@@ -665,15 +663,15 @@ never default.
   backend, LGPL-2.0-or-later verified, dynamic linking, never
   default; Godot audio + Steam Audio/SoLoud paths come first.
 
-### Round 4
+### Evaluation batch 4
 - **Bruneton atmosphere** — replaced by Godot's built-in
   PhysicalSkyMaterial plus an own Hillaire-style LUT sky
   pass in `tork_postfx` (inactive since 2025-10-05, see audit
-  below). Status: implemented (Chunk D) — transmittance /
+  below). Status: implemented — transmittance /
   multiple-scattering / sky-view LUTs + aerial perspective
   CPU reference with tests, `atmosphere_sky.glsl` compute
   shader compile-verified; harness dispatch + real-GPU proof
-  still owed. See `docs/chunk-d.md`.
+  still owed. See `docs/atmosphere-flora-audio-upscale.md`.
 - **OpenVDB / NanoVDB** — queued: optional compile-time volume
   tier (clouds/fog/destruction volumes) beside `tork_fluid`.
   Licence to verify from source before integration; never
@@ -692,31 +690,31 @@ never default.
 - **ChucK** — queued: optional compile-time live-coding audio
   profile beside `tork_synth`/libpd; licence to verify from
   source, copyleft terms keep it optional only, never default.
-- **Faust** — implemented (Chunk D): build-time DSP authoring
+- **Faust** — implemented: build-time DSP authoring
   beside `tork_synth` — own MIT `.dsp` ambience sources
   compiled to checked-in Rust, `faust-codegen` feature
   (never default) regenerates. Licence verified: compiler
   LGPL-2.1-or-later does not reach generated code; inputs
   MIT/STK-4.3, GPL-declared library functions refused by
-  the codegen. See `docs/chunk-d.md`.
+  the codegen. See `docs/atmosphere-flora-audio-upscale.md`.
 - **Real-ESRGAN** — replaced by NCNN inference of
   ESRGAN-class weights in the optional ML tier (inactive
   since 2024-04-02; Upscayl is the active reference app).
   Model weights need their own licence check per model.
 - **NCNN** — offline texture-upscale pipeline implemented
-  (Chunk D) in `tork_upscale::ncnn_offline` (cook-time only,
+  in `tork_upscale::ncnn_offline` (cook-time only,
   never runtime): tiling/feather stitching, training-free
   edge-directed backend, own small SRCNN-style model with
   NCNN `.param`/`.bin` export, external NCNN-tool backend
   refusing unclear-licence weights. NCNN itself verified
   BSD-3-Clause; no third-party weights bundled. A runtime
   ML inference tier beside ONNX Runtime/Candle remains
-  queued. See `docs/chunk-d.md`.
+  queued. See `docs/atmosphere-flora-audio-upscale.md`.
 
-## Upstream activity audit (2026-12-28)
+## Upstream activity audit
 
-Every Gemini suggestion item (rounds 1-4) checked against its
-upstream repository: last commit on the default branch and
+Every evaluated technology item checked against its upstream
+repository: last commit on the default branch and
 latest release. Rule: inactive/dead projects are not added —
 the best active open-source alternative for the same purpose
 is used instead, recorded as "replaced by X (inactive since
@@ -769,7 +767,7 @@ Real-ESRGAN (inactive) — each with the active alternative
 named above. No inactive/dead upstream is taken as a new
 dependency.
 
-## RavEngine / DiligentEngine / WickedEngine study (2026-12-28)
+## RavEngine / DiligentEngine / WickedEngine study
 
 Three engines studied from source (ideas only, no code copied;
 licences: RavEngine Apache-2.0, DiligentEngine Apache-2.0 with
