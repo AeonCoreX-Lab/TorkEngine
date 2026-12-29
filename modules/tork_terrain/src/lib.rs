@@ -18,10 +18,16 @@
 //!   inter-LOD cracks; normals/splat from full resolution.
 //! - [`grass`]: deterministic region grass scatter filtered by
 //!   slope/height/paint layer.
+//! - [`gpu_upload`]: interleaved vertex packing, dirty-chunk
+//!   tracking (border/normal aware) and budgeted upload plans —
+//!   the contract the RenderingDevice and editor-mesh consumers
+//!   upload from, rebuilding only dirty chunks.
 //!
-//! Honest status: CPU authoring core only. No GPU upload, no
-//! editor UI wiring, no Terrain3D file-format interop yet —
-//! those are the editor-plugin step that consumes this crate.
+//! Honest status: authoring core + GPU upload contract. The
+//! Godot consumers live in `gpu/tork_terrain_rd.gd` (real
+//! RenderingDevice buffers) and the editor plugin's chunked
+//! `ArrayMesh` node with a 3D viewport brush; no Terrain3D
+//! file-format interop yet.
 //!
 //! ```rust
 //! use tork_terrain::brush::{Brush, SculptMode};
@@ -44,11 +50,13 @@
 pub mod brush;
 pub mod chunk;
 pub mod command;
+pub mod gpu_upload;
 pub mod grass;
 pub mod heightfield;
 pub mod paint;
 
 pub use chunk::{build_chunk_mesh, chunk_grid, lod_for_distance, ChunkCoord, ChunkMesh};
+pub use gpu_upload::{DirtyChunks, PackedChunk, UploadPlan, UploadPlanner};
 pub use grass::{scatter_grass, GrassInstance, GrassRegion};
 pub use heightfield::Heightfield;
 pub use paint::PaintLayers;
