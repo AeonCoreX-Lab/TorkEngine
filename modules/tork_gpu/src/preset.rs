@@ -12,9 +12,17 @@
 //!   `gi_cascade_sample` | `tork_gi` | mesh voxelisation into SDF
 //!   bricks, probe classification, top-down radiance-cascade
 //!   trace/merge, screen sample (GiMode::Cascade) |
+//! | `gi_brixel_inject` + `gi_brixel_cache_update` +
+//!   `gi_brixel_probe_spawn` + `gi_brixel_probe_fill` +
+//!   `gi_brixel_probe_project` + `gi_brixel_irradiance_update` +
+//!   `gi_brixel_resolve` | `tork_gi` | two-level radiance-cache
+//!   GI: lit-output injection into per-brick radiance texels,
+//!   screen probes traced through the SDF bricks, SH irradiance
+//!   cache emit/propagate, diffuse+specular resolve
+//!   (GiMode::Brixel; shares `gi_voxelise` with Cascade) |
 //! | `ssgi_raymarch` + `ssgi_denoise` | `tork_postfx` | SSGI
 //!   hemisphere ray march + bilateral denoise (GiMode::Ssgi;
-//!   CascadeSsgi adds both) |
+//!   CascadeSsgi/BrixelSsgi add both) |
 //! | `hiz_build` | `tork_hiz` | depth-pyramid build for occlusion |
 //! | `postfx` | `tork_postfx` | post-processing chain |
 //! | `upscale_fsr` | `tork_upscale` | FSR upscale (default backend) |
@@ -44,25 +52,43 @@ pub enum UpscaleBackend {
     None,
 }
 
-/// Which GI path the frame runs. Screen-space gather is the
+/// Which GI path the frame runs — one interface, quality tiers
+/// selectable per project/device at runtime (the scalability
+/// ladder the roadmap records). Screen-space gather is the
 /// cheap default; cascade GI is world-space (voxelised mesh +
-/// radiance cascades); SSGI is the screen-space ray march; the
-/// combined mode adds SSGI detail on top of cascade bounce.
+/// radiance cascades); Brixel is the two-level radiance-cache
+/// tier over the same voxelised bricks (screen probes + SH
+/// irradiance cache); SSGI is the screen-space ray march; the
+/// combined modes add SSGI detail on top of world-space bounce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GiMode {
     #[default]
     ScreenSpace,
     Cascade,
+    /// Brixelizer-style two-level radiance-cache GI.
+    Brixel,
     Ssgi,
     CascadeSsgi,
+    BrixelSsgi,
 }
 
 impl GiMode {
     pub fn uses_cascade(self) -> bool {
         matches!(self, GiMode::Cascade | GiMode::CascadeSsgi)
     }
+    pub fn uses_brixel(self) -> bool {
+        matches!(self, GiMode::Brixel | GiMode::BrixelSsgi)
+    }
+    /// Either world-space tier (both trace the voxelised SDF
+    /// brick atlas and need a registered mesh).
+    pub fn uses_world_gi(self) -> bool {
+        self.uses_cascade() || self.uses_brixel()
+    }
     pub fn uses_ssgi(self) -> bool {
-        matches!(self, GiMode::Ssgi | GiMode::CascadeSsgi)
+        matches!(
+            self,
+            GiMode::Ssgi | GiMode::CascadeSsgi | GiMode::BrixelSsgi
+        )
     }
 }
 
@@ -95,6 +121,12 @@ pub struct FrameConfig {
     /// sizing of the voxelisation pass.
     pub gi_allocated_bricks: u32,
     pub gi_triangle_count: u32,
+    /// Screen-probe tile edge in pixels (GiMode::Brixel*),
+    /// clamped 4..=64; one probe per tile.
+    pub gi_brixel_probe_tile: u32,
+    /// Screen-probe octahedral resolution (GiMode::Brixel*),
+    /// clamped 2..=16; 8 = 64 rays per probe.
+    pub gi_brixel_octa_res: u32,
     pub hiz: bool,
     pub postfx: bool,
     pub upscale: UpscaleBackend,
@@ -121,6 +153,8 @@ impl Default for FrameConfig {
             gi_base_octa_res: 4,
             gi_allocated_bricks: 1024,
             gi_triangle_count: 4096,
+            gi_brixel_probe_tile: 16,
+            gi_brixel_octa_res: 8,
             hiz: true,
             postfx: true,
             upscale: UpscaleBackend::Fsr,
@@ -243,8 +277,9 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
                         .compile_estimate_ms(2.0),
                 )?;
             }
-            GiMode::Cascade | GiMode::Ssgi | GiMode::CascadeSsgi => {
-                let mut cascade_gi = None;
+            GiMode::Cascade | GiMode::Brixel | GiMode::Ssgi
+            | GiMode::CascadeSsgi | GiMode::BrixelSsgi => {
+                let mut world_gi = None;
                 if config.gi_mode.uses_cascade() {
                     // Plan math mirrors tork_gi::gpu_layout: spacing
                     // and octahedral resolution double per level.
@@ -346,7 +381,7 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
                             half_h,
                             8,
                         ))?;
-                        cascade_gi = Some(tex);
+                        world_gi = Some(tex);
                         tex
                     } else {
                         irradiance
@@ -361,6 +396,181 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
                             .read(rays_buf)
                             .read(scene_depth)
                             .write(sample_target)
+                            .compile_estimate_ms(2.0),
+                    )?;
+                }
+
+                if config.gi_mode.uses_brixel() {
+                    // Two-level radiance-cache GI over the same
+                    // voxelised brick atlas the cascade tier
+                    // traces (tork_gi::brixel_gpu_layout is the
+                    // layout contract). Persistent cache buffers
+                    // are imported: they survive across frames.
+                    let bricks = config.gi_allocated_bricks.max(1) as u64;
+                    let tile = config.gi_brixel_probe_tile.clamp(4, 64);
+                    let octa = config.gi_brixel_octa_res.clamp(2, 16) as u64;
+                    let probe_dims = [w.div_ceil(tile), h.div_ceil(tile)];
+                    let probes = probe_dims[0] as u64 * probe_dims[1] as u64;
+                    let triangles = graph.add_resource(
+                        ResourceDesc::buffer(
+                            "gi_triangles",
+                            config.gi_triangle_count.max(1) as u64 * 128,
+                        )
+                        .imported(),
+                    )?;
+                    let atlas = graph.add_resource(
+                        ResourceDesc::buffer("gi_brick_atlas", bricks * 512 * 32).imported(),
+                    )?;
+                    let brick_index = graph.add_resource(
+                        ResourceDesc::buffer("gi_brick_index", 65_536 * 4).imported(),
+                    )?;
+                    let brick_list = graph.add_resource(
+                        ResourceDesc::buffer("gi_brick_list", bricks * 16).imported(),
+                    )?;
+                    let config_buf = graph.add_resource(
+                        ResourceDesc::buffer("gi_brixel_config", 8 * 16).imported(),
+                    )?;
+                    let radiance_cache = graph.add_resource(
+                        ResourceDesc::buffer("gi_radiance_cache", bricks * 64 * 16).imported(),
+                    )?;
+                    let radiance_accum = graph.add_resource(
+                        ResourceDesc::buffer("gi_radiance_accum", bricks * 64 * 16).imported(),
+                    )?;
+                    let sh_prev = graph.add_resource(
+                        ResourceDesc::buffer("gi_sh_cache_prev", bricks * 9 * 16).imported(),
+                    )?;
+                    let sh_next = graph.add_resource(
+                        ResourceDesc::buffer("gi_sh_cache_next", bricks * 9 * 16).imported(),
+                    )?;
+                    let sh_accum = graph.add_resource(
+                        ResourceDesc::buffer("gi_sh_accum", bricks * 28 * 4).imported(),
+                    )?;
+                    let probe_info = graph.add_resource(
+                        ResourceDesc::buffer("gi_screen_probe_info", probes * 32).imported(),
+                    )?;
+                    let probe_rays = graph.add_resource(
+                        ResourceDesc::buffer("gi_screen_probe_rays", probes * octa * octa * 16)
+                            .imported(),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new("gi_voxelise", "gpu/shaders/gi_voxelise.glsl")
+                            .module("tork_gi")
+                            .workgroup([64, 1, 1])
+                            .extent1d(config.gi_allocated_bricks.max(1) * 512)
+                            .read(triangles)
+                            .write(atlas)
+                            .compile_estimate_ms(2.0),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new("gi_brixel_inject", "gpu/shaders/gi_brixel_inject.glsl")
+                            .module("tork_gi")
+                            .workgroup([8, 8, 1])
+                            .extent2d(w.div_ceil(4), h.div_ceil(4))
+                            .read(config_buf)
+                            .read(brick_index)
+                            .read(scene_color)
+                            .read(scene_depth)
+                            .write(radiance_accum)
+                            .compile_estimate_ms(1.5),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new(
+                            "gi_brixel_cache_update",
+                            "gpu/shaders/gi_brixel_cache_update.glsl",
+                        )
+                        .module("tork_gi")
+                        .workgroup([64, 1, 1])
+                        .extent1d((bricks * 64) as u32)
+                        .read(config_buf)
+                        .read_write(radiance_cache)
+                        .read_write(radiance_accum)
+                        .compile_estimate_ms(1.5),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new(
+                            "gi_brixel_probe_spawn",
+                            "gpu/shaders/gi_brixel_probe_spawn.glsl",
+                        )
+                        .module("tork_gi")
+                        .workgroup([64, 1, 1])
+                        .extent1d(probes as u32)
+                        .read(config_buf)
+                        .read(scene_depth)
+                        .write(probe_info)
+                        .compile_estimate_ms(1.5),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new(
+                            "gi_brixel_probe_fill",
+                            "gpu/shaders/gi_brixel_probe_fill.glsl",
+                        )
+                        .module("tork_gi")
+                        .workgroup([64, 1, 1])
+                        .extent1d((probes * octa * octa) as u32)
+                        .read(config_buf)
+                        .read(brick_index)
+                        .read(atlas)
+                        .read(radiance_cache)
+                        .read(sh_prev)
+                        .read(probe_info)
+                        .write(probe_rays)
+                        .compile_estimate_ms(3.0),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new(
+                            "gi_brixel_probe_project",
+                            "gpu/shaders/gi_brixel_probe_project.glsl",
+                        )
+                        .module("tork_gi")
+                        .workgroup([64, 1, 1])
+                        .extent1d(probes as u32)
+                        .read(config_buf)
+                        .read(brick_index)
+                        .read(probe_info)
+                        .read(probe_rays)
+                        .write(sh_accum)
+                        .compile_estimate_ms(2.0),
+                    )?;
+                    graph.add_pass(
+                        PassDesc::new(
+                            "gi_brixel_irradiance_update",
+                            "gpu/shaders/gi_brixel_irradiance_update.glsl",
+                        )
+                        .module("tork_gi")
+                        .workgroup([64, 1, 1])
+                        .extent1d(bricks as u32)
+                        .read(config_buf)
+                        .read(brick_index)
+                        .read(brick_list)
+                        .read(sh_prev)
+                        .read_write(sh_accum)
+                        .write(sh_next)
+                        .compile_estimate_ms(1.5),
+                    )?;
+                    let resolve_target = if config.gi_mode.uses_ssgi() {
+                        let tex = graph.add_resource(ResourceDesc::texture(
+                            "brixel_gi",
+                            half_w,
+                            half_h,
+                            8,
+                        ))?;
+                        world_gi = Some(tex);
+                        tex
+                    } else {
+                        irradiance
+                    };
+                    graph.add_pass(
+                        PassDesc::new("gi_brixel_resolve", "gpu/shaders/gi_brixel_resolve.glsl")
+                            .module("tork_gi")
+                            .workgroup([8, 8, 1])
+                            .extent2d(half_w, half_h)
+                            .read(config_buf)
+                            .read(brick_index)
+                            .read(atlas)
+                            .read(radiance_cache)
+                            .read(sh_next)
+                            .read(scene_depth)
+                            .write(resolve_target)
                             .compile_estimate_ms(2.0),
                     )?;
                 }
@@ -388,8 +598,8 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
                             .extent2d(half_w, half_h)
                             .read(raw)
                             .read(scene_depth);
-                    if let Some(cascade_tex) = cascade_gi {
-                        denoise = denoise.read(cascade_tex);
+                    if let Some(world_tex) = world_gi {
+                        denoise = denoise.read(world_tex);
                     }
                     graph.add_pass(denoise.write(irradiance).compile_estimate_ms(1.5))?;
                 }
