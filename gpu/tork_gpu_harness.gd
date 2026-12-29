@@ -22,6 +22,15 @@ extends CompositorEffect
 ##     -> gi_cascade_sample   Brixelizer-style brick SDF +
 ##     3D radiance cascades over a mesh registered with
 ##     set_gi_mesh() (tork_gi CPU solver is the ground truth)
+##   gi_voxelise -> gi_brixel_inject -> gi_brixel_cache_update
+##     -> gi_brixel_probe_spawn/fill/project ->
+##     gi_brixel_irradiance_update -> gi_brixel_resolve
+##     two-level radiance-cache GI over the same bricks:
+##     lit-output injection into per-brick radiance texels,
+##     screen probes traced through the SDF, SH irradiance
+##     cache (tork_gi::BrixelGi is the CPU ground truth).
+##     Alternative world tier to cascade; if both are enabled
+##     brixel runs (one world tier per frame).
 ##   ssgi_raymarch -> ssgi_denoise   screen-space GI ray march
 ##     with temporal accumulation + bilateral denoise
 ##     (tork_postfx CPU solver is the ground truth); runs alone
@@ -51,6 +60,15 @@ extends CompositorEffect
 @export var enable_gi_cascade: bool = false:
 	set(value):
 		enable_gi_cascade = value
+		_refresh_buffer_needs()
+## Two-level radiance-cache GI (Brixelizer-style). Requires
+## enable_gi and a mesh registered via set_gi_mesh(); falls back
+## to the legacy gi_update gather (with an error log) when no
+## mesh is registered or the plan exceeds the GPU caps. Takes
+## precedence over enable_gi_cascade when both are set.
+@export var enable_gi_brixel: bool = false:
+	set(value):
+		enable_gi_brixel = value
 		_refresh_buffer_needs()
 ## Screen-space GI ray march + denoise. Requires enable_gi.
 @export var enable_ssgi: bool = false:
@@ -123,6 +141,22 @@ extends CompositorEffect
 @export var gi_hysteresis: float = 0.9
 @export var gi_change_scale: float = 1.0
 @export var gi_voxel_size: float = 0.125
+@export_group("Brixel GI (two-level radiance cache)")
+## Screen-probe tile edge in pixels: one probe per tile.
+## 16 at 1080p = 120x68 probes x 64 rays; mobile tier uses 32.
+@export var brixel_probe_tile: int = 16
+@export var brixel_octa_res: int = 8
+@export var brixel_max_distance: float = 32.0
+@export var brixel_cache_blend: float = 0.5
+@export var brixel_cache_decay: float = 0.98
+@export var brixel_irradiance_hysteresis: float = 0.85
+@export var brixel_irradiance_decay: float = 0.995
+@export var brixel_propagate_fill: float = 0.5
+@export var brixel_propagate_smoothing: float = 0.05
+## Mirror-ray specular GI strength in the resolve pass.
+## 0 = diffuse only (cheapest); roughness is not read, so this
+## is a smooth-surface term, not a GGX lobe.
+@export var brixel_specular_strength: float = 0.5
 @export_group("SSGI")
 @export var ssgi_radius: float = 2.0
 @export var ssgi_rays_per_pixel: int = 4
@@ -245,6 +279,20 @@ var _gi_copy_after_frame: bool = false
 var _gi_allocated_bricks: int = 0
 var _gi_brick_dims: Vector3i = Vector3i.ZERO
 var _gi_narrow_band: float = 0.0
+var _gi_brick_signature: String = ""
+# --- brixel GI resources ---
+var _brixel_config_buffer: RID
+var _brixel_radiance_cache: RID
+var _brixel_radiance_accum: RID
+var _brixel_sh_buffers: Array[RID] = []
+var _brixel_sh_index: int = 0
+var _brixel_sh_accum: RID
+var _brixel_probe_info: RID
+var _brixel_probe_rays: RID
+var _brixel_signature: String = ""
+var _brixel_probe_dims: Vector2i = Vector2i.ZERO
+var _brixel_frame: int = 0
+var _brixel_reset: bool = true
 
 var _time: float = 0.0
 var _frame_index: int = 0
@@ -272,7 +320,7 @@ func _init() -> void:
 ## for FSR or SSGI reprojection.
 func _refresh_buffer_needs() -> void:
 	needs_normal_roughness = gi_use_normal_texture \
-			and (enable_gi_cascade or enable_ssgi)
+			and (enable_gi_cascade or enable_gi_brixel or enable_ssgi)
 	needs_motion_vectors = enable_upscale_fsr or enable_fsr_sdk \
 			or (enable_ssgi and ssgi_velocity_scale > 0.0)
 
@@ -313,10 +361,16 @@ func _free_all() -> void:
 	for rid in _ssgi_textures:
 		_free_rid(rid)
 	_ssgi_textures.clear()
+	for rid in _brixel_sh_buffers:
+		_free_rid(rid)
+	_brixel_sh_buffers.clear()
 	for rid in [_gi_texture, _cascade_gi_texture, _camera_ubo,
 			_gi_tri_buffer, _gi_brick_index_buffer, _gi_brick_list_buffer,
 			_gi_atlas_buffer, _gi_config_buffer, _gi_probe_buffer,
 			_gi_ray_buffer, _gi_prev_ray_buffer,
+			_brixel_config_buffer, _brixel_radiance_cache,
+			_brixel_radiance_accum, _brixel_sh_accum,
+			_brixel_probe_info, _brixel_probe_rays,
 			_postfx_work, _fsr_sharpened, _fsr_reactive,
 			_fsr_dilated_depth, _fsr_dilated_motion,
 			_fsr_reconstructed_depth,
@@ -458,6 +512,7 @@ func set_gi_mesh(positions: PackedVector3Array,
 	_gi_signed_mode = signed_mode
 	_gi_mesh_dirty = true
 	_gi_cascade_reset = true
+	_brixel_reset = true
 	return true
 
 
@@ -466,6 +521,7 @@ func clear_gi_mesh() -> void:
 	_gi_triangle_count = 0
 	_gi_mesh_dirty = true
 	_gi_cascade_reset = true
+	_brixel_reset = true
 
 
 ## GI state for debug overlays / budget checks.
@@ -477,6 +533,7 @@ func get_gi_stats() -> Dictionary:
 		rays += level["ray_count"]
 	return {
 		"cascade_enabled": enable_gi_cascade,
+		"brixel_enabled": enable_gi_brixel,
 		"ssgi_enabled": enable_ssgi,
 		"triangles": _gi_triangle_count,
 		"allocated_bricks": _gi_allocated_bricks,
@@ -485,6 +542,8 @@ func get_gi_stats() -> Dictionary:
 		"probes": probes,
 		"rays": rays,
 		"cascade_frame": _gi_cascade_frame,
+		"brixel_frame": _brixel_frame,
+		"screen_probes": _brixel_probe_dims.x * _brixel_probe_dims.y,
 		"ssgi_frame": _ssgi_frame,
 	}
 
@@ -802,6 +861,7 @@ func apply_tier(tier: String) -> void:
 			deform_size = 128
 			foliage_grid = Vector2i(24, 24)
 			gi_divisor = 8
+			brixel_probe_tile = 32
 			hiz_max_levels = 4
 			sim_interval = 2
 			enable_upscale_fsr = false
@@ -811,6 +871,7 @@ func apply_tier(tier: String) -> void:
 			deform_size = 256
 			foliage_grid = Vector2i(64, 64)
 			gi_divisor = 4
+			brixel_probe_tile = 24
 			hiz_max_levels = 6
 			sim_interval = 1
 			enable_upscale_fsr = false
@@ -820,6 +881,7 @@ func apply_tier(tier: String) -> void:
 			deform_size = 512
 			foliage_grid = Vector2i(128, 128)
 			gi_divisor = 2
+			brixel_probe_tile = 16
 			hiz_max_levels = 99
 			sim_interval = 1
 			enable_upscale_fsr = true
@@ -976,24 +1038,29 @@ func _gi_signature() -> String:
 		_gi_signed_mode]
 
 
-## Build/rebuild cascade GI buffers + plan when the mesh or the
-## cascade settings changed. Mirrors tork_gi::gpu_layout plan
-## math and caps; returns false (caller falls back to the legacy
-## gather) when no mesh is registered or caps are exceeded.
-func _ensure_gi_cascade() -> bool:
+func _gi_brick_signature_str() -> String:
+	return "%s|%s|%f|%d|%s" % [gi_bounds_min, gi_bounds_max,
+			gi_voxel_size, _gi_triangle_count, _gi_signed_mode]
+
+
+## Build/rebuild the shared sparse SDF brick buffers (triangle
+## soup, brick index/list, atlas) when the mesh or brick
+## settings changed. Both world GI tiers (cascade, brixel)
+## trace these bricks; voxelisation itself is dispatched by
+## whichever tier runs first after a rebuild. Returns false
+## (caller falls back to the legacy gather) when no mesh is
+## registered or caps are exceeded.
+func _ensure_gi_bricks() -> bool:
 	if _gi_triangle_count == 0:
 		return false
-	var signature := _gi_signature()
-	if signature == _gi_plan_signature and not _gi_mesh_dirty \
-			and _gi_ray_buffer.is_valid():
+	var signature := _gi_brick_signature_str()
+	if signature == _gi_brick_signature and not _gi_mesh_dirty \
+			and _gi_atlas_buffer.is_valid():
 		return true
 	var size := gi_bounds_max - gi_bounds_min
 	if size.x <= 0.0 or size.y <= 0.0 or size.z <= 0.0 \
-			or gi_levels < 1 or gi_levels > 6 \
-			or gi_base_octa_res < 2 or gi_base_octa_res > 8 \
-			or gi_base_spacing <= 0.0 or gi_base_interval <= 0.0 \
 			or gi_voxel_size <= 0.0:
-		push_error("TorkGpu: invalid cascade GI settings")
+		push_error("TorkGpu: invalid world GI brick settings")
 		return false
 	var brick_world := gi_voxel_size * 8.0
 	_gi_brick_dims = Vector3i(
@@ -1002,7 +1069,7 @@ func _ensure_gi_cascade() -> bool:
 			maxi(int(ceil(size.z / brick_world)), 1))
 	var total_bricks := _gi_brick_dims.x * _gi_brick_dims.y * _gi_brick_dims.z
 	if total_bricks > 65536:
-		push_error("TorkGpu: cascade GI brick grid %d exceeds cap 65536"
+		push_error("TorkGpu: world GI brick grid %d exceeds cap 65536"
 				% total_bricks)
 		return false
 	_gi_narrow_band = brick_world * sqrt(3.0)
@@ -1039,12 +1106,15 @@ func _ensure_gi_cascade() -> bool:
 				for x in range(start.x, end.x + 1):
 					marked[Vector3i(x, y, z)] = true
 	var coords: Array = marked.keys()
+	# Canonical slot order (x, then y, then z): matches
+	# tork_gi::pack_brick_grid, so atlas/cache slots agree
+	# between CPU and GPU.
 	coords.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
-		if a.z != b.z:
-			return a.z < b.z
+		if a.x != b.x:
+			return a.x < b.x
 		if a.y != b.y:
 			return a.y < b.y
-		return a.x < b.x)
+		return a.z < b.z)
 	_gi_allocated_bricks = coords.size()
 	var brick_index := PackedInt32Array()
 	brick_index.resize(total_bricks)
@@ -1059,6 +1129,53 @@ func _ensure_gi_cascade() -> bool:
 		brick_list[slot * 4 + 1] = coord.y
 		brick_list[slot * 4 + 2] = coord.z
 		brick_list[slot * 4 + 3] = slot
+	# (Re)create brick buffers; stale GI uniform sets reference
+	# freed RIDs, so drop those cache entries (other passes'
+	# sets built earlier this frame must survive).
+	for key in _set_cache.keys():
+		if key.begins_with("gi_") or key.begins_with("ssgi_"):
+			_free_rid(_set_cache[key])
+			_set_cache.erase(key)
+	for rid in [_gi_tri_buffer, _gi_brick_index_buffer,
+			_gi_brick_list_buffer, _gi_atlas_buffer]:
+		_free_rid(rid)
+	_gi_tri_buffer = _rd.storage_buffer_create(
+			_gi_mesh_triangles.size() * 4, _gi_mesh_triangles.to_byte_array())
+	_gi_brick_index_buffer = _rd.storage_buffer_create(
+			brick_index.size() * 4, brick_index.to_byte_array())
+	_gi_brick_list_buffer = _rd.storage_buffer_create(
+			maxi(brick_list.size() * 4, 16), brick_list.to_byte_array())
+	_gi_atlas_buffer = _rd.storage_buffer_create(
+			maxi(coords.size() * 512 * 32, 32))
+	if not (_gi_tri_buffer.is_valid() and _gi_atlas_buffer.is_valid()
+			and _gi_brick_index_buffer.is_valid()):
+		push_error("TorkGpu: world GI brick buffer creation failed")
+		return false
+	_gi_brick_signature = signature
+	_gi_mesh_dirty = false
+	_gi_voxelise_pending = true
+	_gi_cascade_reset = true
+	_brixel_reset = true
+	# Tier plans key off the brick set: force their rebuild.
+	_gi_plan_signature = ""
+	_brixel_signature = ""
+	return true
+
+
+## Build/rebuild cascade GI plan buffers when cascade settings
+## changed. Mirrors tork_gi::gpu_layout plan math and caps.
+func _ensure_gi_cascade() -> bool:
+	if not _ensure_gi_bricks():
+		return false
+	var size := gi_bounds_max - gi_bounds_min
+	if gi_levels < 1 or gi_levels > 6 \
+			or gi_base_octa_res < 2 or gi_base_octa_res > 8 \
+			or gi_base_spacing <= 0.0 or gi_base_interval <= 0.0:
+		push_error("TorkGpu: invalid cascade GI settings")
+		return false
+	var signature := _gi_signature()
+	if signature == _gi_plan_signature and _gi_ray_buffer.is_valid():
+		return true
 	# Cascade plan (mirrors GpuCascadePlan).
 	_gi_plan_levels.clear()
 	var probe_offset := 0
@@ -1115,41 +1232,49 @@ func _ensure_gi_cascade() -> bool:
 			upper.get("spacing", plan["spacing"] * 2.0),
 			gi_voxel_size * 0.5, gi_change_scale,
 		]))
-	# (Re)create buffers; stale GI uniform sets reference freed
-	# RIDs, so drop those cache entries (other passes' sets built
-	# earlier this frame must survive).
+	# (Re)create cascade buffers; drop stale cascade uniform
+	# sets (brick sets stay: those RIDs did not change).
 	for key in _set_cache.keys():
-		if key.begins_with("gi_") or key.begins_with("ssgi_"):
+		if key.begins_with("gi_probe_classify") \
+				or key.begins_with("gi_cascade"):
 			_free_rid(_set_cache[key])
 			_set_cache.erase(key)
-	for rid in [_gi_tri_buffer, _gi_brick_index_buffer,
-			_gi_brick_list_buffer, _gi_atlas_buffer, _gi_config_buffer,
-			_gi_probe_buffer, _gi_ray_buffer, _gi_prev_ray_buffer]:
+	for rid in [_gi_config_buffer, _gi_probe_buffer,
+			_gi_ray_buffer, _gi_prev_ray_buffer]:
 		_free_rid(rid)
-	_gi_tri_buffer = _rd.storage_buffer_create(
-			_gi_mesh_triangles.size() * 4, _gi_mesh_triangles.to_byte_array())
-	_gi_brick_index_buffer = _rd.storage_buffer_create(
-			brick_index.size() * 4, brick_index.to_byte_array())
-	_gi_brick_list_buffer = _rd.storage_buffer_create(
-			maxi(brick_list.size() * 4, 16), brick_list.to_byte_array())
-	_gi_atlas_buffer = _rd.storage_buffer_create(
-			maxi(coords.size() * 512 * 32, 32))
 	_gi_config_buffer = _rd.storage_buffer_create(
 			config.size() * 4, config.to_byte_array())
 	_gi_probe_buffer = _rd.storage_buffer_create(probe_offset * 16)
 	_gi_ray_buffer_bytes = ray_offset * 16
 	_gi_ray_buffer = _rd.storage_buffer_create(_gi_ray_buffer_bytes)
 	_gi_prev_ray_buffer = _rd.storage_buffer_create(_gi_ray_buffer_bytes)
-	if not (_gi_tri_buffer.is_valid() and _gi_atlas_buffer.is_valid()
-			and _gi_config_buffer.is_valid() and _gi_ray_buffer.is_valid()
+	if not (_gi_config_buffer.is_valid() and _gi_ray_buffer.is_valid()
 			and _gi_prev_ray_buffer.is_valid()):
 		push_error("TorkGpu: cascade GI buffer creation failed")
 		return false
 	_gi_plan_signature = signature
-	_gi_mesh_dirty = false
-	_gi_voxelise_pending = true
 	_gi_cascade_reset = true
 	return true
+
+
+## Shared voxelisation dispatch for both world GI tiers.
+## Caller must have ensured the gi_voxelise pipeline.
+func _gi_voxelise_step() -> Dictionary:
+	var voxelise_set := _cached_set("gi_voxelise", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_tri_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_list_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_atlas_buffer),
+	])
+	var push := PackedFloat32Array([
+		gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_voxel_size,
+		float(_gi_triangle_count), float(_gi_allocated_bricks),
+		1.0 if _gi_signed_mode else 0.0, _gi_narrow_band,
+	]).to_byte_array()
+	_gi_voxelise_pending = false
+	return _step("gi_voxelise", voxelise_set, push,
+			Vector3i(int(ceil(float(_gi_allocated_bricks * 512) / 64.0)), 1, 1),
+			false)
 
 
 ## Cascade GI steps: voxelise (when pending), classify every
@@ -1164,21 +1289,7 @@ func _gi_cascade_steps(depth: RID, normal_tex: RID, has_normal: bool,
 			return []
 	var barrier := false
 	if _gi_voxelise_pending:
-		var voxelise_set := _cached_set("gi_voxelise", [
-			_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_tri_buffer),
-			_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
-					_gi_brick_list_buffer),
-			_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_atlas_buffer),
-		])
-		var push := PackedFloat32Array([
-			gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_voxel_size,
-			float(_gi_triangle_count), float(_gi_allocated_bricks),
-			1.0 if _gi_signed_mode else 0.0, _gi_narrow_band,
-		]).to_byte_array()
-		steps.append(_step("gi_voxelise", voxelise_set, push,
-				Vector3i(int(ceil(float(_gi_allocated_bricks * 512) / 64.0)), 1, 1),
-				false))
-		_gi_voxelise_pending = false
+		steps.append(_gi_voxelise_step())
 		barrier = true
 	var classify_set := _cached_set("gi_probe_classify", [
 		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER, _gi_config_buffer),
@@ -1233,6 +1344,251 @@ func _gi_cascade_steps(depth: RID, normal_tex: RID, has_normal: bool,
 			barrier))
 	_gi_copy_after_frame = true
 	_gi_cascade_frame += 1
+	return steps
+
+
+## Build/rebuild brixel GI buffers when the brick set, brixel
+## settings or probe grid changed. Mirrors
+## tork_gi::brixel_gpu_layout plan math and caps (probe cap
+## 32768, probe-ray cap 2097152); returns false (caller falls
+## back to the legacy gather) when no mesh is registered or
+## caps are exceeded. Cache buffers are zero-filled on rebuild:
+## history restarts rather than sampling stale slots.
+func _ensure_gi_brixel(internal_size: Vector2i) -> bool:
+	if not _ensure_gi_bricks():
+		return false
+	if brixel_probe_tile < 4 or brixel_probe_tile > 64 \
+			or brixel_octa_res < 2 or brixel_octa_res > 16 \
+			or brixel_max_distance <= 0.0:
+		push_error("TorkGpu: invalid brixel GI settings")
+		return false
+	var probe_dims := Vector2i(
+			int(ceil(float(internal_size.x) / float(brixel_probe_tile))),
+			int(ceil(float(internal_size.y) / float(brixel_probe_tile))))
+	var probes := probe_dims.x * probe_dims.y
+	if probes > 32768 or probes * brixel_octa_res * brixel_octa_res > 2097152:
+		push_error("TorkGpu: brixel GI probe grid %d probes over cap" % probes)
+		return false
+	var signature := "%s|%d|%d|%f|%f|%f|%f|%f|%f|%f|%f|%s|%f|%s|%s" % [
+			_gi_brick_signature, brixel_probe_tile, brixel_octa_res,
+			brixel_max_distance, brixel_cache_blend, brixel_cache_decay,
+			brixel_irradiance_hysteresis, brixel_irradiance_decay,
+			brixel_propagate_fill, brixel_propagate_smoothing,
+			brixel_specular_strength, gi_background, gi_intensity,
+			probe_dims, internal_size]
+	if signature == _brixel_signature \
+			and _brixel_radiance_cache.is_valid():
+		return true
+	_brixel_probe_dims = probe_dims
+	# Config block: 8 vec4 (tork_gi::BrixelGpuPlan::config_vec4s).
+	var config := PackedFloat32Array([
+		gi_bounds_min.x, gi_bounds_min.y, gi_bounds_min.z, gi_voxel_size,
+		float(_gi_brick_dims.x), float(_gi_brick_dims.y),
+		float(_gi_brick_dims.z), _gi_narrow_band,
+		gi_background.r, gi_background.g, gi_background.b,
+		brixel_max_distance,
+		float(brixel_octa_res), float(probe_dims.x),
+		float(probe_dims.y), float(brixel_probe_tile),
+		clampf(brixel_cache_blend, 0.01, 1.0),
+		clampf(brixel_cache_decay, 0.0, 1.0),
+		clampf(brixel_irradiance_hysteresis, 0.0, 0.98),
+		clampf(brixel_irradiance_decay, 0.0, 1.0),
+		clampf(brixel_propagate_fill, 0.0, 1.0),
+		clampf(brixel_propagate_smoothing, 0.0, 1.0),
+		gi_voxel_size, float(_gi_allocated_bricks),
+		float(internal_size.x), float(internal_size.y), 256.0, 256.0,
+		gi_voxel_size * 0.5, 128.0,
+		clampf(brixel_specular_strength, 0.0, 1.0), gi_intensity,
+	])
+	for key in _set_cache.keys():
+		if key.begins_with("gi_brixel"):
+			_free_rid(_set_cache[key])
+			_set_cache.erase(key)
+	for rid in _brixel_sh_buffers:
+		_free_rid(rid)
+	_brixel_sh_buffers.clear()
+	for rid in [_brixel_config_buffer, _brixel_radiance_cache,
+			_brixel_radiance_accum, _brixel_sh_accum,
+			_brixel_probe_info, _brixel_probe_rays]:
+		_free_rid(rid)
+	var bricks := maxi(_gi_allocated_bricks, 1)
+	_brixel_config_buffer = _rd.storage_buffer_create(
+			config.size() * 4, config.to_byte_array())
+	_brixel_radiance_cache = _rd.storage_buffer_create(bricks * 64 * 16)
+	_brixel_radiance_accum = _rd.storage_buffer_create(bricks * 64 * 16)
+	for i in 2:
+		_brixel_sh_buffers.append(
+				_rd.storage_buffer_create(bricks * 9 * 16))
+	_brixel_sh_index = 0
+	_brixel_sh_accum = _rd.storage_buffer_create(bricks * 28 * 4)
+	_brixel_probe_info = _rd.storage_buffer_create(probes * 32)
+	_brixel_probe_rays = _rd.storage_buffer_create(
+			probes * brixel_octa_res * brixel_octa_res * 16)
+	if not (_brixel_config_buffer.is_valid()
+			and _brixel_radiance_cache.is_valid()
+			and _brixel_sh_buffers[0].is_valid()
+			and _brixel_sh_buffers[1].is_valid()
+			and _brixel_probe_rays.is_valid()):
+		push_error("TorkGpu: brixel GI buffer creation failed")
+		return false
+	_brixel_signature = signature
+	_brixel_reset = true
+	return true
+
+
+## Brixel GI steps: voxelise (when pending), inject lit output
+## into the radiance cache, update cache, spawn + fill +
+## project screen probes, update the SH irradiance cache
+## (ping-pong), resolve diffuse+specular to `target`. Barriers
+## between dependent dispatches, as the frame graph schedules
+## them (tork_gpu GiMode::Brixel).
+func _gi_brixel_steps(color: RID, depth: RID, normal_tex: RID,
+		has_normal: bool, target: RID,
+		internal_size: Vector2i) -> Array:
+	var steps: Array = []
+	for pass_name in ["gi_voxelise", "gi_brixel_inject",
+			"gi_brixel_cache_update", "gi_brixel_probe_spawn",
+			"gi_brixel_probe_fill", "gi_brixel_probe_project",
+			"gi_brixel_irradiance_update", "gi_brixel_resolve"]:
+		if not _ensure_pipeline(pass_name, pass_name + ".glsl"):
+			return []
+	var push := PackedFloat32Array([
+		float(_brixel_frame), 1.0 if _brixel_reset else 0.0,
+		1.0 if has_normal else 0.0, 0.0,
+	]).to_byte_array()
+	var bricks := maxi(_gi_allocated_bricks, 1)
+	var probes := _brixel_probe_dims.x * _brixel_probe_dims.y
+	var sh_prev := _brixel_sh_buffers[_brixel_sh_index]
+	var sh_next := _brixel_sh_buffers[1 - _brixel_sh_index]
+	var barrier := false
+	if _gi_voxelise_pending:
+		steps.append(_gi_voxelise_step())
+		barrier = true
+	var inject_set := _cached_set("gi_brixel_inject", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_radiance_accum),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER,
+				_camera_ubo),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+	])
+	var inject_tiles := Vector2i(
+			int(ceil(float(internal_size.x) / 4.0)),
+			int(ceil(float(internal_size.y) / 4.0)))
+	steps.append(_step("gi_brixel_inject", inject_set, push,
+			_groups(Vector3i(inject_tiles.x, inject_tiles.y, 1),
+					Vector3i(8, 8, 1)),
+			barrier))
+	var cache_update_set := _cached_set("gi_brixel_cache_update", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_radiance_cache),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_radiance_accum),
+	])
+	steps.append(_step("gi_brixel_cache_update", cache_update_set,
+			push,
+			Vector3i(int(ceil(float(bricks * 64) / 64.0)), 1, 1),
+			true))
+	var spawn_set := _cached_set("gi_brixel_probe_spawn", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_probe_info),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER,
+				_camera_ubo),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE, normal_tex),
+	])
+	steps.append(_step("gi_brixel_probe_spawn", spawn_set, push,
+			Vector3i(int(ceil(float(probes) / 64.0)), 1, 1), false))
+	var fill_set := _cached_set("gi_brixel_probe_fill", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_atlas_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_radiance_cache),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				sh_prev),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_probe_info),
+		_uniform(6, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_probe_rays),
+	])
+	steps.append(_step("gi_brixel_probe_fill", fill_set, push,
+			Vector3i(int(ceil(float(
+					probes * brixel_octa_res * brixel_octa_res)
+					/ 64.0)), 1, 1),
+			true))
+	var project_set := _cached_set("gi_brixel_probe_project", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_probe_info),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_probe_rays),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_sh_accum),
+	])
+	steps.append(_step("gi_brixel_probe_project", project_set, push,
+			Vector3i(int(ceil(float(probes) / 64.0)), 1, 1), true))
+	var irradiance_set := _cached_set("gi_brixel_irradiance_update", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_list_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				sh_prev),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_sh_accum),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				sh_next),
+	])
+	steps.append(_step("gi_brixel_irradiance_update", irradiance_set,
+			push, Vector3i(int(ceil(float(bricks) / 64.0)), 1, 1),
+			true))
+	var resolve_set := _cached_set("gi_brixel_resolve", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_config_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_brick_index_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_gi_atlas_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_brixel_radiance_cache),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				sh_next),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER,
+				_camera_ubo),
+		_uniform(6, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(7, RenderingDevice.UNIFORM_TYPE_TEXTURE, normal_tex),
+		_uniform(8, RenderingDevice.UNIFORM_TYPE_IMAGE, target),
+	])
+	var resolve_push := PackedFloat32Array([
+		float(internal_size.x), float(internal_size.y),
+		float(_gi_size.x), float(_gi_size.y),
+		1.0 if has_normal else 0.0, float(_brixel_frame), 0.0, 0.0,
+	]).to_byte_array()
+	steps.append(_step("gi_brixel_resolve", resolve_set, resolve_push,
+			_groups(Vector3i(_gi_size.x, _gi_size.y, 1),
+					Vector3i(8, 8, 1)),
+			true))
+	# Next frame reads what this frame wrote.
+	_brixel_sh_index = 1 - _brixel_sh_index
+	_brixel_frame += 1
+	_brixel_reset = false
 	return steps
 
 
@@ -1361,12 +1717,26 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
 		var gi_ran := false
 		if sim_due and enable_gi:
-			var cascade_ran := false
+			var world_ran := false
 			var ssgi_ran := false
-			if (enable_gi_cascade or enable_ssgi) \
+			if (enable_gi_cascade or enable_gi_brixel or enable_ssgi) \
 					and _ensure_camera_ubo(camera):
 				var normal_or_dummy := normal_tex if has_normal else color
-				if enable_gi_cascade and _ensure_gi_cascade():
+				# One world tier per frame: brixel takes
+				# precedence over cascade when both are set.
+				if enable_gi_brixel and _ensure_gi_brixel(internal_size):
+					var target := _cascade_gi_texture if enable_ssgi \
+							else _gi_texture
+					var brixel_steps := _gi_brixel_steps(color, depth,
+							normal_or_dummy, has_normal, target,
+							internal_size)
+					if not brixel_steps.is_empty():
+						steps.append_array(brixel_steps)
+						world_ran = true
+				elif enable_gi_brixel:
+					push_error("TorkGpu: brixel GI unavailable "
+							+ "(no mesh or over caps); legacy gather")
+				elif enable_gi_cascade and _ensure_gi_cascade():
 					var target := _cascade_gi_texture if enable_ssgi \
 							else _gi_texture
 					var cascade_steps := _gi_cascade_steps(depth,
@@ -1374,21 +1744,21 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 							internal_size)
 					if not cascade_steps.is_empty():
 						steps.append_array(cascade_steps)
-						cascade_ran = true
+						world_ran = true
 				elif enable_gi_cascade:
 					push_error("TorkGpu: cascade GI unavailable "
 							+ "(no mesh or over caps); legacy gather")
 				if enable_ssgi and _ssgi_textures.size() == 2:
-					var add_tex := _cascade_gi_texture if cascade_ran \
+					var add_tex := _cascade_gi_texture if world_ran \
 							else color
 					var ssgi_steps := _ssgi_steps(color, depth,
 							normal_or_dummy, has_normal, velocity,
-							add_tex, 1.0 if cascade_ran else 0.0,
-							internal_size, cascade_ran)
+							add_tex, 1.0 if world_ran else 0.0,
+							internal_size, world_ran)
 					if not ssgi_steps.is_empty():
 						steps.append_array(ssgi_steps)
 						ssgi_ran = true
-			if not cascade_ran and not ssgi_ran \
+			if not world_ran and not ssgi_ran \
 					and _ensure_pipeline("gi_update", "gi_update.glsl"):
 				var gi_set := _cached_set("gi_update", [
 					_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
@@ -1405,7 +1775,7 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 								Vector3i(8, 8, 1)),
 						false))
 				gi_ran = true
-			gi_ran = gi_ran or cascade_ran or ssgi_ran
+			gi_ran = gi_ran or world_ran or ssgi_ran
 		var blit := _blit_variant(color)
 		if enable_postfx and enable_gi \
 				and _ensure_pipeline("postfx", "postfx.glsl") \
@@ -1712,7 +2082,8 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	_refresh_buffer_needs()
 	var normal_tex := RID()
 	var has_normal := false
-	if gi_use_normal_texture and (enable_gi_cascade or enable_ssgi) \
+	if gi_use_normal_texture and (enable_gi_cascade \
+			or enable_gi_brixel or enable_ssgi) \
 			and buffers.has_texture("forward_clustered", "normal_roughness"):
 		normal_tex = buffers.get_texture("forward_clustered",
 				"normal_roughness")
