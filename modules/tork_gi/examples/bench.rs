@@ -4,9 +4,9 @@
 
 use std::time::Instant;
 use tork_gi::{
-    sphere_trace, BrickGrid, Cascade3Settings, CascadeOccluder, CascadeSettings, GiSolver3D,
-    MergeMode, Occluder, RadianceCascades, RadianceCascades3D, Scene2D, Scene3D, TemporalSettings,
-    Vec2, Vec3,
+    sphere_trace, BrickGrid, BrixelGi, BrixelGiSettings, Cascade3Settings, CascadeOccluder,
+    CascadeSettings, GiSolver3D, MergeMode, Occluder, RadianceCascades, RadianceCascades3D,
+    RadianceSample, Scene2D, Scene3D, TemporalSettings, Vec2, Vec3,
 };
 
 /// Room-ish scene: red floor, white wall block, emissive sphere.
@@ -184,6 +184,41 @@ fn main() {
             .sample_irradiance(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))
             .luminance(),
         floor_facing
+    );
+
+    // Brixelizer-style two-level cache GI frame: inject +
+    // screen-probe fill (49 probes x 64 rays) + SH emit/
+    // propagate on the brick grid, 20 frames.
+    let mut brixel = BrixelGi::new(&brick_grid, BrixelGiSettings::default()).unwrap();
+    let seeds: Vec<(Vec3, Vec3)> = (-3..=3)
+        .flat_map(|x| {
+            (-3..=3).map(move |z| {
+                (
+                    Vec3::new(x as f32 * 0.8, -0.99, z as f32 * 0.8),
+                    Vec3::new(0.0, 1.0, 0.0),
+                )
+            })
+        })
+        .collect();
+    let injections = vec![RadianceSample {
+        position: Vec3::new(2.0, 1.0, 0.0),
+        radiance: Vec3::splat(4.0),
+    }];
+    let t = Instant::now();
+    let mut stats = None;
+    for _ in 0..20 {
+        stats = Some(brixel.update(&brick_grid, &injections, &seeds));
+    }
+    let stats = stats.unwrap();
+    println!(
+        "brixel GI frame ({} probes x 64 rays, {} bricks): {:?}/frame, \
+         mean probe irradiance {:.4}, valid texels {}, valid SH bricks {}",
+        seeds.len(),
+        brick_grid.allocated_bricks(),
+        t.elapsed() / 20,
+        stats.mean_probe_irradiance,
+        stats.radiance_valid_texels,
+        stats.irradiance_valid_bricks
     );
 
     // Sampling throughput.
