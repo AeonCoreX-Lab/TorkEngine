@@ -89,17 +89,54 @@ static func summary(actions: Array) -> String:
 	return "%d module pack(s) to download, %d already cached." % [downloads, cached]
 
 
-## Parses a Tork Store index.json document. Returns
+## Asset Store sources shipped by default. The Godot official
+## source stays first because the Asset Store tab selects the
+## first repository in asset_store/available_urls; Tork Store is
+## registered beside it, never instead of it (the Godot Asset
+## Library/Store remains available for Godot addons, while Tork
+## packages resolve through the Module Hub).
+const GODOT_ASSET_STORE_NAME := "godotengine.org (Official)"
+const GODOT_ASSET_STORE_URL := "https://store.godotengine.org/api/v1"
+const TORK_STORE_NAME := "Tork Store"
+const TORK_STORE_API_URL := \
+		"https://aeoncorex-lab.github.io/tork-store/api/v1"
+
+
+## Merges the shipped Asset Store sources into an existing
+## asset_store/available_urls dictionary: Godot official first
+## (selected default), Tork Store second, then any custom
+## sources the user added, in their existing order. Stale URLs
+## under the two shipped names are refreshed to the canonical
+## ones. Pure logic; the plugin applies it once per install.
+static func merge_asset_store_sources(
+		existing: Dictionary) -> Dictionary:
+	var merged := {}
+	merged[GODOT_ASSET_STORE_NAME] = GODOT_ASSET_STORE_URL
+	merged[TORK_STORE_NAME] = TORK_STORE_API_URL
+	for key in existing:
+		var source_name := String(key)
+		if source_name == GODOT_ASSET_STORE_NAME \
+				or source_name == TORK_STORE_NAME:
+			continue
+		merged[source_name] = existing[key]
+	return merged
+
+
+## Parses a Tork Store index.json document (schema 1 or 2; the
+## live index is schema 2, which adds publishers and mandatory
+## per-version signatures). Returns
 ## {ok: bool, error: String, packages: Array[Dictionary]} where
 ## each package is {name, title, kind, description, licence,
-## version, distribution, repository, never_default}.
+## version, distribution, repository, never_default, publisher,
+## signed}.
 static func parse_store_index(text: String) -> Dictionary:
 	var result := {"ok": false, "error": "", "packages": []}
 	var parsed: Variant = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		result.error = "store index is not a JSON object"
 		return result
-	if int(parsed.get("schema", 0)) != 1:
+	var schema := int(parsed.get("schema", 0))
+	if schema != 1 and schema != 2:
 		result.error = "unsupported store index schema"
 		return result
 	for entry in parsed.get("packages", []):
@@ -124,6 +161,9 @@ static func parse_store_index(text: String) -> Dictionary:
 			"distribution": String(latest.get("distribution", "")),
 			"repository": String(source.get("repository", "")),
 			"never_default": bool(policy.get("never_default", false)),
+			"publisher": String(pkg.get("publisher", "")),
+			"signed": not String(
+					latest.get("signature", "")).is_empty(),
 		})
 	result.ok = true
 	return result
