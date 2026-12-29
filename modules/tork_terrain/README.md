@@ -30,6 +30,14 @@ material-parameter globals.
   duplicated and dropped by `apron_depth` — hiding cracks
   against coarser neighbours at any LOD difference. Normals
   and splat come from full resolution so they do not pop.
+- **GPU upload** (`gpu_upload`): interleaved 48-byte vertices
+  (position/normal/UV/splat), border- and normal-aware
+  dirty-chunk tracking (a dab dirties only its footprint
+  chunks plus border neighbours; undo/redo re-dirty the same
+  chunks), and budgeted upload plans that defer the remainder
+  to later frames with a one-chunk progress guarantee. The
+  editor session (`command::TerrainEditor`) tracks the dirty
+  set itself, starting all-dirty for the first upload.
 - **Region grass** (`grass`): deterministic scatter inside an
   authored rectangle, filtered by slope, height and paint
   layer weight (painting rock over a meadow clears its grass),
@@ -38,15 +46,23 @@ material-parameter globals.
 
 ## Honest limits
 
-CPU authoring core only: no GPU upload, no editor UI wiring,
-no Terrain3D file-format interop yet — that is the
-editor-plugin step consuming this crate. Aprons hide cracks
-but do not stitch; very deep aprons on cliffs can show as
-skirt walls. Grass is instance data, not a renderer.
+Consumers: `gpu/tork_terrain_rd.gd` (RenderingDevice
+vertex/index buffers, dirty-only `buffer_update` re-uploads,
+offscreen draw proof on lavapipe) and the editor plugin's
+chunked `ArrayMesh` terrain node with a 3D viewport brush
+(dirty-chunk rebuilds, splat-texture shader, grass MultiMesh,
+HeightMap collision). No Terrain3D file-format interop yet.
+Aprons hide cracks but do not stitch; very deep aprons on
+cliffs can show as skirt walls. Vertex splat carries paint
+layers 0-3; layers 4-7 ride the editor material's second
+splat texture. Lavapipe proof is wiring/rasterisation, not
+real-GPU frame cost.
 
 ## Tests
 
 `cargo test --release` — sculpt falloff + undo/redo, stroke
 coalescing, paint sum-to-one, flatten/smooth, history limit,
 chunk LOD/apron counts and shared-border agreement,
-deterministic paint/slope-filtered grass with spacing.
+deterministic paint/slope-filtered grass with spacing, and
+GPU packing layout / dirty-chunk border rules / budgeted
+plans / editor dirty integration (`tests/gpu_upload.rs`).
