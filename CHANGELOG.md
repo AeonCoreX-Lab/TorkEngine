@@ -12,6 +12,25 @@ TorkEngine 0.x releases are pre-releases. See
 
 ### Added
 
+- Terrain GPU upload + 3D brush editor wiring:
+  `tork_terrain::gpu_upload` (48-byte interleaved vertex
+  packing, border/normal-aware dirty-chunk tracking,
+  budgeted upload plans; the editor session tracks dirty
+  chunks across dabs and undo/redo), `gpu/tork_terrain_rd.gd`
+  RenderingDevice consumer (per-chunk vertex/index buffers,
+  dirty-only `buffer_update`, LOD packing, offscreen
+  splat/lambert draw asserted by pixel counts in the lavapipe
+  self-test as `TERRAIN_SELFTEST`), and the editor plugin's
+  chunked `ArrayMesh` terrain node (apron skirts, camera LOD,
+  two splat textures for 8 paint layers, grass MultiMesh,
+  HeightMap collision) with a 3D viewport brush (analytic
+  ray-heightfield pick, terrain-draped preview ring, mouse +
+  touch, one drag = one undo step registered with the editor
+  undo manager, camera buttons pass through). Harness covers
+  ray picking, dirty/LOD/grass/collision and synthetic-camera
+  viewport strokes. Lavapipe/headless proof only — no
+  real-GPU frame cost or phone-editor touch claim yet.
+
 - Measured GI cost + far-impostor submission:
   `tork_gpu::gi_cost` (timestamp-sample summaries with warmup
   discard and sample floor, provenance-labelled tables —
