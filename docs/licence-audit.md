@@ -176,7 +176,7 @@ acceptance needed for TorkEngine.
 
 ## Faust (build-time DSP compiler) — LGPL-2.1-or-later, output not covered
 
-Verified for Chunk D (`docs/chunk-d.md`): the Faust compiler
+Verified for the atmosphere/flora/audio/upscale work (`docs/atmosphere-flora-audio-upscale.md`): the Faust compiler
 is LGPL-2.1-or-later, but the Faust FAQ states the compiler
 licence does not apply to generated code; the generated
 code's licence follows the input files. TorkEngine's inputs
