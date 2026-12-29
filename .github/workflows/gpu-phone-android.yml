@@ -41,7 +41,7 @@ jobs:
           cp ~/.config/godot/editor_settings-4.8.tres ~/.config/godot/editor_settings-4.tres
       - name: Copy GPU harness + shaders into the test project
         run: |
-          cp gpu/tork_gpu_harness.gd examples/gpu_phone_test/
+          cp gpu/tork_gpu_harness.gd gpu/tork_instancing_rd.gd examples/gpu_phone_test/
           cp -r gpu/shaders examples/gpu_phone_test/shaders
           ls examples/gpu_phone_test/ examples/gpu_phone_test/shaders/
       - name: Verify branding + GPU passes enabled
@@ -72,7 +72,7 @@ jobs:
           "$BIN" --headless --import --path examples/gpu_phone_test || true
           # Hard gate: a GDScript parse error must fail the build,
           # not ship a blue-screen APK (v2 duplicate-local bug).
-          for script in res://main.gd res://fps_hud.gd res://tork_gpu_harness.gd; do
+          for script in res://main.gd res://fps_hud.gd res://tork_gpu_harness.gd res://tork_instancing_rd.gd; do
             "$BIN" --headless --path examples/gpu_phone_test --check-only --script "$script"
           done
           echo "PARSE OK"

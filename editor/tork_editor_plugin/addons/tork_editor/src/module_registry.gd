@@ -3,7 +3,7 @@ extends RefCounted
 ## Mirror of the Rust module registry (modules/tork_modules/src/lib.rs,
 ## MODULES) for the editor panel: name, two-tier classification,
 ## default, and integration status. Re-synced against the Rust
-## table (91 entries: 87 integrated, 3 Godot addons, 1 queued;
+## table (92 entries: 88 integrated, 3 Godot addons, 1 queued;
 ## the previous mirror had drifted to 89 and missed FluidSynth
 ## SoundFont and Terrain Sculpt / Paint).
 ##
@@ -137,6 +137,7 @@ const MODULES: Array = [
 	["Lua Scripting", TIER_COMPILE_TIME, false, STATUS_INTEGRATED],
 	["Tork Module Hub", TIER_RUNTIME, true, STATUS_INTEGRATED],
 	["Terrain Sculpt / Paint", TIER_RUNTIME, true, STATUS_INTEGRATED],
+	["BufferedVRAM Mirror", TIER_RUNTIME, true, STATUS_INTEGRATED],
 ]
 
 
@@ -172,7 +173,7 @@ static func count_by_status(status: String) -> int:
 
 
 ## One-line registry truth for panel headers, e.g.
-## "91 modules: 87 integrated, 3 Godot addons, 1 queued".
+## "92 modules: 88 integrated, 3 Godot addons, 1 queued".
 static func summary_text() -> String:
 	return "%d modules: %d integrated, %d Godot addons, %d queued" % [
 		MODULES.size(), count_by_status(STATUS_INTEGRATED),

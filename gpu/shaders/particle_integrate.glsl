@@ -53,7 +53,7 @@ layout(set = 0, binding = 4, std430) readonly buffer Colliders {
 	vec4 records[]; // 3 vec4 per collider, see descriptor.rs
 } colliders;
 
-layout(set = 0, binding = 5, std430) uniform Params {
+layout(set = 0, binding = 5, std140) uniform Params {
 	vec4 emitter_pos_rate;
 	vec4 emitter_dir_speed;
 	vec4 gravity_drag;

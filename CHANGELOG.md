@@ -42,6 +42,30 @@ TorkEngine 0.x releases are pre-releases. See
   read/write conflict edges, deterministic plan (parallel waves,
   critical path), cycle detection reported by node name, and a
   deterministic inline execution mode.
+- Unified SoA GPU particles + Hillaire atmosphere dispatch:
+  `particle_integrate` rewritten as a structure-of-arrays step
+  (position/life, velocity/size, colour/seed buffers) with
+  analytic colliders, the full force set, respawn and a
+  deterministic seed stream, mirrored by `tork_particle`'s GPU
+  step contract; `atmosphere_sky` LUT builds (transmittance,
+  multiple scattering, sky-view) and apply now dispatch from
+  the harness on sun/parameter change (`tork_postfx`
+  atmosphere GPU contract). Lavapipe readback asserted against
+  the Rust CPU fixtures in CI; CPU Vulkan proof, not real-GPU
+  visual/performance proof, and atmosphere frame compositing
+  remains queued.
+- GI tier runtime choice + far impostor/cluster LOD contracts:
+  `tork_gpu::gi_tier` (Low/Medium/High/Ultra ladder over the
+  screen-space/SSGI/Radiance Cascades/Brixelizer modes, device
+  and project caps, VRAM gates, recorded downgrade reasons,
+  frame-time switcher with hysteresis), `tork_crowdvat`
+  far-impostor selection (octahedral descriptor, shared
+  screen-space-error formula, crossfade, budget) and
+  `tork_meshlet` cluster-LOD hierarchy (validated tree,
+  error-budget cut, planner with conservative error bound).
+  CPU contracts with tests; cook-time impostor generation,
+  instanced submission and measured device proof remain
+  queued.
 - Editor wiring for the newer modules: **Tork Terrain** dock
   (sculpt/paint brush panel over the `tork_terrain` model —
   raise/lower/smooth/flatten/paint, falloff, up to 8 splat
@@ -53,8 +77,8 @@ TorkEngine 0.x releases are pre-releases. See
   FluidSynth SoundFont opt-in with its LGPL warning, and
   accessibility/locale settings; quality presets, live derived
   render sizes, ProjectSettings + JSON persistence). The module
-  panel mirror is re-synced to the 91-module registry
-  (87 integrated, 3 Godot addons, 1 queued; FluidSynth SoundFont
+  panel mirror is re-synced to the 92-module registry
+  (88 integrated, 3 Godot addons, 1 queued; FluidSynth SoundFont
   and Terrain Sculpt / Paint were missing), the Hub dock carries
   the Tork theme/header and registry summary, and the editor
   harness now covers all seven docks with click/touch simulation

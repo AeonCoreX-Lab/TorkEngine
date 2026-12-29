@@ -355,16 +355,16 @@ func _test_existing_logic() -> void:
 		"res://definitely_missing_tork_modules.cfg")
 	check("modules: missing config falls back to defaults",
 		not missing["exists"] and missing["enabled"] == defaults)
-	check("modules: registry mirrors Rust table (91 entries)",
-		Registry.MODULES.size() == 91
-		and Registry.count_by_tier(Registry.TIER_RUNTIME) == 71
+	check("modules: registry mirrors Rust table (92 entries)",
+		Registry.MODULES.size() == 92
+		and Registry.count_by_tier(Registry.TIER_RUNTIME) == 72
 		and Registry.count_by_tier(Registry.TIER_COMPILE_TIME) == 20)
-	check("modules: registry status counts 87/3/1",
-		Registry.count_by_status(Registry.STATUS_INTEGRATED) == 87
+	check("modules: registry status counts 88/3/1",
+		Registry.count_by_status(Registry.STATUS_INTEGRATED) == 88
 		and Registry.count_by_status(Registry.STATUS_GODOT_ADDON) == 3
 		and Registry.count_by_status(Registry.STATUS_QUEUED) == 1
 		and Registry.summary_text()
-			== "91 modules: 87 integrated, 3 Godot addons, 1 queued")
+			== "92 modules: 88 integrated, 3 Godot addons, 1 queued")
 	var soundfont: Dictionary = Registry.find("FluidSynth SoundFont")
 	check("modules: FluidSynth compile-time, never default",
 		soundfont["tier"] == Registry.TIER_COMPILE_TIME
@@ -480,9 +480,9 @@ func _test_module_interactions(dock: Control) -> void:
 		_find_checkbox(dock, "NVIDIA FleX / PBF") == null
 		and _find_checkbox(dock, "daslang Scripting") != null)
 	dock._only_enabled.button_pressed = false
-	check("click: module summary shows 91/87 registry truth",
-		dock._summary.text.contains("91 modules: 87 integrated")
-		and dock._summary.text.contains("71 runtime")
+	check("click: module summary shows 92/88 registry truth",
+		dock._summary.text.contains("92 modules: 88 integrated")
+		and dock._summary.text.contains("72 runtime")
 		and dock._summary.text.contains("20 compile-time"))
 	dock._search.text = "FluidSynth"
 	dock._search.text_changed.emit("FluidSynth")

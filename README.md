@@ -199,7 +199,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Audio, narrative & music | 7 | 6 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), FluidSynth SoundFont (LGPL, dynamic opt-in, never default), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
 | Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
-| **Total** | **91** | **87** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+| **Total** | **92** | **88** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
 this repo. Where a module is currently a CPU reference or logic layer

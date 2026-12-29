@@ -213,7 +213,10 @@ vec3 sky_view_dir(vec2 uv) {
 vec2 sky_view_uv(vec3 dir) {
 	float latitude = asin(clamp(dir.y, -1.0, 1.0));
 	float s = sign(latitude) * sqrt(abs(latitude) / (PI * 0.5));
-	float azimuth = atan(dir.x, dir.z);
+	// atan(0, 0) is undefined in GLSL (zenith/nadir dirs);
+	// the CPU reference resolves it to azimuth 0.
+	float azimuth = (abs(dir.x) < 1e-6 && abs(dir.z) < 1e-6)
+		? 0.0 : atan(dir.x, dir.z);
 	if (azimuth < 0.0) azimuth += 2.0 * PI;
 	return vec2(azimuth / (2.0 * PI), 0.5 + 0.5 * s);
 }

@@ -120,7 +120,7 @@ Rust side owns (`ModuleSet::to_config` / `from_config` in
  truncate the config.
 
 The module table in `src/module_registry.gd` mirrors `MODULES`
-in `modules/tork_modules/src/lib.rs` (91 entries: 87 integrated, 3 Godot addons, 1 queued;
+in `modules/tork_modules/src/lib.rs` (92 entries: 88 integrated, 3 Godot addons, 1 queued;
 the summary line shows those counts, and addon/queued status
 is badged per row). That duplication is deliberate and documented in the
 file: the Rust registry has no generated export yet. Update
