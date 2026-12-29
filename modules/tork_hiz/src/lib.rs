@@ -23,10 +23,15 @@
 //!   draw commands from per-instance visibility results, in the
 //!   `VkDrawIndexedIndirectCommand` layout the GPU consumes.
 //!
-//! Honest status: nothing here dispatches on a GPU. The pyramid
-//! build, occlusion test and compaction are CPU references; the
-//! RenderingDevice compute wiring is queued. No GPU run is claimed
-//! or verified by this crate. See the crate README for limits.
+//! Honest status: this crate is the CPU reference; the GPU
+//! pyramid build is wired in `gpu/tork_gpu_harness.gd`
+//! (`hiz_downsample.glsl`, ceiling-division levels and
+//! non-finite-depth sanitisation mirroring [`DepthPyramid`]),
+//! dispatched every frame and read back with value assertions
+//! on Mesa lavapipe in CI (`SIM_SELFTEST`). Lavapipe is CPU
+//! Vulkan — wiring/data proof, not real-GPU performance proof.
+//! Occlusion test + indirect compaction remain CPU-only; no
+//! cull shader consumes the pyramid yet. See README for limits.
 //!
 //! ```rust
 //! use tork_hiz::{is_occluded, DepthPyramid, ScreenRect};
