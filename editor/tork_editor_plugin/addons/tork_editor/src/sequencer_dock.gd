@@ -53,7 +53,7 @@ var _syncing := false
 
 
 func _ready() -> void:
-	name = "Tork Sequencer"
+	name = "Sequencer"
 	add_theme_constant_override("separation", 6)
 	add_child(TorkTheme.build_header("TorkEngine Sequencer"))
 
