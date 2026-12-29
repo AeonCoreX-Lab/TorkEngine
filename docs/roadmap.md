@@ -307,7 +307,13 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   Brixel / Ssgi / CascadeSsgi / BrixelSsgi) with quality tiers
   selectable per project/device at runtime, one standardised
   default (screen-space gather) — tiers are a scalability
-  ladder, not competing GI systems. Both world tiers are wired
+  ladder, not competing GI systems. The runtime choice contract
+  is implemented in `tork_gpu::gi_tier` (Low/Medium/High/Ultra
+  ladder over the modes, cascade-vs-brixel preference, hard
+  device/project caps, VRAM gates, budget cap with honoured
+  user override, recorded downgrade reasons, planning cost
+  model, frame-time switcher with hysteresis/dwell, stable
+  debug line; 12 contract tests). Both world tiers are wired
   in the RenderingDevice harness and dispatch on Mesa lavapipe
   in CI with lit readback assertions; no tier is claimed
   real-GPU proven until it runs on a device with measured cost.
@@ -376,15 +382,23 @@ upstream use.
   Native are optional compile-time profile entries, verify
   licence before linking, never default.
 - GTA/mega-city: `tork_crowdvat` VAT/impostor crowd LOD (8)
-  — far-impostor + cluster-LOD extension queued (WickedEngine
+  — far-impostor + cluster-LOD extension (WickedEngine
   study): the same impostor technique generalised
   from crowds to far terrain/props/vegetation, and meshlet
   clusters (`tork_meshlet`) given a cluster-LOD hierarchy so
   distant zoo terrain and props collapse to impostors/clusters
-  instead of full geometry. Terrain chunk scale stays
-  consistent across LOD rings (`tork_stream`) so impostor and
-  cluster transitions do not pop. Queued; cook-time impostor
-  generation + measured draw-call/frame-time proof required,
+  instead of full geometry. CPU contract implemented:
+  `tork_crowdvat::far_impostor` (octahedral descriptor,
+  screen-space-error full/cluster/impostor/culled selection,
+  hysteresis + crossfade, screen-size budget) and
+  `tork_meshlet::cluster_lod` (validated hierarchy, error-budget
+  cut selection, per-node hysteresis, hierarchy planner with a
+  documented conservative error bound), sharing one screen-error
+  formula so transitions agree. Still queued: simplification
+  cook filling parent geometry + measured error, cook-time
+  impostor generation in the asset pipeline, instanced impostor
+  submission, and measured draw-call/frame-time proof on a real
+  device,
   `tork_crash` vehicle vertex deformation + breakable joints (8),
   `tork_wanted` witness/wanted/perimeter AI (9),
   `tork_megacity` predictive streaming, buoyancy, interest
@@ -869,9 +883,15 @@ until the registry and a real-device run say so.
    remains.
 5. GI runtime tier choice with the `tork_gi` GPU port
    (merged item) — tiers implemented (cascade + brixel
-   radiance-cache + SSGI, lavapipe-proven); remaining is
-   real-device visual/performance measurement per tier.
-6. Far impostor + cluster LOD cook/runtime path (merged item).
+   radiance-cache + SSGI, lavapipe-proven) and the runtime
+   selection/switch/cost/debug contract implemented in
+   `tork_gpu::gi_tier`; remaining is real-device
+   visual/performance measurement per tier to calibrate the
+   planning cost model.
+6. Far impostor + cluster LOD cook/runtime path (merged item) —
+   CPU selection contracts implemented (`far_impostor`,
+   `cluster_lod`); remaining is the simplification/impostor
+   cook, instanced submission, and device measurement.
 7. Lock-free snapshot audio (new item 3), incremental shader
    compile (merged item).
 8. MLAB transparency tier (new item 2) and terrain sculpt/

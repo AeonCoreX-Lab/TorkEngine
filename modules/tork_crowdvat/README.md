@@ -25,12 +25,24 @@ rendering crowds cheaper than full skeletons:
   CPU reference rasteriser (per-texel orthographic raycast,
   albedo/coverage + normal/depth), packed GPU triangle layout.
 
+- **Far impostors + screen-error LOD** (`src/far_impostor.rs`):
+  the crowd impostor technique generalised to terrain/props/
+  vegetation. Octahedral descriptor contract (atlas grid/tile,
+  channels, bounding sphere, cook-declared geometric error,
+  alpha threshold; validated, memory-accounted), playback tile
+  selection with angular error using the identical bake mapping,
+  and full-mesh / cluster-LOD / impostor / culled selection by
+  projected screen-space error (same formula as
+  `tork_meshlet::cluster_lod`) with per-kind thresholds,
+  hysteresis + crossfade switcher, and screen-size-aware budget
+  allocation.
+
 GPU halves: `gpu/tork_vat_bake_rd.gd` + `gpu/shaders/vat_bake.glsl`,
 `vat_deform.glsl`, `impostor_bake.glsl` on Godot's
 RenderingDevice; lavapipe bake/deform readback self-test in the
 gpu-shaders CI job (`CHUNK3_SELFTEST`).
 
-## Tests (15, all passing)
+## Tests (23, all passing)
 
 Distance tier selection, hysteresis in both directions, budget
 downgrading (far agents first, total within budget), VAT looping
@@ -38,7 +50,10 @@ wrap and non-looping clamp, UV/decode/interpolate values,
 octahedral roundtrip including both poles, atlas grid selection,
 VAT bake roundtrip/rejection/quantisation/packing, impostor bake
 coverage + bake/selection tile agreement, basis orthonormality
-including poles.
+including poles, plus far-impostor screen-error formula,
+tier walk full->cluster->impostor->culled, descriptor
+validation, octahedral bake/playback agreement, hysteresis
+anti-flicker, crossfade monotonicity and screen-size budget.
 
 ## Honest limits
 
@@ -57,9 +72,15 @@ including poles.
 - Octahedral mapping distorts near the fold; atlas resolution and
   frame count decide quality, and lighting/shadow for impostors is
   out of scope.
-- Budget allocation is greedy nearest-first, not optimal packing,
-  and ignores screen-space size (a near but tiny agent still wins
-  budget over a far large one).
+- Crowd budget allocation is greedy nearest-first, not optimal
+  packing, and ignores screen-space size; the far-object
+  allocator (`assign_far_budget`) is screen-size aware instead.
 
-Queued: Godot MultiMesh wrapper, screen-size aware budget
-scoring, 16-bit VAT storage option.
+- Far-impostor selection trusts the descriptor's declared
+  geometric error; measuring it is the cook step's job. No
+  impostor draw submission yet (instanced billboards are
+  renderer wiring), and no measured draw-call/frame-time proof
+  on a real device.
+
+Queued: Godot MultiMesh wrapper, 16-bit VAT storage option,
+instanced far-impostor submission with device measurement.

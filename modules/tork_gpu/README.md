@@ -49,6 +49,25 @@ passes into one frame graph that the Godot-side harness in `gpu/`
   there is no FleX pass (physics defaults to Jolt; FleX is never
   a default).
 
+- **Runtime GI tier choice** (`gi_tier.rs`): the scalability
+  ladder over `GiMode` — Low (screen-space gather, the
+  standardised default), Medium (SSGI), High (world GI: cascade
+  or brixel by project preference), Ultra (world + SSGI).
+  `select_gi_tier` is a pure function of requested tier, user
+  override, device caps (world-GI support, VRAM gate, mobile),
+  scene size and frame budget; hard caps beat even a user
+  override, the budget caps everything except an override
+  (honoured and flagged `over_budget`), and every cap that
+  changed the answer is recorded as a downgrade reason.
+  `estimate_gi_cost` gives deterministic planning cost (relative
+  units, estimated ms against a stated reference, memory, pass
+  count — pass counts test-asserted against the preset graph).
+  `GiTierSwitcher` promotes/demotes from measured frame times
+  with asymmetric hysteresis and a minimum dwell, applying
+  switches only when polled at a frame boundary.
+  `GiDebugSnapshot::to_debug_line` is the stable debug contract
+  (`gi frame=N mode=... tier=... downgrades=...`).
+
 Validation errors are typed (`error.rs`): duplicate names,
 undeclared resources, unknown dependencies, conflicting uses,
 invalid workgroups, empty dispatches, dependency cycles,
@@ -56,7 +75,7 @@ uninitialized transient reads, and hazards without barriers.
 
 ## Verification
 
-`cargo test` — 23 integration tests plus 1 doctest cover dispatch
+`cargo test` — 35 integration tests plus 1 doctest cover dispatch
 sizing, scheduling/reordering, all three hazard kinds, barrier
 placement in the step list, lifetimes, aliasing (disjoint share,
 overlapping don't), every validation error, the preset wiring
@@ -64,7 +83,11 @@ order and module mapping, cascade voxelise/classify/top-down
 merge/sample wiring, brixel two-level cache pipeline wiring
 and barriers, SSGI and combined-mode barriers,
 default-backend rules (no XeSS/FleX),
-stage-disable rewiring, and the prewarm plan ordering/budget.
+stage-disable rewiring, the prewarm plan ordering/budget, and
+the GI tier contract (ladder mapping, hard-cap/budget/override
+selection, VRAM gates, cost monotonicity and pass-count
+agreement with the preset, switcher hysteresis/dwell/bounds,
+debug-line stability).
 
 ## Honest limits
 
@@ -85,3 +108,9 @@ stage-disable rewiring, and the prewarm plan ordering/budget.
   dispatch live in the Godot harness.
 - Compile-cost estimates in the prewarm plan are placeholders
   until measured on device.
+- GI tier costs are planning estimates from pass structure, not
+  measured GPU timings; the switcher corrects the choice from
+  real frame times, but no tier's cost is claimed device-proven
+  until measured on a real GPU. Applying a switch (graph
+  rebuild, buffer realloc) is the caller's frame-boundary work
+  and can hitch; the dwell assumes it happens at a safe point.

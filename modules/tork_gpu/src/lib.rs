@@ -39,12 +39,19 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod gi_tier;
 pub mod graph;
 pub mod pass;
 pub mod preset;
 pub mod resource;
 
 pub use error::{GraphError, Result};
+pub use gi_tier::{
+    estimate_gi_cost, select_gi_tier, GiCostEstimate, GiDebugSnapshot, GiDeviceCaps,
+    GiDowngradeReason, GiSceneSize, GiSelection, GiSizing, GiSwitchEvent, GiSwitchReason,
+    GiSwitcherConfig, GiTier, GiTierRequest, GiTierSwitcher, WorldGiPreference,
+    SCREEN_SPACE_REFERENCE_MS,
+};
 pub use graph::{
     Barrier, CompileOptions, CompiledGraph, FrameGraph, HazardKind, PrewarmEntry, PrewarmPlan,
     ScheduleStep,

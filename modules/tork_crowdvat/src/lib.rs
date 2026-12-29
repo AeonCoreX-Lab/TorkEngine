@@ -14,6 +14,10 @@
 //!   billboards, and view-grid frame selection.
 //! - `bake`: VAT baking — skinned frames -> normalised position /
 //!   normal texels, bounds, quantisation error, packed GPU layout.
+//! - `far_impostor`: far terrain/prop/vegetation impostors —
+//!   octahedral descriptor contract, screen-space-error LOD
+//!   selection (full/cluster/impostor/culled) with hysteresis,
+//!   crossfade and screen-size budget allocation.
 //! - `impostor_bake`: octahedral atlas baking — triangle soup ->
 //!   albedo/coverage + normal/depth atlas, CPU reference
 //!   rasteriser, packed GPU layout.
@@ -25,12 +29,18 @@
 //! submission (MultiMesh instancing) remains the caller's.
 
 pub mod bake;
+pub mod far_impostor;
 pub mod impostor;
 pub mod impostor_bake;
 pub mod lod;
 pub mod vat;
 
 pub use bake::{BakeError, VatBakePlan};
+pub use far_impostor::{
+    assign_far_budget, screen_error_px, select_far_lod, select_impostor_view, FarImpostorDesc,
+    FarImpostorError, FarLodInput, FarLodSwitcher, FarLodThresholds, FarLodTier, FarObjectKind,
+    ImpostorChannels, ImpostorViewSelection, ViewProjection,
+};
 pub use impostor::{octa_decode, octa_encode};
 pub use impostor_bake::{BakeTriangle, ImpostorBakePlan};
 pub use lod::{assign_budget, CrowdLod, LodSwitcher, LodThresholds};
