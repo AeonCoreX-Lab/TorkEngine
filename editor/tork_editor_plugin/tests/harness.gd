@@ -29,6 +29,8 @@ const TerrainMesh := preload("res://addons/tork_editor/src/terrain_mesh.gd")
 const TerrainBrush3D := preload("res://addons/tork_editor/src/terrain_brush3d.gd")
 const SettingsModel := preload("res://addons/tork_editor/src/render_settings_model.gd")
 const HubModel := preload("res://addons/tork_editor/src/hub_model.gd")
+const DockHost := preload("res://addons/tork_editor/src/dock_host.gd")
+const DockLayout := preload("res://addons/tork_editor/src/dock_layout.gd")
 
 var _passed := 0
 var _total := 0
@@ -57,16 +59,17 @@ func _initialize() -> void:
 	_test_terrain_3d()
 	_test_render_settings_model()
 	_test_hub_model()
+	_test_dock_host()
 	# Dock _ready() runs once the root enters the tree, i.e. on
 	# the first frame; construction checks happen in _process.
 	var dock_scripts := {
-		"Tork Modules": "res://addons/tork_editor/src/module_panel.gd",
-		"Tork ECS": "res://addons/tork_editor/src/ecs_inspector.gd",
-		"Tork PCG": "res://addons/tork_editor/src/pcg_dock.gd",
-		"Tork Sequencer": "res://addons/tork_editor/src/sequencer_dock.gd",
-		"Tork Hub": "res://addons/tork_editor/src/hub_dock.gd",
-		"Tork Terrain": "res://addons/tork_editor/src/terrain_dock.gd",
-		"Tork Render": "res://addons/tork_editor/src/render_settings_dock.gd",
+		"Modules": "res://addons/tork_editor/src/module_panel.gd",
+		"ECS": "res://addons/tork_editor/src/ecs_inspector.gd",
+		"PCG": "res://addons/tork_editor/src/pcg_dock.gd",
+		"Sequencer": "res://addons/tork_editor/src/sequencer_dock.gd",
+		"Hub": "res://addons/tork_editor/src/hub_dock.gd",
+		"Terrain": "res://addons/tork_editor/src/terrain_dock.gd",
+		"Render": "res://addons/tork_editor/src/render_settings_dock.gd",
 	}
 	for expected_name in dock_scripts:
 		var dock: Control = load(dock_scripts[expected_name]).new()
@@ -80,6 +83,49 @@ func _process(_delta: float) -> bool:
 	print("HARNESS: %d/%d passed" % [_passed, _total])
 	quit(0 if _passed == _total else 1)
 	return true
+
+
+func _test_dock_host() -> void:
+	# Regression for the RenderingDevice error spam: stacked
+	# autowrap labels report ~1px minimum width, so a dock's
+	# minimum height explodes (measured 14602px for Tork
+	# Render in the editor) and squeezes the central viewport
+	# render target past the GPU texture limit. The host must
+	# keep its own minimum height bounded whatever it holds,
+	# and mount() must bound the labels themselves.
+	var host: Control = DockHost.new("Tork Test")
+	root.add_child(host)
+	check("host: placeholder shows loading progress",
+		not host.is_mounted()
+		and host._progress.text.contains("Loading Tork Test"))
+	host.set_progress("Loading Tork PCG (3/7)...")
+	check("host: progress text updates",
+		host._progress.text.contains("(3/7)"))
+	var dock := VBoxContainer.new()
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = "word ".repeat(400)
+	dock.add_child(label)
+	var row := HBoxContainer.new()
+	var row_label := Label.new()
+	row_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row_label.text = "row label"
+	row.add_child(row_label)
+	dock.add_child(row)
+	host.mount(dock)
+	check("host: mount replaces placeholder",
+		host.is_mounted() and host.get_child_count() == 1
+		and host.get_child(0) == dock)
+	check("host: stacked autowrap label min width bounded",
+		label.custom_minimum_size.x >= DockHost.LABEL_MIN_WIDTH)
+	check("host: HBox row label width left alone",
+		row_label.custom_minimum_size.x < DockHost.LABEL_MIN_WIDTH)
+	check("host: minimum height bounded despite tall content",
+		host.get_combined_minimum_size().y < 200.0)
+	check("host: dock minimum height no longer explodes",
+		dock.get_combined_minimum_size().y < 2000.0)
+	root.remove_child(host)
+	host.queue_free()
 
 
 func _test_pcg_model() -> void:
@@ -1071,6 +1117,54 @@ func _test_hub_model() -> void:
 	check("hub: store index parses, never_default kept",
 		bool(index["ok"]) and index["packages"].size() == 1
 		and bool(index["packages"][0]["never_default"]))
+	# Live index is schema 2 (publishers + mandatory signatures);
+	# the parser must accept it and surface the signed badge.
+	var index2: Dictionary = HubModel.parse_store_index(
+		'{"schema": 2, "publishers": [{"id": "aeoncorex"}],'
+		+ ' "packages": [{"package": {"name": "tork_vehicle",'
+		+ ' "title": "Tork Vehicle", "kind": "module",'
+		+ ' "licence": "MIT", "publisher": "aeoncorex"},'
+		+ ' "versions": [{"version": "0.1.0",'
+		+ ' "distribution": "source",'
+		+ ' "signature": "ed25519:abc"}],'
+		+ ' "policy": {"never_default": false}}]}')
+	check("hub: schema 2 index parses, signed + publisher kept",
+		bool(index2["ok"]) and index2["packages"].size() == 1
+		and bool(index2["packages"][0]["signed"])
+		and index2["packages"][0]["publisher"] == "aeoncorex")
+	check("hub: unknown store schema still rejected",
+		not bool(HubModel.parse_store_index(
+			'{"schema": 99, "packages": []}')["ok"]))
+	# Asset Store sources: Godot official stays first (selected
+	# default), Tork Store beside it, custom sources preserved.
+	var merged: Dictionary = HubModel.merge_asset_store_sources({
+		"My Mirror": "https://example.invalid/api",
+		"Tork Store": "https://stale.invalid/"})
+	check("store sources: Godot first, Tork second, custom kept",
+		merged.keys() == ["godotengine.org (Official)",
+			"Tork Store", "My Mirror"]
+		and merged["godotengine.org (Official)"]
+			== "https://store.godotengine.org/api/v1"
+		and merged["Tork Store"]
+			== "https://aeoncorex-lab.github.io/tork-store/api/v1"
+		and merged["My Mirror"] == "https://example.invalid/api")
+	var merged_empty: Dictionary = \
+		HubModel.merge_asset_store_sources({})
+	check("store sources: empty settings gain both shipped sources",
+		merged_empty.size() == 2
+		and merged_empty.keys()[0] == "godotengine.org (Official)")
+	# Dock discoverability: one upper-left tab strip, everyday
+	# docks first, short tab names for phone width.
+	check("docks: tab order Modules/Terrain/Render/Hub first",
+		DockLayout.tab_names() == ["Modules", "Terrain", "Render",
+			"Hub", "PCG", "ECS", "Sequencer"]
+		and DockLayout.SLOT_LEFT_UL == 0)
+	var first_tabs_fit := true
+	for tab_name in DockLayout.tab_names().slice(0, 4):
+		if String(tab_name).length() > 7:
+			first_tabs_fit = false
+	check("docks: first four tab names fit phone width",
+		first_tabs_fit)
 
 
 func _test_hub_interactions(dock: Control) -> void:
@@ -1294,16 +1388,16 @@ func _test_dock_construction() -> void:
 		check("dock constructs: %s" % expected_name,
 			dock.name == expected_name
 			and dock.get_child_count() >= 3)
-		if expected_name == "Tork Modules":
+		if expected_name == "Modules":
 			check("dock: module panel shows daslang/GDScript/Jolt",
 				dock._summary.text.contains("daslang default on")
 				and dock._summary.text.contains("GDScript on")
 				and dock._summary.text.contains("Jolt"))
-		if expected_name == "Tork ECS":
+		if expected_name == "ECS":
 			check("dock: ECS dock honest empty state (no snapshot)",
 				dock._summary.text.contains("No ECS snapshot")
 				or dock._summary.text.contains("entities"))
-		if expected_name == "Tork PCG":
+		if expected_name == "PCG":
 			check("dock: PCG dock holds a valid starter graph",
 				dock.model.validate()["ok"])
 			var graph_nodes := 0
@@ -1323,7 +1417,7 @@ func _test_dock_construction() -> void:
 			dock._on_delete_selected()
 			check("dock: PCG delete selected node",
 				dock.model.node_count() == 5)
-		if expected_name == "Tork Sequencer":
+		if expected_name == "Sequencer":
 			dock.set_playhead(3.5)
 			check("dock: sequencer scrub preview updates",
 				dock._preview.text.contains("cam_close")
@@ -1341,33 +1435,33 @@ func _test_dock_construction() -> void:
 			check("dock: timeline key drag moves the key",
 				is_equal_approx(float(
 					dock.model.tracks[0]["keys"][1]["time"]), 2.5))
-		if expected_name == "Tork Terrain":
+		if expected_name == "Terrain":
 			check("dock: terrain starter hill + paint coverage",
 				dock.model.stats()["max_height"] > 1.0
 				and dock._stats_label.text.contains("65x65")
 				and dock._layer_picker.item_count == 4)
-		if expected_name == "Tork Render":
+		if expected_name == "Render":
 			check("dock: render settings schema controls built",
 				dock._controls.size() == SettingsModel.SCHEMA.size()
 				and dock.settings["gi.tier"] == "screen_space"
 				and dock._derived_label.text.contains("render"))
-		if expected_name == "Tork Hub":
+		if expected_name == "Hub":
 			check("dock: hub shows registry + lockfile state",
 				dock._status.text.contains("tork.lock"))
 		match expected_name:
-			"Tork Modules":
+			"Modules":
 				_test_module_interactions(dock)
-			"Tork ECS":
+			"ECS":
 				_test_ecs_interactions(dock)
-			"Tork PCG":
+			"PCG":
 				_test_pcg_interactions(dock)
-			"Tork Sequencer":
+			"Sequencer":
 				_test_sequencer_interactions(dock)
-			"Tork Hub":
+			"Hub":
 				_test_hub_interactions(dock)
-			"Tork Terrain":
+			"Terrain":
 				_test_terrain_interactions(dock)
-			"Tork Render":
+			"Render":
 				_test_render_interactions(dock)
 		root.remove_child(dock)
 		dock.queue_free()
