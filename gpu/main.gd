@@ -305,6 +305,12 @@ func _report_brixel() -> void:
 				+ "vram_uploaded=%d slot_busy=%d"
 				% [int(report.get("vram_upload_bytes", -1)),
 						int(report.get("vram_slot_busy", -1))])
+		print("TERRAIN_SELFTEST ok=%s px=%d changed_px=%d "
+				% [str(report.get("terrain_ok", false)),
+						int(report.get("terrain_px", -1)),
+						int(report.get("terrain_changed_px", -1))]
+				+ "dirty_bytes=%d" % int(report.get(
+						"terrain_dirty_bytes", -1)))
 		print("CHUNK3_SELFTEST ok=%s failures=%s pso_hits=%d "
 				% [str(report["ok"]), str(report["failures"]),
 				int(report.get("pso_hits", 0))]
