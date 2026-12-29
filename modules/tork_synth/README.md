@@ -31,7 +31,7 @@ Without the features the FFI entry points return a typed
 Tests: 7 pass (`cargo test --release`).
 Bench: `cargo run --release --example bench`.
 
-## Faust ambience (Chunk D)
+## Faust ambience
 
 `faust_ambient` — procedural leaves/water ambience authored
 as own MIT Faust DSP (`dsp/*.dsp`), compiled at build time
@@ -39,4 +39,4 @@ to checked-in Rust (`src/faust_generated/`); runtime is just
 the generated sample loop. Regenerate with
 `tools/faust_codegen.sh` or `--features faust-codegen`
 (never default). Licence position and limits:
-`docs/chunk-d.md`. Tests: `tests/faust_ambient.rs` (3).
+`docs/atmosphere-flora-audio-upscale.md`. Tests: `tests/faust_ambient.rs` (3).
