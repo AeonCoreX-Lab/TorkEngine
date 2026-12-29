@@ -40,9 +40,10 @@ func _ready() -> void:
     add_child(TorkTheme.build_header("Tork Render Settings"))
     var intro := Label.new()
     intro.text = "GI + measured cost, far impostors, " \
-        + "atmosphere, foliage, upscaling, SoundFont and " \
-        + "accessibility. FSR is the default upscale path; " \
-        + "XeSS and FluidSynth stay opt-in only."
+        + "atmosphere, MLAB transparency, foliage, " \
+        + "upscaling, SoundFont and accessibility. FSR is " \
+        + "the default upscale path; XeSS and FluidSynth " \
+        + "stay opt-in only."
     intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     intro.add_theme_color_override("font_color",
         TorkTheme.TEXT_MUTED)
@@ -225,9 +226,13 @@ func _refresh(message: String) -> void:
         % [derived["render_scale"],
             float(derived["pixel_fraction"]) * 100.0,
             str(derived["render_size_1080p"])] \
-        + "phone 1080x2400 -> %s. Atmosphere LUTs %s. " \
+        + "phone 1080x2400 -> %s. Atmosphere LUTs %s, " \
         % [str(derived["render_size_phone"]),
             derived["atmosphere_luts"]] \
+        + "composite %s. MLAB buffers ~%.0f MB at 1080p, " \
+        % [derived["atmosphere_composite"],
+            float(derived["mlab_buffer_mb_1080p"])] \
+        + "fragment cap %d. " % int(derived["mlab_fragment_cap"]) \
         + "SSGI history ~%.1f frames, trace %s. " \
         % [derived["ssgi_history_frames"],
             str(derived["ssgi_trace_1080p"])] \

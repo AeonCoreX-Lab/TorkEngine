@@ -30,6 +30,13 @@ Zero dependencies. Modules:
   hemisphere rays, world-space marching projected into the depth
   buffer, thickness-window hits, temporal accumulation with
   depth-disocclusion rejection, and bilateral denoise.
+- `mlab` + `mlab_gpu` — moment-based order-independent
+  transparency (optional tier, off by default; sorted alpha
+  is the baseline): absorbance power moments + quadrature
+  reconstruction on CPU, and the dispatch contract for
+  `gpu/shaders/mlab_oit.glsl` (clear/accumulate/resolve/
+  composite over registered screen-space fragments,
+  fixed-point int32 atomics, tier fragment caps).
 - `ssgi_gpu` — the GPU plan/layout contract for
   `gpu/shaders/ssgi_raymarch.glsl` and `ssgi_denoise.glsl`:
   camera UBO, exact push-constant blocks, trace size, dispatch
@@ -72,12 +79,31 @@ sun-disc compositing, day-night by sun elevation, budget/
 full tiers. CPU reference for `gpu/shaders/atmosphere_sky.glsl`,
 dispatched by the `gpu/` harness (`enable_atmosphere`:
 transmittance -> multi-scatter -> sky-view builds on
-sun/parameter change, barriers between LUTs; apply mode
-proven in the lavapipe self-test with synthetic linear depth,
-frame compositing awaits a linear-depth conversion pass).
-Texel-centre mapping + bilinear sampling are identical on
-both sides; readback texels are asserted against the CPU
-fixture. Earth parameters are compiled into the shader;
-non-Earth sets are CPU-only. Design note and limits:
-`docs/atmosphere-flora-audio-upscale.md`. Tests:
-`tests/atmosphere.rs` (7) + `tests/atmosphere_gpu_parity.rs` (4).
+sun/parameter change, barriers between LUTs; per-frame
+compositing `linear_depth` (reverse-Z -> ray km, sky
+sentinel) -> apply -> blit back into colour, tier march
+steps 8/12/16). Texel-centre mapping + bilinear sampling
+are identical on both sides; readback texels and the full
+composite chain are asserted against the CPU fixture in
+the lavapipe self-test. Earth parameters are compiled
+into the shader; non-Earth sets are CPU-only. Design note
+and limits: `docs/atmosphere-flora-audio-upscale.md`.
+Tests: `tests/atmosphere.rs` (7) +
+`tests/atmosphere_gpu_parity.rs` (4) +
+`tests/frame_composite_mlab_gpu.rs` (6, incl. MLAB GPU
+contract + fixture scene).
+
+## MLAB OIT GPU tier
+
+`mlab_oit.glsl` runs clear -> accumulate -> resolve ->
+composite over fragments registered with the harness
+(`register_mlab_fragments`, 32-byte records), post-opaque
+after atmosphere compositing. Fixed-point int32 atomics
+(scale 2^16) keep sums exact and order-independent on
+every Vulkan tier without float-atomic extensions.
+Lavapipe readback asserts parity with the CPU reference,
+the sorted-alpha A/B (exact at <= 3 depths, bounded at 8),
+and shuffled-order identity. Honest limits: moments+accum
+cost 36 bytes/pixel (~71 MB at 1080p), no real-GPU frame
+cost measured yet, and registered fragments must not also
+draw through sorted alpha. Off by default everywhere.

@@ -26,10 +26,16 @@
 //! the composite — is exact; beyond that it is the standard
 //! moment approximation, which is the point of the technique.
 //!
-//! Honest status: CPU reference only. No GPU pass, no measured
-//! frame cost, no visual A/B yet; the roadmap gate (measured
-//! cost on a real GPU + visual A/B vs sorted alpha) still
-//! applies before this tier ships enabled anywhere.
+//! GPU tier: `gpu/shaders/mlab_oit.glsl` (contract in
+//! [`crate::mlab_gpu`]) runs clear/accumulate/resolve/
+//! composite compute modes over registered screen-space
+//! fragments, harness-dispatched post-opaque. Lavapipe
+//! readback asserts parity with this CPU reference and the
+//! sorted-alpha A/B (exact to tolerance at <= 3 depths,
+//! bounded approximation beyond, order-shuffled identical).
+//! Honest status: no real-GPU frame-cost measurement yet, so
+//! the tier stays optional and off by default; enabling it
+//! anywhere by default still needs that device measurement.
 
 /// Power moments stored per pixel (`b0..b5`).
 pub const MOMENT_COUNT: usize = 6;

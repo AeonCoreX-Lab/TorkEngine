@@ -460,7 +460,7 @@ pub const MODULES: &[Module] = &[
         purpose: "Screen-space contact shadows, contrast-adaptive sharpening, SSGI",
         licence: "Own implementation (CAS algorithm reference)",
         status: Status::Integrated,
-        integration: "modules/tork_postfx (24 tests + doctest): contact shadow, CAS, real SSGI solver (hemisphere gather, temporal accumulation, bilateral denoise); GPU ray-march + denoise shaders wired, lavapipe dispatch/readback in CI, device proof pending; Hillaire atmosphere LUTs (transmittance/multi-scatter/sky-view/aerial, 7+4 parity tests) CPU reference + atmosphere_sky.glsl harness-dispatched LUT builds, lavapipe readback asserted vs CPU fixture, real-GPU proof + frame compositing owed (docs/atmosphere-flora-audio-upscale.md)",
+        integration: "modules/tork_postfx (45 tests + doctest): contact shadow, CAS, real SSGI solver (hemisphere gather, temporal accumulation, bilateral denoise); GPU ray-march + denoise shaders wired, lavapipe dispatch/readback in CI, device proof pending; Hillaire atmosphere LUTs + frame compositing (linear-depth conversion, aerial/sky/sun-disc apply, blit back) and MLAB OIT GPU pass (registered fragments, fixed-point atomics, sorted-alpha A/B) harness-dispatched, lavapipe readback asserted vs CPU fixtures, real-GPU/phone frame-cost proof owed (docs/atmosphere-flora-audio-upscale.md)",
         tier: ToggleTier::Runtime,
         default_enabled: true,
     },

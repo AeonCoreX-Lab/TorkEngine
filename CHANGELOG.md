@@ -29,6 +29,24 @@ TorkEngine 0.x releases are pre-releases. See
   plus far-impostor settings. Methodology in
   `docs/gi-measured-cost.md`; no real-GPU cost table or
   device submission measurement claimed yet.
+- Atmosphere frame compositing + MLAB GPU pass
+  (`tork_postfx::atmosphere_gpu` frame contract,
+  `tork_postfx::mlab_gpu`, `linear_depth`/`mlab_oit` compute
+  shaders): per-frame post-opaque linear-depth conversion
+  (Godot reverse-Z -> ray km, sky sentinel, stable far-depth
+  form) -> Hillaire apply (aerial perspective + sky-view +
+  sun disc) -> blit back into colour, tier march steps
+  8/12/16; moment-based OIT clear/accumulate/resolve/
+  composite over registered transparent fragments with
+  fixed-point int32 atomics (exact, order-independent, no
+  float-atomic extension), tier fragment caps, editor
+  Render dock MLAB section + atmosphere composite settings
+  with derived buffer-cost readout. Lavapipe readback
+  asserted against CPU fixtures and the sorted-alpha A/B
+  in CI (`CHUNK_D_SELFTEST`, `MLAB_HARNESS`); CPU Vulkan
+  wiring/data proof, not real-GPU visual/performance
+  proof — MLAB stays an optional off-by-default tier until
+  device frame cost is measured.
 
 - GPU instancing + Hi-Z cull + indirect compaction
   (`tork_hiz::instance`, `gpu/tork_instancing_rd.gd`,
@@ -70,8 +88,8 @@ TorkEngine 0.x releases are pre-releases. See
   the harness on sun/parameter change (`tork_postfx`
   atmosphere GPU contract). Lavapipe readback asserted against
   the Rust CPU fixtures in CI; CPU Vulkan proof, not real-GPU
-  visual/performance proof, and atmosphere frame compositing
-  remains queued.
+  visual/performance proof (frame compositing landed
+  separately, above).
 - GI tier runtime choice + far impostor/cluster LOD contracts:
   `tork_gpu::gi_tier` (Low/Medium/High/Ultra ladder over the
   screen-space/SSGI/Radiance Cascades/Brixelizer modes, device

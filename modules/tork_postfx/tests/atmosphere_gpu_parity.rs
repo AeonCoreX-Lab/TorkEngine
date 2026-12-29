@@ -172,10 +172,13 @@ fn push_constant_packing_contract() {
     assert_eq!([f(0), f(1), f(2), f(3)], [128.0, 32.0, 3.0, 0.0]);
     assert_eq!([f(4), f(5), f(6), f(7)], [0.0, 0.86602545, 0.5, 10.0]);
     assert_eq!(
-        [f(8), f(9), f(10), f(11)],
-        [0.0; 4],
+        [f(8), f(9), f(10)],
+        [0.0; 3],
         "legacy ms constant zeroed"
     );
+    // Slot 11 carries the apply march steps (tier budget);
+    // the parity default keeps fixture values unchanged.
+    assert_eq!(f(11), APPLY_STEPS as f32);
     assert_eq!(push.dispatch_groups(), [16, 4]);
     assert_eq!(AtmosphereMode::Apply.as_f32(), 2.0);
     let (t, m, s) = lut_sizes(AtmosphereQuality::Budget);

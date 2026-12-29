@@ -3,8 +3,9 @@ extends RefCounted
 ## Schema-driven editor settings for the newer engine modules:
 ## GI tier + measured cost (tork_gi / tork_postfx SSGI /
 ## tork_gpu GiMode + gi_cost), far-impostor LOD submission
-## (tork_crowdvat far_impostor + impostor_submit),
-## Hillaire atmosphere (tork_postfx::atmosphere), foliage
+## (tork_crowdvat far_impostor + impostor_submit), Hillaire
+## atmosphere + frame compositing and MLAB OIT
+## (tork_postfx::atmosphere / ::mlab), foliage
 ## bending/fire/regrowth/growth (tork_foliage), FSR/XeSS
 ## upscaling (tork_upscale), FluidSynth SoundFont
 ## (tork_soundfont, compile-time opt-in, LGPL) and
@@ -38,7 +39,15 @@ const SECTIONS: Array = [
     ["atmosphere", "Atmosphere (Hillaire)",
         "tork_postfx::atmosphere Earth defaults; budget tier "
         + "uses smaller LUTs for phones, full uses the paper's "
-        + "sizes. LUTs rebuild on sun/parameter change."],
+        + "sizes. LUTs rebuild on sun/parameter change; frame "
+        + "compositing applies aerial perspective + sky over "
+        + "the opaque frame (linear-depth conversion pass)."],
+    ["mlab", "Transparency (MLAB OIT)",
+        "tork_postfx::mlab moment-based order-independent "
+        + "transparency over registered fragments. Optional "
+        + "tier, off by default: sorted alpha is the baseline, "
+        + "and the same transparents must not draw both ways. "
+        + "Moments+accum cost 36 bytes/pixel."],
     ["foliage", "Foliage",
         "tork_foliage bending field, fire CA, regrowth and "
         + "cook-time flora growth (L-system / space colonization)."],
@@ -216,6 +225,30 @@ const SCHEMA: Array = [
     ["atmosphere.ground_albedo", "atmosphere", "Ground albedo",
         "float", 0.3, 0.0, 1.0, 0.05, [],
         "Flat-albedo ground sphere in the LUT bake."],
+    ["atmosphere.composite", "atmosphere",
+        "Frame compositing", "bool", true, 0, 0, 0, [],
+        "Aerial perspective + sky + sun disc over the frame; "
+        + "off = LUTs only for sky materials."],
+    ["atmosphere.apply_steps", "atmosphere",
+        "Aerial march steps", "int", 16, 1, 64, 1, [],
+        "Tier budget: mobile 8, balanced 12, desktop 16."],
+
+    ["mlab.enabled", "mlab", "MLAB OIT enabled", "bool",
+        false, 0, 0, 0, [],
+        "Optional tier; sorted alpha stays the baseline."],
+    ["mlab.near", "mlab", "Depth warp near (m)", "float",
+        0.1, 0.001, 100.0, 0.01, [],
+        "Log-warp range for absorbance moments."],
+    ["mlab.far", "mlab", "Depth warp far (m)", "float",
+        1000.0, 1.0, 100000.0, 10.0, [],
+        "Must exceed mlab.near."],
+    ["mlab.overestimation", "mlab", "Overestimation bias",
+        "float", 0.0, 0.0, 1.0, 0.05, [],
+        "Trades light leaks against darkening (paper beta)."],
+    ["mlab.max_fragments", "mlab", "Fragment cap", "int",
+        262144, 1024, 4194304, 1024, [],
+        "Tier budget: mobile 65536, balanced 262144, "
+        + "desktop 1048576; excess is reported, not dropped."],
 
     ["foliage.bending_enabled", "foliage", "Bending field",
         "bool", true, 0, 0, 0, [],
@@ -507,6 +540,20 @@ static func validate(settings: Dictionary) -> Dictionary:
                 warnings.append("Measured modes under the "
                         + "sample floor do not calibrate: "
                         + ", ".join(thin) + ".")
+    if float(s["mlab.far"]) <= float(s["mlab.near"]):
+        errors.append("MLAB depth warp far must exceed near "
+            + "(MlabParams::validate).")
+    if bool(s["mlab.enabled"]) and mobile:
+        warnings.append("MLAB on a mobile target: moments+"
+            + "accum cost 36 bytes/pixel and four dispatches; "
+            + "keep the fragment cap at the mobile tier "
+            + "(65536) and measure on device before shipping.")
+    if bool(s["atmosphere.enabled"]) \
+            and not bool(s["atmosphere.composite"]):
+        warnings.append("Atmosphere compositing off: LUTs "
+            + "build for sky materials, but aerial perspective "
+            + "and the sky/sun disc do not composite over the "
+            + "frame.")
     return {"ok": errors.is_empty(), "errors": errors,
         "warnings": warnings}
 
@@ -606,6 +653,12 @@ static func derived(settings: Dictionary) -> Dictionary:
         "effective_upscale_path": effective_path,
         "atmosphere_luts": "256x64 / 32x32 / 200x100, 32 steps" \
             if atmo_full else "128x32 / 16x16 / 96x48, 16 steps",
+        "atmosphere_composite": "aerial+sky, %d march steps" \
+            % int(s["atmosphere.apply_steps"]) \
+            if bool(s["atmosphere.composite"]) else "LUT only",
+        "mlab_buffer_mb_1080p": 1920.0 * 1080.0 * 36.0 \
+            / 1048576.0,
+        "mlab_fragment_cap": int(s["mlab.max_fragments"]),
         "ssgi_history_frames": 1.0 / maxf(1.0 - temporal, 0.01),
         "ssgi_trace_1080p": Vector2i(960, 540) \
             if bool(s["gi.ssgi_half_res"]) else Vector2i(1920, 1080),
@@ -644,6 +697,9 @@ static func apply_quality_preset(settings: Dictionary,
             s["gi.ssgi_rays"] = 2
             s["gi.ssgi_steps"] = 8
             s["atmosphere.quality"] = "budget"
+            s["atmosphere.apply_steps"] = 8
+            s["mlab.enabled"] = false
+            s["mlab.max_fragments"] = 65536
             s["upscale.quality_mode"] = "performance"
             s["foliage.attraction_points"] = 600
             s["gi.budget_ms"] = 1.0
@@ -658,6 +714,8 @@ static func apply_quality_preset(settings: Dictionary,
             s["gi.ssgi_rays"] = 4
             s["gi.ssgi_steps"] = 16
             s["atmosphere.quality"] = "budget"
+            s["atmosphere.apply_steps"] = 12
+            s["mlab.max_fragments"] = 262144
             s["upscale.quality_mode"] = "balanced"
             s["foliage.attraction_points"] = 1200
             s["gi.budget_ms"] = 2.0
@@ -672,6 +730,8 @@ static func apply_quality_preset(settings: Dictionary,
             s["gi.ssgi_rays"] = 8
             s["gi.ssgi_steps"] = 24
             s["atmosphere.quality"] = "full"
+            s["atmosphere.apply_steps"] = 16
+            s["mlab.max_fragments"] = 1048576
             s["upscale.quality_mode"] = "quality"
             s["foliage.attraction_points"] = 2000
             s["gi.budget_ms"] = 2.5
@@ -686,6 +746,8 @@ static func apply_quality_preset(settings: Dictionary,
             s["gi.ssgi_rays"] = 16
             s["gi.ssgi_steps"] = 32
             s["atmosphere.quality"] = "full"
+            s["atmosphere.apply_steps"] = 16
+            s["mlab.max_fragments"] = 1048576
             s["upscale.quality_mode"] = "native_aa"
             s["foliage.attraction_points"] = 4000
             s["gi.budget_ms"] = 4.0

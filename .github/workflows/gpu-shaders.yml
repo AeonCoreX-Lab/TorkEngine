@@ -67,7 +67,7 @@ jobs:
               gi_brixel_irradiance_update gi_brixel_resolve \
               ssgi_raymarch ssgi_denoise \
               postfx upscale_fsr upscale_blit hiz_downsample \
-              foliage_bend particle_integrate atmosphere_sky vat_bake \
+              foliage_bend particle_integrate atmosphere_sky linear_depth mlab_oit vat_bake \
               vat_deform impostor_bake texstream_resolve \
               texstream_feedback instance_cull instance_scan \
               instance_compact instance_clear_tail; do
@@ -116,6 +116,9 @@ jobs:
           grep -q "IMPOSTOR_SUBMIT_SELFTEST instances=2 draw_calls=2" /tmp/lavapipe.log || { echo "::error::impostor submission self-test failed"; grep IMPOSTOR /tmp/lavapipe.log; exit 1; }
           grep -q "IMPOSTOR_DEMO instances=24 draw_calls=1" /tmp/lavapipe.log || { echo "::error::impostor demo ring submission failed"; grep IMPOSTOR /tmp/lavapipe.log; exit 1; }
           grep -q "GI_COST_JSON" /tmp/lavapipe.log || { echo "::error::measured GI cost did not report"; exit 1; }
+          grep -q "CHUNK_D_SELFTEST ok=true atmo_composite=true mlab=true" /tmp/lavapipe.log || { echo "::error::chunk D self-test (atmosphere frame composite + MLAB GPU parity/A-B) failed"; grep CHUNK_D /tmp/lavapipe.log; exit 1; }
+          grep -qE "MLAB_HARNESS fragments=[1-9][0-9]* overflow=0 dispatches=[1-9][0-9]* composites=[1-9][0-9]*" /tmp/lavapipe.log || { echo "::error::harness MLAB/atmosphere composite did not dispatch in frame"; grep MLAB_HARNESS /tmp/lavapipe.log; exit 1; }
+          echo "CHUNK D WIRING OK"
           echo "CHUNK2 WIRING OK"
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'

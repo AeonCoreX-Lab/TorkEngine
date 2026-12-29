@@ -837,6 +837,31 @@ func _test_render_settings_model() -> void:
 		and ultra["atmosphere.quality"] == "full"
 		and float(SettingsModel.derived(ultra)["render_scale"])
 			> float(SettingsModel.derived(low)["render_scale"]))
+	check("settings: MLAB off by default, composite on",
+		not bool(defaults["mlab.enabled"])
+		and bool(defaults["atmosphere.composite"])
+		and int(defaults["atmosphere.apply_steps"]) == 16
+		and float(SettingsModel.derived(defaults)[
+				"mlab_buffer_mb_1080p"]) > 70.0)
+	var mlab_bad := defaults.duplicate()
+	mlab_bad["mlab.near"] = 50.0
+	mlab_bad["mlab.far"] = 10.0
+	check("settings: MLAB far<=near refused",
+		not bool(SettingsModel.validate(mlab_bad)["ok"]))
+	var mlab_mobile := defaults.duplicate()
+	mlab_mobile["mlab.enabled"] = true
+	mlab_mobile["upscale.platform"] = "android"
+	var mlab_mobile_result: Dictionary = \
+			SettingsModel.validate(mlab_mobile)
+	check("settings: MLAB on mobile warns with cost",
+		bool(mlab_mobile_result["ok"])
+		and str(mlab_mobile_result["warnings"]).contains("36"))
+	check("settings: presets retune apply steps + MLAB cap",
+		int(low["atmosphere.apply_steps"]) == 8
+		and not bool(low["mlab.enabled"])
+		and int(low["mlab.max_fragments"]) == 65536
+		and int(ultra["atmosphere.apply_steps"]) == 16
+		and int(ultra["mlab.max_fragments"]) == 1048576)
 	var parsed: Dictionary = SettingsModel.from_json(
 		SettingsModel.to_json(ultra))
 	check("settings: JSON round-trip",

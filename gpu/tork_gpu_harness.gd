@@ -30,7 +30,19 @@ extends CompositorEffect
 ##   atmosphere_sky   (tork_postfx)   Hillaire LUT builds
 ##                                    (transmittance -> multi-scatter
 ##                                    -> sky-view, barrier per LUT)
-##                                    on sun/parameter change only
+##                                    on sun/parameter change only,
+##                                    then per-frame compositing:
+##                                    linear_depth (reverse-Z ->
+##                                    ray km, 0 = sky) -> apply
+##                                    (aerial + sky + sun disc)
+##                                    -> blit back into colour
+##   mlab_oit         (tork_postfx)   moment-based OIT over
+##                                    registered transparent
+##                                    fragments (clear ->
+##                                    accumulate -> resolve ->
+##                                    composite -> blit); optional
+##                                    tier, off by default, sorted
+##                                    alpha stays the baseline
 ##
 ## GI paths (runtime toggles, off by default):
 ##   gi_update        legacy screen-space interval gather
@@ -75,6 +87,12 @@ extends CompositorEffect
 ## FSR). Off by default so existing scenes keep their cost; turn on
 ## per project (two-tier module rule: runtime toggle, no rebuild).
 @export var enable_atmosphere: bool = false
+## Moment-based OIT (MLAB) over fragments registered with
+## register_mlab_fragments(). Optional tier, off by default:
+## sorted alpha is the baseline, and the same transparents
+## must not also draw through the sorted path or they
+## composite twice. Moments+accum cost 36 bytes/pixel.
+@export var enable_mlab: bool = false
 @export var enable_ocean: bool = false
 @export var enable_deform: bool = false
 @export var enable_gi: bool = false
@@ -280,15 +298,36 @@ extends CompositorEffect
 @export_group("Atmosphere (Hillaire LUTs)")
 ## LUTs rebuild only when sun/altitude/sizes change (dirty
 ## signature), never per frame. Earth parameters are compiled
-## into the shader (AtmosphereParams::default); the apply mode
-## needs a linear-depth-km texture, so frame compositing is
-## not wired here yet — LUTs are exposed for sky materials.
+## into the shader (AtmosphereParams::default). With
+## atmosphere_composite on (default), each frame also runs
+## linear_depth (Godot reverse-Z -> ray km, 0 = sky) ->
+## apply (aerial perspective on geometry, sky-view + sun
+## disc on sky pixels) -> blit back into the colour buffer,
+## post-opaque before postfx/FSR. Turn compositing off to
+## use the LUTs from sky materials only
+## (get_atmosphere_luts). camera_near/camera_far exports
+## must match the scene camera for the depth conversion.
 @export var atmosphere_sun_dir: Vector3 = Vector3(0.0, 0.8660254, 0.5)
 @export var atmosphere_camera_alt_km: float = 0.0
 @export var atmosphere_sun_intensity: float = 10.0
 @export var atmosphere_transmittance_size: Vector2i = Vector2i(128, 32)
 @export var atmosphere_multi_scatter_size: Vector2i = Vector2i(16, 16)
 @export var atmosphere_sky_view_size: Vector2i = Vector2i(96, 48)
+@export var atmosphere_composite: bool = true
+## Apply march steps (tier budget: mobile 8, balanced 12,
+## desktop 16 = parity default).
+@export var atmosphere_apply_steps: int = 16
+
+@export_group("MLAB OIT (optional tier)")
+## Depth warp range (view metres) + overestimation bias,
+## mirroring tork_postfx::mlab::MlabParams. Fragment cap is
+## the tier budget lever (mobile 65536, balanced 262144,
+## desktop 1048576); excess fragments are reported in
+## get_mlab_stats().overflow, never silently dropped.
+@export var mlab_near: float = 0.1
+@export var mlab_far: float = 1000.0
+@export var mlab_overestimation: float = 0.0
+@export var mlab_max_fragments: int = 262144
 
 var _rd: RenderingDevice
 var _pipelines: Dictionary = {} # pass name -> pipeline RID
@@ -309,6 +348,21 @@ var _atmo_sky_view: RID
 var _atmo_dummy: RID
 var _atmo_signature: String = ""
 var _atmo_builds: int = 0
+var _atmo_linear_depth: RID
+var _atmo_work: RID
+var _atmo_frame_size: Vector2i = Vector2i.ZERO
+var _atmo_composites: int = 0
+var _mlab_fragment_buffer: RID
+var _mlab_moment_buffer: RID
+var _mlab_accum_buffer: RID
+var _mlab_work: RID
+var _mlab_size: Vector2i = Vector2i.ZERO
+var _mlab_capacity: int = 0
+var _mlab_fragment_count: int = 0
+var _mlab_overflow: int = 0
+var _mlab_dispatches: int = 0
+var _mlab_pending: PackedByteArray = PackedByteArray()
+var _mlab_pending_count: int = -1
 
 var _hiz_textures: Array[RID] = []
 var _hiz_sizes: Array[Vector2i] = []
@@ -496,7 +550,10 @@ func _free_all() -> void:
 	for rid in [_particle_pos_buffer, _particle_vel_buffer,
 			_particle_meta_buffer, _particle_collider_buffer,
 			_particle_uniform_buffer, _atmo_transmittance,
-			_atmo_multi_scatter, _atmo_sky_view, _atmo_dummy]:
+			_atmo_multi_scatter, _atmo_sky_view, _atmo_dummy,
+			_atmo_linear_depth, _atmo_work, _mlab_work,
+			_mlab_fragment_buffer, _mlab_moment_buffer,
+			_mlab_accum_buffer]:
 		_free_rid(rid)
 	for rid in _pipelines.values():
 		_free_rid(rid)
@@ -610,6 +667,47 @@ func get_atmosphere_luts() -> Dictionary:
 		"multi_scatter": _atmo_multi_scatter,
 		"sky_view": _atmo_sky_view,
 		"builds": _atmo_builds,
+		"composites": _atmo_composites,
+	}
+
+
+## Pack one MLAB fragment record (32 bytes, mlab_gpu layout:
+## x, y, depth m, alpha, r, g, b, pad as f32).
+static func pack_mlab_fragment(x: int, y: int, depth: float,
+		alpha: float, colour: Color) -> PackedByteArray:
+	return PackedFloat32Array([
+		float(x), float(y), depth, alpha,
+		colour.r, colour.g, colour.b, 0.0,
+	]).to_byte_array()
+
+
+## Register this frame's transparent fragments for the MLAB
+## tier (packed pack_mlab_fragment records). Safe before the
+## first frame: the upload queues until the RenderingDevice
+## is known. Counts past mlab_max_fragments are capped and
+## reported as overflow in get_mlab_stats(). Call again when
+## the transparent set changes; the last registration stays
+## live until replaced (register an empty set to clear).
+func register_mlab_fragments(packed: PackedByteArray,
+		count: int) -> void:
+	if count < 0 or packed.size() < count * 32:
+		push_error("TorkGpu: MLAB fragment registration "
+				+ "rejected (packed size < count*32)")
+		return
+	_mlab_pending = packed
+	_mlab_pending_count = count
+	if _rd != null:
+		_upload_mlab_fragments()
+
+
+func get_mlab_stats() -> Dictionary:
+	return {
+		"enabled": enable_mlab,
+		"fragments": _mlab_fragment_count,
+		"overflow": _mlab_overflow,
+		"dispatches": _mlab_dispatches,
+		"max_fragments": mlab_max_fragments,
+		"buffer_bytes_per_pixel": 36,
 	}
 
 
@@ -947,6 +1045,7 @@ func debug_read_sim_stats() -> Dictionary:
 func debug_read_atmosphere_stats() -> Dictionary:
 	var stats := {
 		"builds": _atmo_builds,
+		"composites": _atmo_composites,
 		"trans_zenith": Vector3.ZERO,
 		"trans_horizon": Vector3.ZERO,
 		"ms_day": Vector3.ZERO,
@@ -1212,17 +1311,23 @@ func _ensure_atmosphere() -> bool:
 	return _atmo_dummy.is_valid()
 
 
-func _atmosphere_push(size: Vector2i, mode: float) -> PackedByteArray:
+func _atmosphere_push(size: Vector2i, mode: float,
+		camera: Dictionary = {}) -> PackedByteArray:
 	# 24 f32 / 96 bytes, atmosphere_gpu::AtmospherePush layout.
 	var sun := atmosphere_sun_dir.normalized() \
 			if atmosphere_sun_dir.length() > 1e-6 else Vector3.UP
+	var right: Vector3 = camera.get("right", Vector3.RIGHT)
+	var up: Vector3 = camera.get("up", Vector3.UP)
+	var forward: Vector3 = camera.get("forward", Vector3(0, 0, -1))
 	return PackedFloat32Array([
 		float(size.x), float(size.y), mode, atmosphere_camera_alt_km,
 		sun.x, sun.y, sun.z, atmosphere_sun_intensity,
-		0.0, 0.0, 0.0, 0.0,
-		1.0, 0.0, 0.0, 0.7673,
-		0.0, 1.0, 0.0, 1.0,
-		0.0, 0.0, -1.0, 0.0,
+		0.0, 0.0, 0.0,
+		float(clampi(atmosphere_apply_steps, 1, 64)),
+		right.x, right.y, right.z,
+		float(camera.get("tan_half_fov", 0.7673)),
+		up.x, up.y, up.z, float(camera.get("aspect", 1.0)),
+		forward.x, forward.y, forward.z, 0.0,
 	]).to_byte_array()
 
 
@@ -1272,6 +1377,190 @@ func _atmosphere_steps() -> Array:
 				_atmosphere_push(size, mode),
 				_groups(Vector3i(size.x, size.y, 1), Vector3i(8, 8, 1)),
 				i > 0))
+	return steps
+
+
+## Full-res intermediates for frame compositing (r32f linear
+## depth + rgba16f work), recreated on render-size change.
+func _ensure_atmosphere_frame(internal_size: Vector2i) -> bool:
+	if not _ensure_pipeline("linear_depth", "linear_depth.glsl"):
+		return false
+	if internal_size == _atmo_frame_size \
+			and _atmo_linear_depth.is_valid() \
+			and _atmo_work.is_valid():
+		return true
+	_free_rid(_atmo_linear_depth)
+	_free_rid(_atmo_work)
+	_atmo_linear_depth = _make_texture(internal_size.x,
+			internal_size.y,
+			RenderingDevice.DATA_FORMAT_R32_SFLOAT)
+	_atmo_work = _make_texture(internal_size.x, internal_size.y,
+			RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+	_atmo_frame_size = internal_size
+	return _atmo_linear_depth.is_valid() and _atmo_work.is_valid()
+
+
+## Per-frame atmosphere composite: linear_depth conversion
+## (reverse-Z -> ray km, 0 = sky) -> apply (aerial + sky +
+## sun disc) -> blit back into colour. Barriers: apply reads
+## the converted depth and this frame's LUT builds; blit
+## reads the apply work texture.
+func _atmosphere_frame_steps(color: RID, depth: RID,
+		camera: Dictionary, internal_size: Vector2i,
+		barrier_before: bool) -> Array:
+	if not _ensure_atmosphere() \
+			or not _ensure_atmosphere_frame(internal_size):
+		return []
+	var blit := _blit_variant(color)
+	if not _ensure_pipeline(blit[0], blit[1]):
+		return []
+	var groups := _groups(
+			Vector3i(internal_size.x, internal_size.y, 1),
+			Vector3i(8, 8, 1))
+	var linear_set := _cached_set("linear_depth", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, depth),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE,
+				_atmo_linear_depth),
+	])
+	# 8 f32, atmosphere_gpu::LinearDepthPush layout. Sky
+	# epsilon mirrors SKY_RAW_EPSILON in the Rust contract.
+	var linear_push := PackedFloat32Array([
+		float(internal_size.x), float(internal_size.y),
+		maxf(camera_near, 0.001),
+		maxf(camera_far, camera_near + 0.001),
+		float(camera.get("tan_half_fov", 0.7673)),
+		float(camera.get("aspect", 1.0)),
+		0.000001, 0.0,
+	]).to_byte_array()
+	var apply_set := _cached_set("atmosphere_sky", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+				_atmo_sky_view),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+				_atmo_linear_depth),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_IMAGE, _atmo_work),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+				_atmo_transmittance),
+		_uniform(5, RenderingDevice.UNIFORM_TYPE_TEXTURE,
+				_atmo_multi_scatter),
+	])
+	var blit_set := _cached_set(blit[0], [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _atmo_work),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+	])
+	_atmo_composites += 1
+	return [
+		_step("linear_depth", linear_set, linear_push, groups,
+				barrier_before),
+		_step("atmosphere_sky", apply_set,
+				_atmosphere_push(internal_size, 2.0, camera),
+				groups, true),
+		_step(blit[0], blit_set, PackedByteArray(), groups, true),
+	]
+
+
+## MLAB buffers: fragment SSBO (capacity = tier cap), moment
+## + accum SSBOs (36 bytes/pixel), rgba16f work texture.
+## Recreated on render-size / cap change; a queued fragment
+## registration uploads into the fresh buffer.
+func _ensure_mlab(internal_size: Vector2i) -> bool:
+	mlab_max_fragments = clampi(mlab_max_fragments, 1, 4194304)
+	mlab_near = maxf(mlab_near, 0.001)
+	mlab_far = maxf(mlab_far, mlab_near + 0.001)
+	mlab_overestimation = clampf(mlab_overestimation, 0.0, 1.0)
+	if not _ensure_pipeline("mlab_oit", "mlab_oit.glsl"):
+		return false
+	if internal_size == _mlab_size \
+			and mlab_max_fragments == _mlab_capacity \
+			and _mlab_moment_buffer.is_valid():
+		return true
+	for rid in [_mlab_fragment_buffer, _mlab_moment_buffer,
+			_mlab_accum_buffer, _mlab_work]:
+		_free_rid(rid)
+	var pixels := internal_size.x * internal_size.y
+	_mlab_fragment_buffer = _rd.storage_buffer_create(
+			mlab_max_fragments * 32)
+	_mlab_moment_buffer = _rd.storage_buffer_create(pixels * 24)
+	_mlab_accum_buffer = _rd.storage_buffer_create(pixels * 12)
+	_mlab_work = _make_texture(internal_size.x, internal_size.y,
+			RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT)
+	_mlab_size = internal_size
+	_mlab_capacity = mlab_max_fragments
+	_mlab_fragment_count = 0
+	if not (_mlab_fragment_buffer.is_valid()
+			and _mlab_moment_buffer.is_valid()
+			and _mlab_accum_buffer.is_valid()
+			and _mlab_work.is_valid()):
+		return false
+	if _mlab_pending_count >= 0:
+		_upload_mlab_fragments()
+	return true
+
+
+func _upload_mlab_fragments() -> void:
+	if _mlab_pending_count < 0:
+		return
+	if not _mlab_fragment_buffer.is_valid():
+		return # stays pending until _ensure_mlab runs
+	var count := mini(_mlab_pending_count, _mlab_capacity)
+	_mlab_overflow = _mlab_pending_count - count
+	if count > 0:
+		_rd.buffer_update(_mlab_fragment_buffer, 0, count * 32,
+				_mlab_pending.slice(0, count * 32))
+	_mlab_fragment_count = count
+	_mlab_pending_count = -1
+	_mlab_pending = PackedByteArray()
+
+
+## MLAB pass list: clear -> accumulate -> resolve ->
+## composite -> blit, barrier between each (atomics settle
+## before reads). No registered fragments = identity, so the
+## whole tier costs nothing that frame.
+func _mlab_steps(color: RID, internal_size: Vector2i,
+		barrier_before: bool) -> Array:
+	if not _ensure_mlab(internal_size):
+		return []
+	_upload_mlab_fragments()
+	if _mlab_fragment_count <= 0:
+		return []
+	var blit := _blit_variant(color)
+	if not _ensure_pipeline(blit[0], blit[1]):
+		return []
+	var set_rid := _cached_set("mlab_oit", [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_mlab_fragment_buffer),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_mlab_moment_buffer),
+		_uniform(2, RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+				_mlab_accum_buffer),
+		_uniform(3, RenderingDevice.UNIFORM_TYPE_TEXTURE, color),
+		_uniform(4, RenderingDevice.UNIFORM_TYPE_IMAGE, _mlab_work),
+	])
+	var pixels := internal_size.x * internal_size.y
+	var pixel_groups := Vector3i(
+			(pixels + 63) / 64, 1, 1)
+	var fragment_groups := Vector3i(
+			(_mlab_fragment_count + 63) / 64, 1, 1)
+	var steps: Array = []
+	for mode in 4:
+		# 8 f32, mlab_gpu::MlabPush layout.
+		var push := PackedFloat32Array([
+			float(internal_size.x), float(internal_size.y),
+			float(mode), float(_mlab_fragment_count),
+			mlab_near, mlab_far, mlab_overestimation, 0.0,
+		]).to_byte_array()
+		steps.append(_step("mlab_oit", set_rid, push,
+				pixel_groups if mode == 0 or mode == 3
+					else fragment_groups,
+				barrier_before if mode == 0 else true))
+	var blit_set := _cached_set(blit[0], [
+		_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _mlab_work),
+		_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),
+	])
+	steps.append(_step(blit[0], blit_set, PackedByteArray(),
+			_groups(Vector3i(internal_size.x, internal_size.y, 1),
+					Vector3i(8, 8, 1)), true))
+	_mlab_dispatches += 1
 	return steps
 
 
@@ -1492,6 +1781,11 @@ func apply_tier(tier: String) -> void:
 			hiz_max_levels = 4
 			sim_interval = 2
 			enable_upscale_fsr = false
+			atmosphere_transmittance_size = Vector2i(128, 32)
+			atmosphere_multi_scatter_size = Vector2i(16, 16)
+			atmosphere_sky_view_size = Vector2i(96, 48)
+			atmosphere_apply_steps = 8
+			mlab_max_fragments = 65536
 		"balanced":
 			particle_count = 65536
 			ocean_size = 64
@@ -1502,6 +1796,11 @@ func apply_tier(tier: String) -> void:
 			hiz_max_levels = 6
 			sim_interval = 1
 			enable_upscale_fsr = false
+			atmosphere_transmittance_size = Vector2i(128, 32)
+			atmosphere_multi_scatter_size = Vector2i(16, 16)
+			atmosphere_sky_view_size = Vector2i(96, 48)
+			atmosphere_apply_steps = 12
+			mlab_max_fragments = 262144
 		_:
 			particle_count = 262144
 			ocean_size = 128
@@ -1512,6 +1811,11 @@ func apply_tier(tier: String) -> void:
 			hiz_max_levels = 99
 			sim_interval = 1
 			enable_upscale_fsr = true
+			atmosphere_transmittance_size = Vector2i(256, 64)
+			atmosphere_multi_scatter_size = Vector2i(32, 32)
+			atmosphere_sky_view_size = Vector2i(200, 100)
+			atmosphere_apply_steps = 16
+			mlab_max_fragments = 1048576
 	# Optional buffers only when a pass samples them.
 	_refresh_buffer_needs()
 	# Force resource rebuild at the new sizes next frame.
@@ -2365,9 +2669,14 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 		steps.append(_step("particle_integrate", _particle_uniform_set, push,
 				_groups(Vector3i(particle_count, 1, 1), Vector3i(64, 1, 1)),
 				sim_due and enable_foliage))
+	var atmo_built := false
 	if enable_atmosphere:
-		steps.append_array(_atmosphere_steps())
-	if (enable_gi or enable_postfx or enable_upscale_fsr or enable_fsr_sdk) \
+		var lut_steps := _atmosphere_steps()
+		atmo_built = not lut_steps.is_empty()
+		steps.append_array(lut_steps)
+	if (enable_gi or enable_postfx or enable_upscale_fsr or enable_fsr_sdk
+			or (enable_atmosphere and atmosphere_composite)
+			or enable_mlab) \
 			and color.is_valid() and _ensure_screen_textures(internal_size):
 		var screen_groups := _groups(
 				Vector3i(internal_size.x, internal_size.y, 1), Vector3i(8, 8, 1))
@@ -2432,6 +2741,23 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 						false))
 				gi_ran = true
 			gi_ran = gi_ran or world_ran or ssgi_ran
+		# Frame compositing order: GI reads the opaque colour,
+		# atmosphere applies aerial/sky over it, MLAB resolves
+		# registered transparents over that, then postfx/FSR
+		# sharpen/upscale the composited frame.
+		var composited := false
+		if enable_atmosphere and atmosphere_composite \
+				and depth.is_valid():
+			var atmo_steps := _atmosphere_frame_steps(color,
+					depth, camera, internal_size,
+					gi_ran or atmo_built)
+			composited = not atmo_steps.is_empty()
+			steps.append_array(atmo_steps)
+		if enable_mlab:
+			var mlab_steps := _mlab_steps(color, internal_size,
+					gi_ran or composited)
+			composited = composited or not mlab_steps.is_empty()
+			steps.append_array(mlab_steps)
 		var blit := _blit_variant(color)
 		if enable_postfx and enable_gi \
 				and _ensure_pipeline("postfx", "postfx.glsl") \
@@ -2448,7 +2774,7 @@ func _build_pass_list(depth: RID, color: RID, velocity: RID,
 				postfx_contact_strength, 0.0, 0.0, 0.0,
 			]).to_byte_array()
 			steps.append(_step("postfx", postfx_set, postfx_push,
-					screen_groups, gi_ran))
+					screen_groups, gi_ran or composited))
 			var blit_set := _cached_set(blit[0], [
 				_uniform(0, RenderingDevice.UNIFORM_TYPE_TEXTURE, _postfx_work),
 				_uniform(1, RenderingDevice.UNIFORM_TYPE_IMAGE, color),

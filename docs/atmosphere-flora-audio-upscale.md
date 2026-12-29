@@ -37,18 +37,32 @@ texel-centre mapping and identical bilinear weights. The
 `gpu/` harness dispatches the three LUT builds in dependency
 order (barrier per LUT) when `enable_atmosphere` is on and
 the sun/altitude/size signature changes; LUTs are exposed
-via `get_atmosphere_luts()`.
+via `get_atmosphere_luts()`. Frame compositing runs per
+frame post-opaque (`atmosphere_composite`, default on):
+`linear_depth.glsl` converts Godot reverse-Z depth to ray
+distance in km (0 = sky sentinel, stable denominator form
+without the `1-raw` cancellation at far depths), the apply
+mode composites aerial perspective on geometry and
+sky-view + sun disc on sky pixels into a work texture, and
+the blit pass copies it back into the colour buffer before
+MLAB/postfx/FSR. Tier budgets set the apply march steps
+(mobile 8, balanced 12, desktop 16) and LUT sizes.
 
 Proof: 7 CPU tests (noon blue / sunset red / night dark,
 transmittance ordering, phase normalisation, aerial fade,
 sun-disc reddening) + 4 parity-fixture tests locking the
 texel/apply values. The gpu-shaders CI lavapipe job asserts
 shader readback against those values (LUT texels and 1x1
-apply sky/aerial) and the harness-built LUT texels
-(`ATMO_SELFTEST`). Lavapipe is CPU Vulkan: data correctness,
-not real-GPU visual/performance proof. Frame compositing of
-the apply mode awaits a linear-depth-km conversion pass;
-Earth parameters are compiled into the shader.
+apply sky/aerial), the harness-built LUT texels
+(`ATMO_SELFTEST`), and the full frame-composite chain
+(raw reverse-Z -> linear depth -> apply, sky/aerial fixture
+colours, off-axis ray factor, sky vertical orientation;
+`CHUNK_D_SELFTEST`). Lavapipe is CPU Vulkan: data
+correctness, not real-GPU visual/performance proof; no
+phone frame-cost measurement for the composite yet. Earth
+parameters are compiled into the shader; non-Earth sets
+stay CPU-only. `camera_near`/`camera_far` harness exports
+must match the scene camera for the depth conversion.
 
 Limits: no clouds, no volumetric shadows, multiple
 scattering is an estimate not path tracing, ground is a

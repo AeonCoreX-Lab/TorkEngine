@@ -19,6 +19,16 @@
 //! harness binds the transmittance LUT as its own dummy before
 //! it exists via a 1x1 placeholder).
 //!
+//! Frame compositing (the harness post-opaque callback): the
+//! resolved Godot depth is reverse-Z raw (1 = near, 0 = far /
+//! cleared sky), so `gpu/shaders/linear_depth.glsl` converts
+//! it to the apply mode's input — ray distance in km, 0 = sky
+//! sentinel — then mode 2 writes a work texture and the blit
+//! pass copies it back into the colour buffer. The conversion
+//! math below is the CPU reference the shader mirrors and the
+//! lavapipe self-test asserts (raw -> km, sky sentinel, ray
+//! length factor off-axis).
+//!
 //! Earth parameters are compiled into the shader and match
 //! `AtmosphereParams::default`; sun direction, camera altitude
 //! and sun intensity are push constants. Non-Earth parameter
@@ -75,6 +85,10 @@ pub struct AtmospherePush {
     pub cam_up: [f32; 3],
     pub aspect: f32,
     pub cam_forward: [f32; 3],
+    /// Mode 2 march steps; 0 in the packed block means the
+    /// parity default ([`APPLY_STEPS`]) in the shader, so old
+    /// fixtures keep their values. Tier budgets set 8/12/16.
+    pub apply_steps: u32,
 }
 
 impl AtmospherePush {
@@ -95,6 +109,7 @@ impl AtmospherePush {
             cam_up: [0.0, 1.0, 0.0],
             aspect: 1.0,
             cam_forward: [0.0, 0.0, -1.0],
+            apply_steps: APPLY_STEPS as u32,
         }
     }
 
@@ -102,7 +117,7 @@ impl AtmospherePush {
     /// Field order: size.xy, mode, camera_alt_km, sun_dir.xyz,
     /// sun_intensity, multi_scatter.xyz (legacy, zero — the
     /// multi-scatter LUT texture replaced the constant),
-    /// pad, cam_right.xyz, tan_half_fov, cam_up.xyz, aspect,
+    /// apply_steps, cam_right.xyz, tan_half_fov, cam_up.xyz, aspect,
     /// cam_forward.xyz, pad.
     pub fn pack(&self) -> [u8; 96] {
         let values: [f32; 24] = [
@@ -117,7 +132,7 @@ impl AtmospherePush {
             0.0,
             0.0,
             0.0,
-            0.0,
+            self.apply_steps as f32,
             self.cam_right[0],
             self.cam_right[1],
             self.cam_right[2],
@@ -153,4 +168,194 @@ pub fn lut_sizes(quality: crate::atmosphere::AtmosphereQuality) -> ([u32; 2], [u
         [mw as u32, mh as u32],
         [sw as u32, sh as u32],
     )
+}
+
+/// Raw reverse-Z depth at or below this is the cleared-sky
+/// sentinel (geometry that close to the far plane is
+/// indistinguishable from sky and composites as sky).
+pub const SKY_RAW_EPSILON: f32 = 1e-6;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AtmosphereFrameError {
+    InvalidCamera { near: f32, far: f32 },
+    InvalidSize { width: u32, height: u32 },
+    InvalidSteps { steps: u32 },
+}
+
+impl std::fmt::Display for AtmosphereFrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AtmosphereFrameError::InvalidCamera { near, far } => {
+                write!(f, "invalid camera near/far {near}/{far}")
+            }
+            AtmosphereFrameError::InvalidSize { width, height } => {
+                write!(f, "invalid frame size {width}x{height}")
+            }
+            AtmosphereFrameError::InvalidSteps { steps } => {
+                write!(f, "invalid apply step count {steps}")
+            }
+        }
+    }
+}
+impl std::error::Error for AtmosphereFrameError {}
+
+fn check_camera(near: f32, far: f32) -> Result<(), AtmosphereFrameError> {
+    if near.is_finite() && far.is_finite() && near > 0.0 && far > near {
+        Ok(())
+    } else {
+        Err(AtmosphereFrameError::InvalidCamera { near, far })
+    }
+}
+
+/// Linear view depth (metres, forward distance) from Godot
+/// reverse-Z raw depth. `None` = sky (cleared / far sentinel)
+/// or non-finite raw. Same formula as the SSGI/GI shaders:
+/// `depth = near*far / (near + raw*(far-near))` — algebraically
+/// the SSGI/GI shaders' `z = 1 - raw` form, but without the
+/// catastrophic cancellation that form suffers at far depths
+/// (raw ~1e-5, f32 grid near 1.0 is ~6e-8: percent-level
+/// depth error at 10 km). The linear-depth shader uses this
+/// stable form; the parity fixture locks it.
+pub fn reverse_z_to_linear_m(raw: f32, near: f32, far: f32) -> Option<f32> {
+    if !raw.is_finite() || raw <= SKY_RAW_EPSILON {
+        return None;
+    }
+    let denom = (near + raw.clamp(0.0, 1.0) * (far - near)).max(1e-6);
+    Some((near * far / denom).clamp(near, far))
+}
+
+/// Inverse of [`reverse_z_to_linear_m`] for fixtures/tests:
+/// raw reverse-Z value for a forward depth in metres.
+pub fn linear_m_to_reverse_z(depth_m: f32, near: f32, far: f32) -> f32 {
+    let d = depth_m.clamp(near, far);
+    ((near * far / d - near) / (far - near)).clamp(0.0, 1.0)
+}
+
+/// Apply-mode depth input for one pixel: ray distance in km
+/// (forward depth stretched by the pinhole ray factor
+/// `sqrt(1 + (ndc.x*aspect*tan)^2 + (ndc.y*tan)^2)`), or the
+/// 0 sky sentinel. `ndc` is x right / y up in [-1, 1].
+pub fn ray_distance_km(
+    raw: f32,
+    near: f32,
+    far: f32,
+    ndc: [f32; 2],
+    aspect: f32,
+    tan_half_fov: f32,
+) -> f32 {
+    match reverse_z_to_linear_m(raw, near, far) {
+        None => 0.0,
+        Some(depth_m) => {
+            let x = ndc[0] * aspect * tan_half_fov;
+            let y = ndc[1] * tan_half_fov;
+            depth_m * (1.0 + x * x + y * y).sqrt() / 1000.0
+        }
+    }
+}
+
+/// Push-constant block for `gpu/shaders/linear_depth.glsl`:
+/// 8 f32 / 32 bytes, mirroring the GLSL struct field for field.
+#[derive(Clone, Copy, Debug)]
+pub struct LinearDepthPush {
+    pub size: [u32; 2],
+    pub near: f32,
+    pub far: f32,
+    pub tan_half_fov: f32,
+    pub aspect: f32,
+}
+
+impl LinearDepthPush {
+    pub fn pack(&self) -> [u8; 32] {
+        let values: [f32; 8] = [
+            self.size[0] as f32,
+            self.size[1] as f32,
+            self.near,
+            self.far,
+            self.tan_half_fov,
+            self.aspect,
+            SKY_RAW_EPSILON,
+            0.0,
+        ];
+        let mut out = [0u8; 32];
+        for (i, value) in values.iter().enumerate() {
+            out[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        out
+    }
+
+    pub fn dispatch_groups(&self) -> [u32; 2] {
+        [self.size[0].div_ceil(8), self.size[1].div_ceil(8)]
+    }
+}
+
+/// Composite cost tier: the apply march is the per-frame cost,
+/// so mobile marches fewer steps over budget LUTs; the LUT
+/// builds themselves stay parameter-change work at every tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompositeTier {
+    Mobile,
+    Balanced,
+    Desktop,
+}
+
+impl CompositeTier {
+    pub fn apply_steps(&self) -> u32 {
+        match self {
+            CompositeTier::Mobile => 8,
+            CompositeTier::Balanced => 12,
+            CompositeTier::Desktop => APPLY_STEPS as u32,
+        }
+    }
+
+    pub fn quality(&self) -> crate::atmosphere::AtmosphereQuality {
+        match self {
+            CompositeTier::Mobile | CompositeTier::Balanced => {
+                crate::atmosphere::AtmosphereQuality::Budget
+            }
+            CompositeTier::Desktop => crate::atmosphere::AtmosphereQuality::Full,
+        }
+    }
+}
+
+/// Per-frame composite plan: dispatch groups and the two
+/// full-res intermediates (r32f linear depth + rgba16f work).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompositePlan {
+    pub apply_steps: u32,
+    pub groups: [u32; 2],
+    pub linear_depth_bytes: u64,
+    pub work_bytes: u64,
+}
+
+pub fn composite_plan(
+    width: u32,
+    height: u32,
+    tier: CompositeTier,
+) -> Result<CompositePlan, AtmosphereFrameError> {
+    if width == 0 || height == 0 {
+        return Err(AtmosphereFrameError::InvalidSize { width, height });
+    }
+    let pixels = width as u64 * height as u64;
+    Ok(CompositePlan {
+        apply_steps: tier.apply_steps(),
+        groups: [width.div_ceil(8), height.div_ceil(8)],
+        linear_depth_bytes: pixels * 4,
+        work_bytes: pixels * 8,
+    })
+}
+
+/// Validate an explicit apply step count (editor/harness
+/// override): the shader clamps to 1..=64, the contract
+/// refuses nonsense instead of silently marching it.
+pub fn check_apply_steps(steps: u32) -> Result<u32, AtmosphereFrameError> {
+    if (1..=64).contains(&steps) {
+        Ok(steps)
+    } else {
+        Err(AtmosphereFrameError::InvalidSteps { steps })
+    }
+}
+
+/// Validate camera near/far for the conversion pass.
+pub fn check_frame_camera(near: f32, far: f32) -> Result<(), AtmosphereFrameError> {
+    check_camera(near, far)
 }

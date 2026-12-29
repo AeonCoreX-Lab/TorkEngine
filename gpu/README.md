@@ -52,12 +52,22 @@ through a `CompositorEffect`.
  foliage bend field (hence the barrier before it),
  deterministic hash respawn. Buffers exposed via
  `get_particle_buffer` / `get_particle_buffers`.
-- `shaders/atmosphere_sky.glsl` — Hillaire atmosphere LUTs
- (mirrors `tork_postfx::atmosphere`): transmittance,
- multi-scatter and sky-view builds dispatched by the harness
- on sun/parameter change (`enable_atmosphere`), plus an
- apply mode (aerial perspective + sky + sun disc) proven in
- the self-test. LUTs exposed via `get_atmosphere_luts`.
+- `shaders/atmosphere_sky.glsl` + `shaders/linear_depth.glsl`
+ — Hillaire atmosphere LUTs and frame compositing (mirrors
+ `tork_postfx::atmosphere`): transmittance, multi-scatter
+ and sky-view builds dispatched by the harness on
+ sun/parameter change (`enable_atmosphere`), then per frame
+ linear-depth conversion (reverse-Z -> ray km, 0 = sky) ->
+ apply (aerial perspective + sky + sun disc) -> blit back
+ into colour. LUTs exposed via `get_atmosphere_luts`;
+ `atmosphere_composite=false` keeps LUT-only sky materials.
+- `shaders/mlab_oit.glsl` — moment-based OIT (mirrors
+ `tork_postfx::mlab`): clear/accumulate/resolve/composite
+ over registered transparent fragments
+ (`enable_mlab` + `register_mlab_fragments`), fixed-point
+ int32 atomics, optional tier off by default; sorted alpha
+ stays the baseline and the same transparents must not
+ draw both ways.
 - `shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
  `gi_cascade.glsl`, `gi_cascade_sample.glsl` — mesh voxelisation
  into sparse SDF bricks, probe classification/relocation,
@@ -124,8 +134,14 @@ there is no FleX pass.
  thresholds. That proves dispatch wiring and non-dark GI output,
  not real-GPU visual quality or performance.
 - CPU contracts are verified by `cargo test` in `tork_gi`
- (49 tests), `tork_postfx` (24 tests + doctest), `tork_gpu`
+ (49 tests), `tork_postfx` (45 tests + doctest), `tork_gpu`
  (24 tests + doctest) and `tork_hiz` (30 tests + doctest).
+- The lavapipe job also asserts `CHUNK_D_SELFTEST`:
+ atmosphere frame-composite chain (linear-depth conversion
+ + apply fixture colours + sky orientation) and the MLAB
+ GPU pass vs the CPU fixture and sorted-alpha A/B,
+ including shuffled-order identity; `MLAB_HARNESS` proves
+ both dispatched inside the demo frame.
 - The lavapipe job also asserts `INSTANCING_SELFTEST`: the
  instance cull chain's visible IDs/stats/command layout match
  the `tork_hiz` CPU reference scene, compaction order is exact

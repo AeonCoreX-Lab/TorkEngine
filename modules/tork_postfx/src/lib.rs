@@ -30,13 +30,19 @@
 //!   (MLAB-style, optional tier, off by default) — absorbance
 //!   power moments + quadrature reconstruction, exact up to
 //!   three distinct depths, CPU reference for the GPU tier.
+//! - [`mlab_gpu`]: dispatch contract (modes, fragment record
+//!   packing, push constants, tier caps, buffer plan) for
+//!   `gpu/shaders/mlab_oit.glsl`, lavapipe parity-asserted
+//!   against the CPU reference and sorted-alpha A/B.
 //! - [`atmosphere`]: Hillaire 2020 atmosphere LUTs (transmittance,
 //!   multiple scattering, sky-view, aerial perspective) as a CPU
 //!   reference for `gpu/shaders/atmosphere_sky.glsl`; day-night
 //!   sky, sun disc composited separately, budget/full tiers.
 //! - [`atmosphere_gpu`]: dispatch contract (modes, bindings,
 //!   push constants, step counts) for the harness-dispatched
-//!   LUT builds + apply pass, lavapipe readback-asserted.
+//!   LUT builds + frame composite (reverse-Z linear-depth
+//!   conversion, aerial apply, blit back), lavapipe
+//!   readback-asserted.
 //!
 //! ```rust
 //! use tork_postfx::cas::{sharpen, CasParams};
@@ -56,6 +62,7 @@ pub mod atmosphere_gpu;
 pub mod cas;
 pub mod contact_shadow;
 pub mod mlab;
+pub mod mlab_gpu;
 pub mod ssgi;
 pub mod ssgi_gpu;
 pub mod ssgi_solver;
@@ -69,6 +76,7 @@ pub use mlab::{
     descriptor as mlab_descriptor, resolve_pixel as mlab_resolve_pixel, Fragment as MlabFragment,
     MlabDescriptor, MlabError, MlabParams, MomentBuffer, MomentPixel,
 };
+pub use mlab_gpu::{MlabGpuPlan, MlabMode, MlabPush, MlabTier};
 pub use ssgi::{SsgiDescriptor, SsgiError, SsgiParams};
 pub use ssgi_gpu::{SsgiDenoisePushConstants, SsgiGpuPlan, SsgiGpuPushConstants};
 pub use ssgi_solver::{

@@ -20,10 +20,15 @@
 //           and multi-scatter LUTs per march step.
 //   mode 2: apply aerial perspective + sky to a frame:
 //           color_tex = scene colour, depth_tex = linear
-//           depth in km in .r (0 = sky), gi_tex = sky-view
-//           LUT; writes work_img. Sun disc is composited
-//           here from a transmittance fetch, not stored in
-//           the sky-view LUT (Hillaire section 5.3).
+//           ray distance in km in .r (0 = sky, produced by
+//           linear_depth.glsl from Godot reverse-Z depth),
+//           gi_tex = sky-view LUT; writes work_img, blitted
+//           back into the colour buffer by the harness. Sun
+//           disc is composited here from a transmittance
+//           fetch, not stored in the sky-view LUT (Hillaire
+//           section 5.3). March steps ride the push block
+//           (apply_steps; 0 = parity default 16, tier
+//           budgets use 8/12).
 //
 // All LUTs use texel-centre mapping and manual bilinear
 // fetches with the CPU reference's weights, so readback
@@ -51,7 +56,7 @@ layout(push_constant, std430) uniform PushConstants {
 	vec3 sun_dir;         // normalised, y-up
 	float sun_intensity;
 	vec3 multi_scatter;   // legacy constant, unused (LUT texture now)
-	float _pad0;
+	float apply_steps;    // mode 2 march steps, 0 = 16
 	// mode 2 camera basis (rows: right, up, forward) + tan(fov/2)
 	vec3 cam_right;
 	float tan_half_fov;
@@ -298,14 +303,22 @@ void main() {
 	}
 
 	// Apply: aerial perspective on geometry, sky-view +
-	// sun disc where depth marks sky (<= 0). 16 march steps.
-	vec2 ndc = uv * 2.0 - 1.0;
+	// sun disc where depth marks sky (<= 0). March steps
+	// from the push block (0 = parity default 16).
+	// ndc.y is up-positive: uv.y = 0 is the top row, so the
+	// top of frame must tilt toward cam_up, not away.
+	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	int apply_steps = pc.apply_steps > 0.5
+		? clamp(int(pc.apply_steps + 0.5), 1, 64) : 16;
 	vec3 dir = normalize(pc.cam_forward
 		+ pc.cam_right * (ndc.x * pc.aspect * pc.tan_half_fov)
 		+ pc.cam_up * (ndc.y * pc.tan_half_fov));
 	float depth_km = texelFetch(depth_tex, pos, 0).r;
+	vec4 scene4 = texelFetch(color_tex, pos, 0);
 	vec3 colour;
+	float alpha = scene4.a;
 	if (depth_km <= 0.0) {
+		alpha = 1.0;
 		colour = sample_sky_view(dir);
 		// Sun disc (angular radius ~0.00465 rad), attenuated
 		// by atmospheric transmittance toward the sun.
@@ -315,9 +328,9 @@ void main() {
 		}
 	} else {
 		vec3 throughput;
-		vec3 inscatter = march(origin, dir, pc.sun_dir, depth_km, 16, true, throughput);
-		vec3 scene = texelFetch(color_tex, pos, 0).rgb;
-		colour = scene * throughput + inscatter;
+		vec3 inscatter = march(origin, dir, pc.sun_dir, depth_km,
+			apply_steps, true, throughput);
+		colour = scene4.rgb * throughput + inscatter;
 	}
-	imageStore(work_img, pos, vec4(colour, 1.0));
+	imageStore(work_img, pos, vec4(colour, alpha));
 }

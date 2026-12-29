@@ -41,6 +41,8 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_instancing(rd, report)
 	_test_particle_soa(rd, report)
 	_test_atmosphere(rd, report)
+	_test_frame_composite(rd, report)
+	_test_mlab(rd, report)
 	report["ok"] = (report["failures"] as Array).is_empty()
 	return report
 
@@ -718,3 +720,373 @@ static func _test_atmosphere(rd: RenderingDevice, report: Dictionary) -> void:
 				"atmo apply %s b" % apply_case[4])
 	for rid in [dummy, trans, multi, sky, scene, work, pipeline, shader]:
 		TorkRdCommon.free_rid(rd, rid)
+
+
+## Atmosphere frame compositing chain: linear_depth
+## conversion (reverse-Z raw -> ray km, sky sentinel,
+## off-axis ray factor) feeding the apply mode, asserted
+## against the Rust fixture colours. This is the exact
+## dispatch sequence the harness runs per frame.
+static func _test_frame_composite(rd: RenderingDevice,
+		report: Dictionary) -> void:
+	var failures_before: int = (report["failures"] as Array).size()
+	var atmo_shader := TorkRdCommon.compile_compute(rd,
+			"res://shaders/atmosphere_sky.glsl")
+	var linear_shader := TorkRdCommon.compile_compute(rd,
+			"res://shaders/linear_depth.glsl")
+	_check(report, atmo_shader.is_valid()
+			and linear_shader.is_valid(),
+			"frame composite shader compile")
+	if not (atmo_shader.is_valid() and linear_shader.is_valid()):
+		return
+	var atmo_pipeline := rd.compute_pipeline_create(atmo_shader)
+	var linear_pipeline := rd.compute_pipeline_create(linear_shader)
+	var half := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	var dummy := TorkRdCommon.make_texture(rd, 1, 1, half)
+	var trans := TorkRdCommon.make_texture(rd, 128, 32, half)
+	var multi := TorkRdCommon.make_texture(rd, 16, 16, half)
+	var sky := TorkRdCommon.make_texture(rd, 96, 48, half)
+	for build in [[0.0, Vector2i(128, 32), trans],
+			[3.0, Vector2i(16, 16), multi],
+			[1.0, Vector2i(96, 48), sky]]:
+		var mode: float = build[0]
+		var size: Vector2i = build[1]
+		var uniform_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, dummy),
+			TorkRdCommon.uniform(1,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 1.0 else sky),
+			TorkRdCommon.uniform(2,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, dummy),
+			TorkRdCommon.uniform(3,
+					RenderingDevice.UNIFORM_TYPE_IMAGE, build[2]),
+			TorkRdCommon.uniform(4,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 0.0 else trans),
+			TorkRdCommon.uniform(5,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE,
+					dummy if mode == 3.0 else multi),
+		], atmo_shader, 0)
+		TorkRdCommon.dispatch(rd, atmo_pipeline, uniform_set,
+				TorkRdCommon.groups_for(
+						Vector3i(size.x, size.y, 1),
+						Vector3i(8, 8, 1)),
+				_atmo_push(size, mode, Vector3(0, 0, -1),
+						Vector3.UP), true)
+		rd.free_rid(uniform_set)
+	# Linear-depth conversion cases (near 0.1, far 20000):
+	# raw for a forward depth d is (near*far/d - near)/(far-near)
+	# (atmosphere_gpu::linear_m_to_reverse_z).
+	var near_m := 0.1
+	var far_m := 20000.0
+	var raw_of := func(depth_m: float) -> float:
+		return (near_m * far_m / depth_m - near_m) / (far_m - near_m)
+	var linear_cases := [
+		[0.0, 0.0, "sky sentinel"],
+		[raw_of.call(10000.0), 10.0, "10km centre"],
+		[raw_of.call(400.0), 0.4, "400m centre"],
+		[1.0, 0.0001, "near plane"],
+	]
+	for linear_case in linear_cases:
+		var raw_tex := TorkRdCommon.make_texture(rd, 1, 1,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT,
+				PackedFloat32Array([linear_case[0]]).to_byte_array())
+		var linear_tex := TorkRdCommon.make_texture(rd, 1, 1,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT)
+		var uniform_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, raw_tex),
+			TorkRdCommon.uniform(1,
+					RenderingDevice.UNIFORM_TYPE_IMAGE, linear_tex),
+		], linear_shader, 0)
+		TorkRdCommon.dispatch(rd, linear_pipeline, uniform_set,
+				Vector3i.ONE, PackedFloat32Array([
+					1.0, 1.0, near_m, far_m, 0.7673, 1.0,
+					0.000001, 0.0]).to_byte_array(), true)
+		rd.free_rid(uniform_set)
+		var got: float = rd.texture_get_data(linear_tex, 0).decode_float(0)
+		_close(report, got, float(linear_case[1]),
+				maxf(float(linear_case[1]) * 0.01, 0.00005),
+				"linear depth %s" % linear_case[2])
+		rd.free_rid(raw_tex)
+		rd.free_rid(linear_tex)
+	# Off-axis ray factor: 2x2, every pixel at |ndc| = 0.5,0.5,
+	# forward depth 1000 m -> ray km = factor * 1.0.
+	var raw_data := PackedFloat32Array()
+	raw_data.resize(4)
+	raw_data.fill(raw_of.call(1000.0))
+	var raw2 := TorkRdCommon.make_texture(rd, 2, 2,
+			RenderingDevice.DATA_FORMAT_R32_SFLOAT,
+			raw_data.to_byte_array())
+	var linear2 := TorkRdCommon.make_texture(rd, 2, 2,
+			RenderingDevice.DATA_FORMAT_R32_SFLOAT)
+	var set2 := rd.uniform_set_create([
+		TorkRdCommon.uniform(0,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, raw2),
+		TorkRdCommon.uniform(1,
+				RenderingDevice.UNIFORM_TYPE_IMAGE, linear2),
+	], linear_shader, 0)
+	TorkRdCommon.dispatch(rd, linear_pipeline, set2, Vector3i.ONE,
+			PackedFloat32Array([2.0, 2.0, near_m, far_m,
+					0.7673, 1.0, 0.000001, 0.0]).to_byte_array(), true)
+	rd.free_rid(set2)
+	var factor := sqrt(1.0 + 2.0 * pow(0.5 * 0.7673, 2.0))
+	_close(report,
+			rd.texture_get_data(linear2, 0).decode_float(0),
+			factor, 0.01, "linear depth off-axis ray factor")
+	rd.free_rid(raw2)
+	rd.free_rid(linear2)
+	# Full chain: raw depth -> linear -> apply, scene grey 0.5.
+	# Sky case composites the sky-view zenith; 10 km geometry
+	# composites the aerial fixture colour.
+	var scene_data := PackedByteArray()
+	scene_data.resize(8)
+	scene_data.encode_half(0, 0.5)
+	scene_data.encode_half(2, 0.5)
+	scene_data.encode_half(4, 0.5)
+	scene_data.encode_half(6, 1.0)
+	var scene := TorkRdCommon.make_texture(rd, 1, 1, half, scene_data)
+	var work := TorkRdCommon.make_texture(rd, 1, 1, half)
+	var chain_cases := [
+		[0.0, Vector3.UP, Vector3(0, 0, -1),
+				Vector3(0.07878821, 0.1609063, 0.35576013),
+				"sky chain"],
+		[raw_of.call(10000.0), Vector3(0, 0, 1), Vector3.UP,
+				Vector3(0.5464244, 0.59296906, 0.70367634),
+				"aerial chain"],
+	]
+	for chain_case in chain_cases:
+		var raw_tex := TorkRdCommon.make_texture(rd, 1, 1,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT,
+				PackedFloat32Array([chain_case[0]]).to_byte_array())
+		var linear_tex := TorkRdCommon.make_texture(rd, 1, 1,
+				RenderingDevice.DATA_FORMAT_R32_SFLOAT)
+		var linear_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, raw_tex),
+			TorkRdCommon.uniform(1,
+					RenderingDevice.UNIFORM_TYPE_IMAGE, linear_tex),
+		], linear_shader, 0)
+		TorkRdCommon.dispatch(rd, linear_pipeline, linear_set,
+				Vector3i.ONE, PackedFloat32Array([
+					1.0, 1.0, near_m, far_m, 0.7673, 1.0,
+					0.000001, 0.0]).to_byte_array(), true)
+		rd.free_rid(linear_set)
+		var apply_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, scene),
+			TorkRdCommon.uniform(1,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, sky),
+			TorkRdCommon.uniform(2,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, linear_tex),
+			TorkRdCommon.uniform(3,
+					RenderingDevice.UNIFORM_TYPE_IMAGE, work),
+			TorkRdCommon.uniform(4,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, trans),
+			TorkRdCommon.uniform(5,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, multi),
+		], atmo_shader, 0)
+		TorkRdCommon.dispatch(rd, atmo_pipeline, apply_set,
+				Vector3i.ONE,
+				_atmo_push(Vector2i.ONE, 2.0, chain_case[1],
+						chain_case[2]), true)
+		rd.free_rid(apply_set)
+		rd.free_rid(raw_tex)
+		rd.free_rid(linear_tex)
+		var colour := _texel_half(rd.texture_get_data(work, 0), 1, 0, 0)
+		var expected: Vector3 = chain_case[3]
+		_close(report, colour.x, expected.x, 0.01,
+				"atmo %s r" % chain_case[4])
+		_close(report, colour.y, expected.y, 0.01,
+				"atmo %s g" % chain_case[4])
+		_close(report, colour.z, expected.z, 0.01,
+				"atmo %s b" % chain_case[4])
+	# Vertical orientation: top row of a sky frame looks up
+	# (darker zenith blue), bottom row looks down toward the
+	# horizon/ground (brighter). Guards the ndc.y flip.
+	var sky_depth := TorkRdCommon.make_texture(rd, 1, 2,
+			RenderingDevice.DATA_FORMAT_R32_SFLOAT,
+			PackedFloat32Array([0.0, 0.0]).to_byte_array())
+	var sky_scene_data := PackedByteArray()
+	sky_scene_data.resize(16)
+	var sky_scene := TorkRdCommon.make_texture(rd, 1, 2, half,
+			sky_scene_data)
+	var sky_work := TorkRdCommon.make_texture(rd, 1, 2, half)
+	var flip_set := rd.uniform_set_create([
+		TorkRdCommon.uniform(0,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, sky_scene),
+		TorkRdCommon.uniform(1,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, sky),
+		TorkRdCommon.uniform(2,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, sky_depth),
+		TorkRdCommon.uniform(3,
+				RenderingDevice.UNIFORM_TYPE_IMAGE, sky_work),
+		TorkRdCommon.uniform(4,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, trans),
+		TorkRdCommon.uniform(5,
+				RenderingDevice.UNIFORM_TYPE_TEXTURE, multi),
+	], atmo_shader, 0)
+	TorkRdCommon.dispatch(rd, atmo_pipeline, flip_set, Vector3i.ONE,
+			_atmo_push(Vector2i(1, 2), 2.0, Vector3(0, 0, -1),
+					Vector3.UP), true)
+	rd.free_rid(flip_set)
+	var flip_data := rd.texture_get_data(sky_work, 0)
+	var top := _texel_half(flip_data, 1, 0, 0)
+	var bottom := _texel_half(flip_data, 1, 0, 1)
+	_check(report, top.z < bottom.z,
+			"atmo sky vertical orientation top=%s bottom=%s"
+				% [top, bottom])
+	report["atmo_composite_ok"] = \
+			(report["failures"] as Array).size() == failures_before
+	for rid in [dummy, trans, multi, sky, scene, work,
+			sky_depth, sky_scene, sky_work,
+			atmo_pipeline, linear_pipeline,
+			atmo_shader, linear_shader]:
+		TorkRdCommon.free_rid(rd, rid)
+
+
+## Sorted-alpha ground truth for the MLAB A/B (front-to-back).
+static func _sorted_reference(fragments: Array,
+		background: Vector3) -> Vector3:
+	var sorted := fragments.duplicate()
+	sorted.sort_custom(func(a, b): return a[0] < b[0])
+	var out := Vector3.ZERO
+	var transmittance := 1.0
+	for f in sorted:
+		out += (f[2] as Vector3) * float(f[1]) * transmittance
+		transmittance *= 1.0 - float(f[1])
+	return out + background * transmittance
+
+
+## MLAB GPU pass vs CPU fixture + sorted-alpha A/B: pixel 0
+## three layers (exact), pixel 1 empty (background), pixel 2
+## single layer (exact), pixel 3 eight layers (bounded
+## approximation vs the locked CPU fixture). A shuffled
+## re-dispatch must composite identically (order-free).
+static func _test_mlab(rd: RenderingDevice,
+		report: Dictionary) -> void:
+	var failures_before: int = (report["failures"] as Array).size()
+	var shader := TorkRdCommon.compile_compute(rd,
+			"res://shaders/mlab_oit.glsl")
+	_check(report, shader.is_valid(), "mlab shader compile")
+	if not shader.is_valid():
+		return
+	var pipeline := rd.compute_pipeline_create(shader)
+	var half := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+	var width := 4
+	var backgrounds := [
+		Vector3(0.9, 0.85, 0.8), Vector3(0.2, 0.4, 0.6),
+		Vector3(0.0, 0.0, 1.0), Vector3(0.6, 0.75, 0.9),
+	]
+	# Per-pixel fragment lists: [depth, alpha, colour].
+	var eight: Array = []
+	for i in 8:
+		eight.append([2.0 + i * 1.7, 0.25,
+				Vector3(0.1 + 0.08 * i, 0.7, 0.15)])
+	var pixel_fragments := [
+		[[2.0, 0.4, Vector3(1.0, 0.2, 0.1)],
+			[6.0, 0.6, Vector3(0.1, 0.9, 0.3)],
+			[20.0, 0.3, Vector3(0.2, 0.3, 1.0)]],
+		[],
+		[[5.0, 0.5, Vector3(1.0, 0.0, 0.0)]],
+		eight,
+	]
+	var run_mlab := func(order: Array) -> Array:
+		var records := PackedFloat32Array()
+		for entry in order:
+			var px: int = entry[0]
+			var f: Array = entry[1]
+			var c: Vector3 = f[2]
+			records.append_array(PackedFloat32Array([
+					float(px), 0.0, float(f[0]), float(f[1]),
+					c.x, c.y, c.z, 0.0]))
+		var count := order.size()
+		var frag_buf := rd.storage_buffer_create(
+				maxi(count, 1) * 32, records.to_byte_array())
+		var moment_buf := rd.storage_buffer_create(width * 24)
+		var accum_buf := rd.storage_buffer_create(width * 12)
+		var bg_data := PackedByteArray()
+		bg_data.resize(width * 8)
+		for px in width:
+			bg_data.encode_half(px * 8, backgrounds[px].x)
+			bg_data.encode_half(px * 8 + 2, backgrounds[px].y)
+			bg_data.encode_half(px * 8 + 4, backgrounds[px].z)
+			bg_data.encode_half(px * 8 + 6, 1.0)
+		var bg_tex := TorkRdCommon.make_texture(rd, width, 1,
+				half, bg_data)
+		var work := TorkRdCommon.make_texture(rd, width, 1, half)
+		var uniform_set := rd.uniform_set_create([
+			TorkRdCommon.uniform(0,
+					RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+					frag_buf),
+			TorkRdCommon.uniform(1,
+					RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+					moment_buf),
+			TorkRdCommon.uniform(2,
+					RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,
+					accum_buf),
+			TorkRdCommon.uniform(3,
+					RenderingDevice.UNIFORM_TYPE_TEXTURE, bg_tex),
+			TorkRdCommon.uniform(4,
+					RenderingDevice.UNIFORM_TYPE_IMAGE, work),
+		], shader, 0)
+		for mode in 4:
+			var push := PackedFloat32Array([
+				float(width), 1.0, float(mode), float(count),
+				0.1, 1000.0, 0.0, 0.0,
+			]).to_byte_array()
+			TorkRdCommon.dispatch(rd, pipeline, uniform_set,
+					Vector3i.ONE, push, true)
+		var data := rd.texture_get_data(work, 0)
+		var colours: Array = []
+		for px in width:
+			colours.append(_texel_half(data, width, px, 0))
+		for rid in [uniform_set, frag_buf, moment_buf,
+				accum_buf, bg_tex, work]:
+			TorkRdCommon.free_rid(rd, rid)
+		return colours
+	var order: Array = []
+	for px in width:
+		for f in pixel_fragments[px]:
+			order.append([px, f])
+	var colours: Array = run_mlab.call(order)
+	var max_sorted_diff := 0.0
+	for px in width:
+		var expected := _sorted_reference(
+				pixel_fragments[px], backgrounds[px])
+		var got: Vector3 = colours[px]
+		var diff := maxf(absf(got.x - expected.x),
+				maxf(absf(got.y - expected.y),
+						absf(got.z - expected.z)))
+		max_sorted_diff = maxf(max_sorted_diff, diff)
+		# Exact at <= 3 layers; the 8-layer pixel is the
+		# bounded moment approximation (CPU test bound 0.06).
+		var tol := 0.01 if px < 3 else 0.06
+		_check(report, diff <= tol,
+				"mlab pixel %d vs sorted diff=%f got=%s want=%s"
+					% [px, diff, got, expected])
+	# 8-layer pixel vs the locked CPU fixture (f64 quadrature
+	# in frame_composite_mlab_gpu.rs; GPU f32 + fixed-point
+	# tolerance 0.02).
+	var fixture8 := Vector3(0.27614227, 0.6654984, 0.21661887)
+	var got8: Vector3 = colours[3]
+	_close(report, got8.x, fixture8.x, 0.02, "mlab 8-layer cpu r")
+	_close(report, got8.y, fixture8.y, 0.02, "mlab 8-layer cpu g")
+	_close(report, got8.z, fixture8.z, 0.02, "mlab 8-layer cpu b")
+	# Order independence: reversed fragment order, identical
+	# composite (fixed-point integer atomics are exact).
+	var shuffled := order.duplicate()
+	shuffled.reverse()
+	var colours2: Array = run_mlab.call(shuffled)
+	for px in width:
+		var a: Vector3 = colours[px]
+		var b: Vector3 = colours2[px]
+		_check(report, a.distance_to(b) < 0.002,
+				"mlab order independence pixel %d %s vs %s"
+					% [px, a, b])
+	report["mlab_max_sorted_diff"] = max_sorted_diff
+	report["mlab_ok"] = \
+			(report["failures"] as Array).size() == failures_before
+	TorkRdCommon.free_rid(rd, pipeline)
+	TorkRdCommon.free_rid(rd, shader)

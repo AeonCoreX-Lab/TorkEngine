@@ -44,6 +44,23 @@ func _ready() -> void:
 		_effect.enable_ssgi = false
 	_effect.enable_postfx = true
 	_effect.enable_atmosphere = true
+	# MLAB optional tier demo: a translucent stack registered
+	# as screen-space fragments over the frame centre. Off in
+	# real projects unless the transparent set registers here
+	# instead of drawing through sorted alpha.
+	_effect.enable_mlab = true
+	var mlab_packed := PackedByteArray()
+	var mlab_count := 0
+	for layer in [[6.0, 0.35, Color(1.0, 0.4, 0.2)],
+			[10.0, 0.45, Color(0.2, 0.6, 1.0)],
+			[16.0, 0.3, Color(0.3, 1.0, 0.5)]]:
+		for y in range(150, 210):
+			for x in range(270, 370):
+				mlab_packed.append_array(
+						_effect.pack_mlab_fragment(x, y,
+								layer[0], layer[1], layer[2]))
+				mlab_count += 1
+	_effect.register_mlab_fragments(mlab_packed, mlab_count)
 	_register_gi_mesh()
 	_effect.enable_upscale_fsr = true
 	if _selftest:
@@ -241,6 +258,10 @@ func _report_brixel() -> void:
 	print("ATMO_SELFTEST builds=%d trans_zenith=%f,%f,%f sky_zenith=%f,%f,%f sky_mean=%f" % [
 			atmo["builds"], trans_zenith.x, trans_zenith.y, trans_zenith.z,
 			sky_zenith.x, sky_zenith.y, sky_zenith.z, atmo["sky_mean"]])
+	var mlab: Dictionary = _effect.get_mlab_stats()
+	print("MLAB_HARNESS fragments=%d overflow=%d dispatches=%d composites=%d" % [
+			mlab["fragments"], mlab["overflow"],
+			mlab["dispatches"], atmo["composites"]])
 	# Chunk-3 wiring (PSO cache, texture streaming, VAT/impostor
 	# baking, mip feedback): dispatch + readback assertions.
 	var rd := RenderingServer.get_rendering_device()
@@ -265,6 +286,15 @@ func _report_brixel() -> void:
 		# can fail on it independently.
 		print("CHUNK2_SELFTEST ok=%s failures=%s" % [
 				str(report["ok"]), str(report["failures"])])
+		# Chunk-D wiring (atmosphere frame composite chain +
+		# MLAB GPU pass vs CPU fixture / sorted A/B) asserted
+		# inside the same self-test run.
+		print("CHUNK_D_SELFTEST ok=%s atmo_composite=%s mlab=%s mlab_sorted_diff=%f failures=%s" % [
+				str(report["ok"]),
+				str(report.get("atmo_composite_ok", false)),
+				str(report.get("mlab_ok", false)),
+				float(report.get("mlab_max_sorted_diff", -1.0)),
+				str(report["failures"])])
 		print("IMPOSTOR_SUBMIT_SELFTEST instances=%d draw_calls=%d"
 				% [int(report.get(
 					"impostor_submit_instances", -1)),
