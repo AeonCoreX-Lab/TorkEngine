@@ -180,8 +180,8 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. The registry holds **91 modules:
-87 integrated** (real implementation in this repo, tests passing),
+and default state. The registry holds **92 modules:
+88 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
 (Intel XeSS).
@@ -189,7 +189,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Category | Modules | Integrated | Representative entries |
 | --- | ---: | ---: | --- |
 | Core runtime & data | 14 | 14 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
-| Rendering & GPU | 16 | 15 | GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
+| Rendering & GPU | 17 | 16 | BufferedVRAM ECS-GPU mirror, GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
 | World, terrain & procedural | 11 | 10 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), terrain sculpt/paint with undo, procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
 | Physics, fluids & destruction | 11 | 11 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction |
 | Character, animation & traversal | 9 | 9 | ozz-animation pipeline, learned motion matching, IK retargeting, quadruped locomotion, camera rig, parkour/grapple, qinggong, martial combat timing, kinesthetic combat |

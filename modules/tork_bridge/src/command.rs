@@ -11,6 +11,7 @@
 //! | `SpawnBatch` | handles + archetype ids + packed initial transforms |
 //! | `DespawnBatch` | handles |
 //! | `AudioEventBatch` | [`AudioEvent`] records |
+//! | `BufferUploadBatch` | [`BufferUpload`] records + byte arena |
 //!
 //! Offsets are element offsets into the arena for that kind, counted
 //! in entities/events (not floats). The same header layout is exposed
@@ -29,6 +30,9 @@ pub enum CommandKind {
     SpawnBatch = 1,
     DespawnBatch = 2,
     AudioEventBatch = 3,
+    /// GPU buffer upload ranges (BufferedVRAM mirror dirty ranges).
+    /// Appended after the original kinds; existing values unchanged.
+    BufferUploadBatch = 4,
 }
 
 impl CommandKind {
@@ -38,6 +42,7 @@ impl CommandKind {
             1 => Some(CommandKind::SpawnBatch),
             2 => Some(CommandKind::DespawnBatch),
             3 => Some(CommandKind::AudioEventBatch),
+            4 => Some(CommandKind::BufferUploadBatch),
             _ => None,
         }
     }
@@ -83,6 +88,25 @@ impl AudioEvent {
     }
 }
 
+/// One GPU buffer upload range in a `BufferUploadBatch`.
+/// `#[repr(C)]`, 16 bytes. The payload bytes live in the command
+/// buffer's upload byte arena at `src_offset..src_offset + len`;
+/// the consumer copies them into GPU buffer `buffer_id` at
+/// `dst_offset` (e.g. RenderingDevice `buffer_update`). The bridge
+/// transports ranges; it does not own or validate the GPU buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub struct BufferUpload {
+    /// Caller-assigned GPU buffer identity (mirror/buffer id).
+    pub buffer_id: u32,
+    /// Byte offset inside the destination GPU buffer.
+    pub dst_offset: u32,
+    /// Byte offset inside the upload byte arena.
+    pub src_offset: u32,
+    /// Payload length in bytes.
+    pub len: u32,
+}
+
 /// A borrowed, decoded view of one batch command. Slices point into
 /// the command buffer's arenas and are valid until the buffer is
 /// cleared or mutated.
@@ -106,6 +130,12 @@ pub enum CommandView<'a> {
     AudioEventBatch {
         events: &'a [AudioEvent],
     },
+    BufferUploadBatch {
+        uploads: &'a [BufferUpload],
+        /// Whole upload byte arena; each record's `src_offset`
+        /// indexes into this slice.
+        bytes: &'a [u8],
+    },
 }
 
 impl<'a> CommandView<'a> {
@@ -115,6 +145,7 @@ impl<'a> CommandView<'a> {
             CommandView::SpawnBatch { .. } => CommandKind::SpawnBatch,
             CommandView::DespawnBatch { .. } => CommandKind::DespawnBatch,
             CommandView::AudioEventBatch { .. } => CommandKind::AudioEventBatch,
+            CommandView::BufferUploadBatch { .. } => CommandKind::BufferUploadBatch,
         }
     }
 
@@ -125,6 +156,28 @@ impl<'a> CommandView<'a> {
             CommandView::SpawnBatch { handles, .. } => handles.len(),
             CommandView::DespawnBatch { handles } => handles.len(),
             CommandView::AudioEventBatch { events } => events.len(),
+            CommandView::BufferUploadBatch { uploads, .. } => uploads.len(),
+        }
+    }
+
+    /// Payload bytes of upload record `i` (upload batches only).
+    pub fn upload_bytes_at(&self, i: usize) -> Option<&'a [u8]> {
+        match self {
+            CommandView::BufferUploadBatch { uploads, bytes } => {
+                let u = uploads.get(i)?;
+                bytes.get(u.src_offset as usize..(u.src_offset as usize).checked_add(u.len as usize)?)
+            }
+            _ => None,
+        }
+    }
+
+    /// Total payload bytes in this batch (upload batches only).
+    pub fn upload_byte_count(&self) -> usize {
+        match self {
+            CommandView::BufferUploadBatch { uploads, .. } => {
+                uploads.iter().map(|u| u.len as usize).sum()
+            }
+            _ => 0,
         }
     }
 

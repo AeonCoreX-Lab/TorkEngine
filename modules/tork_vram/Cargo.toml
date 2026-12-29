@@ -1,0 +1,13 @@
+[package]
+name = "tork_vram"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "BufferedVRAM ECS-to-GPU mirror for TorkEngine: CPU staging buffer with per-slot dirty-range tracking, double/triple buffering with fence gating, budgeted upload plans, ECS column sync and tork_bridge upload batches (own Rust implementation)"
+
+[dependencies]
+tork_ecs_core = { path = "../tork_ecs/crates/tork_ecs_core" }
+tork_bridge = { path = "../tork_bridge" }
+
+[profile.release]
+opt-level = 3

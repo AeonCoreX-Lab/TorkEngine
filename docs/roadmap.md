@@ -819,17 +819,20 @@ until the registry and a real-device run say so.
   SPH/hair (all three) -> already integrated or queued above.
 
 ### New items (genuinely not in the roadmap before)
-1. **BufferedVRAM ECS<->GPU mirror** (RavEngine) — queued.
-   ECS component data that the GPU consumes every frame
-   (transforms, instance data, skinning palettes) mirrored
-   into GPU buffers with per-chunk dirty tracking, so only
-   changed ranges upload, batched through the one FFI bridge
-   (`tork_bridge`) into RenderingDevice buffers. This is the
-   data path the GPU-driven cull/indirect-draw item feeds
-   from; without it, culling is GPU-side but uploads stay
-   CPU-per-object. Own implementation in the ECS/bridge layer;
-   zero per-frame heap allocation and measured upload bytes/
-   frame-time before any performance claim.
+1. **BufferedVRAM ECS<->GPU mirror** (RavEngine) — done (CPU
+   staging/planning/transport layer): `modules/tork_vram`
+   (13 tests). ECS component data that the GPU consumes every
+   frame (transforms, instance data, skinning palettes)
+   mirrored with per-slot coalesced dirty ranges, double/triple
+   buffering with fence gating, budgeted upload plans, ECS
+   column sync, batched through the one FFI bridge
+   (`tork_bridge` `BufferUploadBatch`, 12 tests) for the
+   RenderingDevice consumer. Measured: 100k instances, 1%
+   moving = 126,933 upload bytes/frame vs 6.4 MB full (50.4x
+   less; per-slot two-frame lag included). This is the data
+   path the GPU-driven cull/indirect-draw item feeds from.
+   Remaining: RenderingDevice consumer wiring and real-GPU
+   frame-time measurement — no GPU claim until then.
 2. **Order-independent transparency tier (MLAB-style)**
    (RavEngine) — queued, optional tier. Moment-based layered
    transparency for foliage/water/glass-heavy scenes where
@@ -851,13 +854,19 @@ until the registry and a real-device run say so.
    plugin, not a second editor.
 
 ### Implement queue (in order)
-1. BufferedVRAM mirror (new item 1) — unblocks GPU cull data.
+1. BufferedVRAM mirror (new item 1) — done in `tork_vram`;
+   RenderingDevice consumer + real-GPU measurement remain.
 2. GPU-driven cull + depth pyramid + indirect dispatch
    (merged item) on RenderingDevice, real-GPU measured.
 3. `tork_gpu` resource-state/binding-by-frequency hardening +
    validation-clean CI gate (merged item).
 4. Explicit task graph over `tork_tasks` for ECS/render/audio
-   (merged item).
+   (merged item) — done: `FrameGraph` in `modules/tork_tasks`
+   (23 tests): named nodes in ECS/render/audio priority pools,
+   resource read/write conflict edges, deterministic plan
+   (waves, critical path), cycle paths by name, deterministic
+   inline execution. Profiling integration with the editor
+   remains.
 5. GI runtime tier choice with the `tork_gi` GPU port
    (merged item) — tiers implemented (cascade + brixel
    radiance-cache + SSGI, lavapipe-proven); remaining is

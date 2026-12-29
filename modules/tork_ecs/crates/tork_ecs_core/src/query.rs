@@ -95,6 +95,41 @@ impl World {
         });
     }
 
+    /// Visit every entity carrying `A`, in archetype/chunk/row
+    /// order, with the row's changed tick. This is the column-scan
+    /// path GPU mirrors (`tork_vram`) sync from: contiguous columns,
+    /// no per-entity location lookup, no sorting or allocation.
+    /// Order is deterministic for a given spawn/despawn history but
+    /// is *not* sorted by entity id.
+    pub fn visit_component<A: Component>(
+        &mut self,
+        mut f: impl FnMut(Entity, &A, u64),
+    ) {
+        let a_id = self.register::<A>();
+        for archetype in &self.archetypes {
+            if !archetype.has(a_id) {
+                continue;
+            }
+            for chunk in &archetype.chunks {
+                let col = chunk.column::<A>(a_id).unwrap();
+                for (row, entity) in chunk.entities.iter().enumerate() {
+                    f(*entity, &col.values[row], col.changed[row]);
+                }
+            }
+        }
+    }
+
+    /// Number of entities carrying `A` (column lengths summed).
+    pub fn component_count<A: Component>(&mut self) -> usize {
+        let a_id = self.register::<A>();
+        self.archetypes
+            .iter()
+            .filter(|arch| arch.has(a_id))
+            .flat_map(|arch| arch.chunks.iter())
+            .map(|chunk| chunk.entities.len())
+            .sum()
+    }
+
     /// Iterate entities whose `A` changed after `since_tick`.
     pub fn for_each_changed<A: Component>(
         &mut self,

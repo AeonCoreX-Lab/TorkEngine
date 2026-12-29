@@ -5,8 +5,10 @@
 //! batching layer between engine systems and those backends:
 //!
 //! * Producers queue **whole system batches** into a
-//!   [`CommandBuffer`]: transform updates, spawn/despawn sets, and
-//!   audio events, each as one command over contiguous arenas.
+//!   [`CommandBuffer`]: transform updates, spawn/despawn sets,
+//!   audio events, and GPU buffer-upload ranges (the BufferedVRAM
+//!   dirty-range path from `tork_vram`), each as one command over
+//!   contiguous arenas.
 //! * Transforms pack into one flat `f32` array (position +
 //!   quaternion + scale, stride 10) a C/C++ backend can consume
 //!   directly — see [`Transform`].
@@ -48,7 +50,9 @@ pub mod upload;
 
 pub use bridge::{BatchView, Bridge, FrameSummary, FRAME_HISTORY};
 pub use buffer::{ArenaCapacities, BufferCapacities, CommandBuffer};
-pub use command::{AudioEvent, BridgeError, CommandHeader, CommandKind, CommandView};
+pub use command::{
+    AudioEvent, BridgeError, BufferUpload, CommandHeader, CommandKind, CommandView,
+};
 pub use handle::{Handle, HandleAllocator};
 pub use ring::RingBuffer;
 pub use transform::{pack_transforms, pack_transforms_append, packed_count, Transform};

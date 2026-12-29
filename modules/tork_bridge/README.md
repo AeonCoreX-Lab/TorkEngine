@@ -17,7 +17,10 @@ it.
 - **Batched command buffer** (`src/buffer.rs`): producers append
  batch commands — `TransformBatch`, `SpawnBatch` (handles +
  archetype ids + initial transforms), `DespawnBatch`,
- `AudioEventBatch` — each recorded as a small header
+ `AudioEventBatch`, `BufferUploadBatch` (GPU buffer dirty-range
+ uploads from the `tork_vram` BufferedVRAM mirror: records of
+ `(buffer_id, dst_offset, src_offset, len)` over a byte arena)
+ — each recorded as a small header
  `(kind, offset, count)` over contiguous arenas.
 - **Contiguous transform packing** (`src/transform.rs`): position +
  quaternion (xyzw) + scale as one flat `f32` array, stride 10
@@ -48,7 +51,8 @@ it.
 - **C ABI** (`src/ffi.rs`, header `include/tork_bridge.h`):
  `tork_bridge_create/destroy`, `tork_bridge_alloc_handle`,
  `free_handle`, `handle_is_alive`, `push_transforms`,
- `push_spawns`, `push_despawns`, `push_audio`, and the single
+ `push_spawns`, `push_despawns`, `push_audio`, `push_uploads`
+ (plus `tork_bridge_create_ex` for upload arena sizing), and the single
  crossing `tork_bridge_submit(bridge, callback, user_data)` whose
  callback receives a `TorkBatchView` of raw arena pointers.
  Null pointers and over-capacity batches return status codes;
@@ -80,11 +84,12 @@ Pointers inside `TorkBatchView` are valid only during the callback.
 
 ## Tests and bench
 
-- 8 integration tests (`tests/bridge.rs`): generational-handle
+- 12 integration tests (`tests/bridge.rs`): generational-handle
  staleness, packing layout/roundtrip, ring wrap/evict, all four
  batch kinds decoded in order, length-mismatch and capacity errors
  queue nothing, capacities/pointer flat across 30 frames, bounded
- frame history, and the C ABI end-to-end (exactly one callback per
+ frame history, buffer-upload batch decode/validation/C ABI
+ roundtrip, and the C ABI end-to-end (exactly one callback per
  submit, stale-handle and null/capacity guards).
 - The header + ABI were also verified from a real C program
  (gcc, linked against the built library): push transforms + audio,

@@ -23,6 +23,19 @@ ideas are reimplemented here from scratch, under MIT.
  cycle-checked at submit (nothing runs if cyclic). A panicked
  node still releases its dependents. `submit_after(&[handles])`
  covers ad-hoc dependencies.
+- **Explicit frame DAG** (`src/dag.rs`): `FrameGraph` declares
+ one frame's ECS/render/audio work as named nodes in priority
+ pools (pool base priority + optional pin; effective priority
+ is `max(node, pool)`), with explicit `depends_on` edges plus
+ resource `reads`/`writes` declarations that derive conflict
+ edges in declaration order. Validation reports duplicate
+ names, self-dependencies, unknown pools and cycles as the
+ actual cycle path by name — before anything runs. The
+ `GraphPlan` is deterministic (priority, cost-to-sink, name —
+ never insertion order) with parallel waves, critical path at
+ declared costs and per-pool totals. `run_inline` executes in
+ exact plan order on the calling thread for deterministic
+ simulation/replay.
 - **Helping waits.** `TaskHandle::wait` executes queued work
  while waiting, so nested submit-and-wait is deadlock-free on
  even a single worker (tested).
@@ -34,7 +47,7 @@ ideas are reimplemented here from scratch, under MIT.
  boundary, reported via the handle, and never kill a worker.
 - **Stats**: submitted / completed / panicked / stolen.
 
-## Tests (13, all passing)
+## Tests (23, all passing)
 
 2,000-task completion + stats, gated priority ordering,
 main-pinned tasks waiting for the pump and running on the main
@@ -45,7 +58,13 @@ order (diamond), cycle rejection with nothing running,
 `submit_after` ordering, nested submit-and-wait on one worker,
 panic capture + dependent release, `parallel_for` exactly-once
 coverage, deterministic `parallel_reduce` across 1/2/4 workers,
-submit-after-shutdown panics.
+submit-after-shutdown panics. Plus 10 frame-DAG tests
+(`tests/dag.rs`): deterministic pool-aware plan with critical
+path, insertion-order independence, cycle reported by name with
+nothing running, declaration validation, dependency-respecting
+submission over 20 runs, inline execution in exact plan order,
+inline panic recording, pool pin to main thread, read/read
+non-serialisation vs write conflicts, empty graph.
 
 ## Bench (this VM: AMD EPYC, 1.5 shared CPUs, 4 workers)
 

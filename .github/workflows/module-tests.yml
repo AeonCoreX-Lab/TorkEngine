@@ -28,6 +28,8 @@ jobs:
           - tork_session
           - tork_modules
           - tork_bridge
+          - tork_vram
+          - tork_tasks
           - tork_hiz
           - tork_postfx
           - tork_vehicle

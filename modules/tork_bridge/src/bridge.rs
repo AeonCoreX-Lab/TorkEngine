@@ -20,6 +20,10 @@ pub struct FrameSummary {
     pub spawns: u32,
     pub despawns: u32,
     pub audio_events: u32,
+    /// Buffer-upload records submitted this frame (appended field).
+    pub uploads: u32,
+    /// Buffer-upload payload bytes submitted this frame.
+    pub upload_bytes: u32,
 }
 
 /// Borrowed view of one submitted frame: every arena, ready to walk.
@@ -45,6 +49,12 @@ impl<'a> BatchView<'a> {
     }
     pub fn audio_event_count(&self) -> usize {
         self.buffer.audio_event_count()
+    }
+    pub fn upload_count(&self) -> usize {
+        self.buffer.upload_count()
+    }
+    pub fn upload_byte_count(&self) -> usize {
+        self.buffer.upload_byte_count()
     }
     /// Decoded batches in queue order.
     pub fn commands(&self) -> impl Iterator<Item = CommandView<'a>> + 'a {
@@ -141,6 +151,8 @@ impl Bridge {
             spawns: self.buffer.spawn_count() as u32,
             despawns: self.buffer.despawn_count() as u32,
             audio_events: self.buffer.audio_event_count() as u32,
+            uploads: self.buffer.upload_count() as u32,
+            upload_bytes: self.buffer.upload_byte_count() as u32,
         };
         sink(BatchView { buffer: &self.buffer, frame: self.frame });
         self.buffer.clear();

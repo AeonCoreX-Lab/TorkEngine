@@ -29,6 +29,19 @@ TorkEngine 0.x releases are pre-releases. See
   against the CPU reference in CI (`INSTANCING_SELFTEST`);
   CPU Vulkan wiring/data proof, not real-GPU performance
   proof, and no demo scene consumes the indirect buffer yet.
+- BufferedVRAM ECS-to-GPU mirror (`modules/tork_vram`, 13 tests):
+  CPU staging with per-slot coalesced dirty ranges, double/triple
+  buffering with fence gating, budgeted upload plans, ECS column
+  sync, and upload batches through `tork_bridge`
+  (`BufferUploadBatch` command + C ABI `tork_bridge_push_uploads`).
+  Bench: 100k instances, 1% moving = 126,933 upload bytes/frame
+  vs 6.4 MB full. RenderingDevice consumer wiring and real-GPU
+  measurement remain queued; no GPU performance claim yet.
+- Explicit frame task DAG (`tork_tasks::FrameGraph`, 23 tests
+  total): named ECS/render/audio priority-pool nodes, resource
+  read/write conflict edges, deterministic plan (parallel waves,
+  critical path), cycle detection reported by node name, and a
+  deterministic inline execution mode.
 
 - Foliage/Hi-Z/particle/deform GPU pass proof: per-pass
   readback statistics (`debug_read_sim_stats`) asserted on

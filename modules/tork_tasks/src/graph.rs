@@ -9,7 +9,7 @@
 
 use crate::completion::Completion;
 use crate::handle::TaskPanicked;
-use crate::priority::Priority;
+use crate::priority::{Pin, Priority};
 use crate::queue::Job;
 use crate::scheduler::Scheduler;
 use std::fmt;
@@ -39,6 +39,7 @@ impl std::error::Error for GraphError {}
 
 struct Node {
     priority: Priority,
+    pin: Option<Pin>,
     job: Option<Job>,
     dependents: Vec<usize>,
     indegree: usize,
@@ -61,10 +62,23 @@ impl TaskGraph {
         let id = NodeId(self.nodes.len());
         self.nodes.push(Node {
             priority,
+            pin: None,
             job: Some(Box::new(f)),
             dependents: Vec::new(),
             indegree: 0,
         });
+        id
+    }
+
+    /// Like [`TaskGraph::add`], but the node only runs on the
+    /// pinned thread (never stolen). `Pin::Main` nodes run when
+    /// the main thread pumps or helps in `wait`.
+    pub fn add_pinned<F>(&mut self, pin: Pin, priority: Priority, f: F) -> NodeId
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let id = self.add(priority, f);
+        self.nodes[id.0].pin = Some(pin);
         id
     }
 
@@ -122,6 +136,7 @@ impl TaskGraph {
 
         struct Runtime {
             priority: Priority,
+            pin: Option<Pin>,
             job: Mutex<Option<Job>>,
             dependents: Vec<usize>,
             remaining: AtomicUsize,
@@ -158,7 +173,7 @@ impl TaskGraph {
             }));
             shared
                 .scheduler
-                .enqueue_wrapped(node.priority, None, job, cell);
+                .enqueue_wrapped(node.priority, node.pin, job, cell);
         }
 
         let shared = Arc::new(Shared {
@@ -167,6 +182,7 @@ impl TaskGraph {
                 .into_iter()
                 .map(|n| Runtime {
                     priority: n.priority,
+                    pin: n.pin,
                     job: Mutex::new(n.job),
                     dependents: n.dependents,
                     remaining: AtomicUsize::new(n.indegree),

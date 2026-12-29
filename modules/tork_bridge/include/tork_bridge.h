@@ -38,7 +38,8 @@ enum {
     TORK_COMMAND_TRANSFORM_BATCH = 0,
     TORK_COMMAND_SPAWN_BATCH = 1,
     TORK_COMMAND_DESPAWN_BATCH = 2,
-    TORK_COMMAND_AUDIO_EVENT_BATCH = 3
+    TORK_COMMAND_AUDIO_EVENT_BATCH = 3,
+    TORK_COMMAND_BUFFER_UPLOAD_BATCH = 4 /* appended, never renumber */
 };
 
 typedef struct {
@@ -62,6 +63,13 @@ typedef struct {
 } TorkAudioEvent;
 
 typedef struct {
+    uint32_t buffer_id;  /* caller-assigned GPU buffer identity */
+    uint32_t dst_offset; /* byte offset in the GPU buffer */
+    uint32_t src_offset; /* byte offset in the upload byte arena */
+    uint32_t len;        /* payload bytes */
+} TorkBufferUpload;
+
+typedef struct {
     uint64_t frame;
     const TorkCommandHeader *commands;
     uint32_t command_count;
@@ -76,6 +84,10 @@ typedef struct {
     uint32_t despawn_count;
     const TorkAudioEvent *audio_events;
     uint32_t audio_event_count;
+    const TorkBufferUpload *uploads; /* appended fields */
+    uint32_t upload_count;
+    const uint8_t *upload_bytes;     /* src_offset indexes here */
+    uint32_t upload_byte_count;
 } TorkBatchView;
 
 typedef struct {
@@ -85,6 +97,8 @@ typedef struct {
     uint32_t spawns;
     uint32_t despawns;
     uint32_t audio_events;
+    uint32_t uploads;      /* appended fields */
+    uint32_t upload_bytes;
 } TorkFrameSummary;
 
 typedef void (*TorkSubmitCallback)(const TorkBatchView *view, void *user_data);
@@ -97,6 +111,14 @@ TorkBridge *tork_bridge_create(uint32_t transform_capacity,
                                uint32_t despawn_capacity,
                                uint32_t audio_capacity,
                                uint32_t command_capacity);
+/* Same, with explicit buffer-upload arena capacities. */
+TorkBridge *tork_bridge_create_ex(uint32_t transform_capacity,
+                                  uint32_t spawn_capacity,
+                                  uint32_t despawn_capacity,
+                                  uint32_t audio_capacity,
+                                  uint32_t command_capacity,
+                                  uint32_t upload_capacity,
+                                  uint32_t upload_byte_capacity);
 void tork_bridge_destroy(TorkBridge *bridge);
 
 /* Generational handles, packed. alloc returns 0 on a null bridge. */
@@ -116,6 +138,11 @@ int32_t tork_bridge_push_despawns(TorkBridge *bridge,
                                   const uint64_t *handles, uint32_t count);
 int32_t tork_bridge_push_audio(TorkBridge *bridge,
                                const TorkAudioEvent *events, uint32_t count);
+/* Buffer-upload batch: records' src_offset indexes into bytes. */
+int32_t tork_bridge_push_uploads(TorkBridge *bridge,
+                                 const TorkBufferUpload *records,
+                                 uint32_t record_count,
+                                 const uint8_t *bytes, uint32_t byte_count);
 
 /* One crossing: callback receives the whole frame, then the buffer
  * is cleared for reuse (allocations kept). Null callback = discard. */

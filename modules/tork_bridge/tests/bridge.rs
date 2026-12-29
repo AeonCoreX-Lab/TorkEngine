@@ -111,6 +111,7 @@ fn batched_frame_decodes_all_kinds_in_order() {
                     assert_eq!(events[0].source, h[1]);
                 }
                 CommandView::DespawnBatch { handles } => assert_eq!(handles, &h[3..4]),
+                CommandView::BufferUploadBatch { .. } => panic!("no uploads queued here"),
             }
         }
     });
@@ -130,7 +131,7 @@ fn batched_frame_decodes_all_kinds_in_order() {
 
 #[test]
 fn length_mismatch_and_capacity_errors_queue_nothing() {
-    let caps = BufferCapacities { commands: 2, transforms: 4, spawns: 2, despawns: 2, audio_events: 2 };
+    let caps = BufferCapacities { commands: 2, transforms: 4, spawns: 2, despawns: 2, audio_events: 2, uploads: 4, upload_bytes: 256 };
     let mut bridge = Bridge::with_capacity(caps, 16);
     let h: Vec<Handle> = (0..8).map(|_| bridge.alloc_handle()).collect();
     let t: Vec<Transform> = (0..8).map(sample_transform).collect();
@@ -155,7 +156,7 @@ fn length_mismatch_and_capacity_errors_queue_nothing() {
 
 #[test]
 fn steady_state_frames_do_not_grow_capacities() {
-    let caps = BufferCapacities { commands: 8, transforms: 1024, spawns: 64, despawns: 64, audio_events: 64 };
+    let caps = BufferCapacities { commands: 8, transforms: 1024, spawns: 64, despawns: 64, audio_events: 64, uploads: 64, upload_bytes: 4096 };
     let mut bridge = Bridge::with_capacity(caps, 1024);
     let h: Vec<Handle> = (0..1024).map(|_| bridge.alloc_handle()).collect();
     let t: Vec<Transform> = (0..1024).map(sample_transform).collect();
@@ -260,4 +261,101 @@ fn c_abi_one_submit_hands_over_whole_frame() {
         tork_bridge_destroy(bridge);
         tork_bridge_destroy(std::ptr::null_mut()); // no-op, must not crash
     }
+}
+
+#[test]
+fn buffer_upload_batch_decodes_ranges_and_bytes() {
+    let mut bridge = Bridge::new();
+    let payload_a = [1u8, 2, 3, 4];
+    let payload_b = [9u8; 8];
+    bridge
+        .buffer_mut()
+        .try_push_upload_batch(7, &[(64, &payload_a), (0, &[]), (128, &payload_b)])
+        .unwrap();
+    // All-empty batch queues nothing.
+    bridge.buffer_mut().push_upload_batch(7, &[(0, &[])]).unwrap();
+    assert_eq!(bridge.buffer().command_count(), 1);
+    let summary = bridge.submit(|view| {
+        assert_eq!(view.upload_count(), 2);
+        assert_eq!(view.upload_byte_count(), 12);
+        let cmd = view.commands().next().unwrap();
+        assert_eq!(cmd.kind(), CommandKind::BufferUploadBatch);
+        assert_eq!(cmd.count(), 2);
+        assert_eq!(cmd.upload_byte_count(), 12);
+        assert_eq!(cmd.upload_bytes_at(0), Some(&payload_a[..]));
+        assert_eq!(cmd.upload_bytes_at(1), Some(&payload_b[..]));
+        if let CommandView::BufferUploadBatch { uploads, .. } = cmd {
+            assert_eq!(uploads[0].buffer_id, 7);
+            assert_eq!(uploads[0].dst_offset, 64);
+            assert_eq!(uploads[1].dst_offset, 128);
+        } else {
+            panic!("expected upload batch");
+        }
+    });
+    assert_eq!((summary.uploads, summary.upload_bytes), (2, 12));
+}
+
+#[test]
+fn buffer_upload_raw_validates_and_capacity_queues_nothing() {
+    let caps = BufferCapacities {
+        commands: 4, transforms: 0, spawns: 0, despawns: 0,
+        audio_events: 0, uploads: 1, upload_bytes: 8,
+    };
+    let mut bridge = Bridge::with_capacity(caps, 4);
+    let buf = bridge.buffer_mut();
+    let bad = [tork_bridge::BufferUpload { buffer_id: 1, dst_offset: 0, src_offset: 6, len: 4 }];
+    assert!(matches!(
+        buf.push_upload_batch_raw(&bad, &[0u8; 8]),
+        Err(BridgeError::LengthMismatch { .. })
+    ));
+    assert_eq!(buf.command_count(), 0);
+    // Two records into capacity 1: refused, nothing queued.
+    let two = [
+        tork_bridge::BufferUpload { buffer_id: 1, dst_offset: 0, src_offset: 0, len: 4 },
+        tork_bridge::BufferUpload { buffer_id: 1, dst_offset: 4, src_offset: 4, len: 4 },
+    ];
+    assert!(matches!(
+        buf.push_upload_batch_raw(&two, &[0u8; 8]),
+        Err(BridgeError::CapacityExceeded { .. })
+    ));
+    assert_eq!(buf.command_count(), 0);
+    assert_eq!(buf.upload_byte_count(), 0);
+}
+
+#[test]
+fn c_abi_push_uploads_roundtrip() {
+    let bridge = tork_bridge_create_ex(16, 4, 4, 4, 8, 16, 1024);
+    assert!(!bridge.is_null());
+    let payload = [10u8, 20, 30, 40, 50, 60];
+    let records = [
+        tork_bridge::BufferUpload { buffer_id: 3, dst_offset: 256, src_offset: 0, len: 4 },
+        tork_bridge::BufferUpload { buffer_id: 3, dst_offset: 512, src_offset: 4, len: 2 },
+    ];
+    assert_eq!(
+        tork_bridge_push_uploads(bridge, records.as_ptr(), 2, payload.as_ptr(), 6),
+        TORK_BRIDGE_OK
+    );
+    // Out-of-payload record is a length error, queues nothing.
+    let bad = [tork_bridge::BufferUpload { buffer_id: 3, dst_offset: 0, src_offset: 5, len: 4 }];
+    assert_eq!(
+        tork_bridge_push_uploads(bridge, bad.as_ptr(), 1, payload.as_ptr(), 6),
+        TORK_BRIDGE_ERR_LENGTH
+    );
+    assert_eq!(tork_bridge_command_count(bridge), 1);
+    assert_eq!(tork_bridge_submit(bridge, None, std::ptr::null_mut()), TORK_BRIDGE_OK);
+    let mut summary = tork_bridge::FrameSummary::default();
+    assert_eq!(tork_bridge_last_frame(bridge, &mut summary), TORK_BRIDGE_OK);
+    assert_eq!((summary.uploads, summary.upload_bytes), (2, 6));
+    tork_bridge_destroy(bridge);
+}
+
+#[test]
+fn c_abi_layout_sizes_match_header() {
+    // Mirrors include/tork_bridge.h (verified with gcc):
+    // TorkBatchView 144, TorkFrameSummary 40, TorkBufferUpload 16.
+    assert_eq!(std::mem::size_of::<TorkBatchView>(), 144);
+    assert_eq!(std::mem::size_of::<tork_bridge::FrameSummary>(), 40);
+    assert_eq!(std::mem::size_of::<tork_bridge::BufferUpload>(), 16);
+    assert_eq!(CommandKind::BufferUploadBatch as u32, 4);
+    assert_eq!(CommandKind::from_u32(4), Some(CommandKind::BufferUploadBatch));
 }

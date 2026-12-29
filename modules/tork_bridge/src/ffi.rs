@@ -29,7 +29,7 @@
 
 use crate::bridge::{BatchView, Bridge, FrameSummary};
 use crate::buffer::BufferCapacities;
-use crate::command::{AudioEvent, BridgeError, CommandHeader};
+use crate::command::{AudioEvent, BridgeError, BufferUpload, CommandHeader};
 use crate::handle::Handle;
 use crate::transform::Transform;
 use std::ffi::c_void;
@@ -66,6 +66,12 @@ pub struct TorkBatchView {
     pub despawn_count: u32,
     pub audio_events: *const AudioEvent,
     pub audio_event_count: u32,
+    /// Appended fields (buffer-upload batches): records plus the
+    /// byte arena their `src_offset`s index into.
+    pub uploads: *const BufferUpload,
+    pub upload_count: u32,
+    pub upload_bytes: *const u8,
+    pub upload_byte_count: u32,
 }
 
 /// Backend consume callback: called once per submit with the whole
@@ -91,6 +97,10 @@ fn view_of(batch: BatchView<'_>) -> TorkBatchView {
         despawn_count: b.despawn_count() as u32,
         audio_events: b.audio_events().as_ptr(),
         audio_event_count: b.audio_event_count() as u32,
+        uploads: b.uploads().as_ptr(),
+        upload_count: b.upload_count() as u32,
+        upload_bytes: b.upload_bytes().as_ptr(),
+        upload_byte_count: b.upload_byte_count() as u32,
     }
 }
 
@@ -121,6 +131,8 @@ unsafe fn bridge_mut<'a>(ptr: *mut TorkBridge) -> Option<&'a mut Bridge> {
 
 /// Create a bridge with preallocated arenas. Capacities are in
 /// entities/events per batch kind; `commands` bounds batch headers.
+/// Buffer-upload arenas get the default sizing (1024 records /
+/// 1 MiB payload); use [`tork_bridge_create_ex`] to size them.
 /// Returns null only on allocation failure inside Rust (panic guard).
 #[no_mangle]
 pub extern "C" fn tork_bridge_create(
@@ -130,12 +142,37 @@ pub extern "C" fn tork_bridge_create(
     audio_capacity: u32,
     command_capacity: u32,
 ) -> *mut TorkBridge {
+    tork_bridge_create_ex(
+        transform_capacity,
+        spawn_capacity,
+        despawn_capacity,
+        audio_capacity,
+        command_capacity,
+        BufferCapacities::DEFAULT_FRAME.uploads as u32,
+        BufferCapacities::DEFAULT_FRAME.upload_bytes as u32,
+    )
+}
+
+/// Like [`tork_bridge_create`], with explicit buffer-upload arena
+/// capacities (records and payload bytes).
+#[no_mangle]
+pub extern "C" fn tork_bridge_create_ex(
+    transform_capacity: u32,
+    spawn_capacity: u32,
+    despawn_capacity: u32,
+    audio_capacity: u32,
+    command_capacity: u32,
+    upload_capacity: u32,
+    upload_byte_capacity: u32,
+) -> *mut TorkBridge {
     let caps = BufferCapacities {
         commands: command_capacity as usize,
         transforms: transform_capacity as usize,
         spawns: spawn_capacity as usize,
         despawns: despawn_capacity as usize,
         audio_events: audio_capacity as usize,
+        uploads: upload_capacity as usize,
+        upload_bytes: upload_byte_capacity as usize,
     };
     match catch_unwind(|| Bridge::with_capacity(caps, transform_capacity as usize)) {
         Ok(bridge) => Box::into_raw(Box::new(bridge)) as *mut TorkBridge,
@@ -281,6 +318,35 @@ pub extern "C" fn tork_bridge_push_audio(
         // SAFETY: caller guarantees `count` readable records.
         let events = unsafe { std::slice::from_raw_parts(events, count as usize) };
         status(bridge.buffer_mut().try_push_audio_batch(events))
+    })
+}
+
+/// Queue one buffer-upload batch. `records` is `record_count`
+/// `TorkBufferUpload` records whose `src_offset`s index into the
+/// `byte_count`-byte `bytes` payload arena. Records outside the
+/// payload return `TORK_BRIDGE_ERR_LENGTH`; exceeding preallocated
+/// capacity returns `TORK_BRIDGE_ERR_CAPACITY`. Nothing is queued
+/// on error.
+#[no_mangle]
+pub extern "C" fn tork_bridge_push_uploads(
+    ptr: *mut TorkBridge,
+    records: *const BufferUpload,
+    record_count: u32,
+    bytes: *const u8,
+    byte_count: u32,
+) -> i32 {
+    guard(|| {
+        let Some(bridge) = (unsafe { bridge_mut(ptr) }) else {
+            return TORK_BRIDGE_ERR_NULL;
+        };
+        if (record_count > 0 && records.is_null()) || (byte_count > 0 && bytes.is_null()) {
+            return TORK_BRIDGE_ERR_NULL;
+        }
+        // SAFETY: caller guarantees both arrays are readable for
+        // the call's duration at the stated counts.
+        let records = unsafe { std::slice::from_raw_parts(records, record_count as usize) };
+        let payload = unsafe { std::slice::from_raw_parts(bytes, byte_count as usize) };
+        status(bridge.buffer_mut().push_upload_batch_raw(records, payload))
     })
 }
 

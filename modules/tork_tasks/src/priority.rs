@@ -26,6 +26,74 @@ impl Default for Priority {
     }
 }
 
+/// A named priority pool: a scheduling domain (ECS simulation,
+/// render preparation, audio, general work) with its own base
+/// priority and optional pin affinity. Explicit task graphs
+/// (`crate::dag::FrameGraph`) assign every node to a pool; the
+/// node's effective priority is the higher of its own priority and
+/// its pool's base priority, so a critical pool cannot be starved
+/// by a node declared `Low`, and a `Critical` node in a low pool
+/// still runs early. Pools are scheduling domains over the one
+/// scheduler — not separate thread pools — so cross-domain work
+/// is profiled and ordered as one graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Pool {
+    Ecs,
+    Render,
+    Audio,
+    General,
+    /// Game-defined pool (index into the graph's pool configs).
+    Custom(u16),
+}
+
+impl Pool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Pool::Ecs => "ecs",
+            Pool::Render => "render",
+            Pool::Audio => "audio",
+            Pool::General => "general",
+            Pool::Custom(_) => "custom",
+        }
+    }
+    /// Default base priority per pool. Audio is latency-sensitive,
+    /// render preparation feeds the frame deadline, ECS simulation
+    /// is the bulk throughput work, general work fills gaps.
+    pub fn default_priority(self) -> Priority {
+        match self {
+            Pool::Audio => Priority::Critical,
+            Pool::Render => Priority::High,
+            Pool::Ecs => Priority::Normal,
+            Pool::General | Pool::Custom(_) => Priority::Low,
+        }
+    }
+}
+
+/// Per-pool scheduling configuration for an explicit task graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolConfig {
+    pub base_priority: Priority,
+    /// Pin applied to nodes in this pool unless the node overrides
+    /// it. `None` = stealable worker work. Render submission that
+    /// must touch the GPU context typically pins `Pin::Main`.
+    pub pin: Option<Pin>,
+}
+
+impl PoolConfig {
+    pub fn new(base_priority: Priority) -> Self {
+        PoolConfig { base_priority, pin: None }
+    }
+    pub fn pinned(base_priority: Priority, pin: Pin) -> Self {
+        PoolConfig { base_priority, pin: Some(pin) }
+    }
+}
+
+impl Default for PoolConfig {
+    fn default() -> Self {
+        PoolConfig::new(Priority::Normal)
+    }
+}
+
 /// Where a pinned task may run. Pinned tasks are never stolen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pin {

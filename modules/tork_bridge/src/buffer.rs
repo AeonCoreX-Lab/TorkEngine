@@ -16,7 +16,9 @@
 //!   variants grow when needed (still amortised, still reused after
 //!   `clear`).
 
-use crate::command::{AudioEvent, BridgeError, CommandHeader, CommandKind, CommandView};
+use crate::command::{
+    AudioEvent, BridgeError, BufferUpload, CommandHeader, CommandKind, CommandView,
+};
 use crate::handle::Handle;
 use crate::transform::{pack_transforms_append, Transform};
 
@@ -29,6 +31,10 @@ pub struct BufferCapacities {
     pub spawns: usize,
     pub despawns: usize,
     pub audio_events: usize,
+    /// Buffer-upload records per frame.
+    pub uploads: usize,
+    /// Buffer-upload payload bytes per frame.
+    pub upload_bytes: usize,
 }
 
 impl BufferCapacities {
@@ -41,6 +47,8 @@ impl BufferCapacities {
         spawns: 1024,
         despawns: 1024,
         audio_events: 512,
+        uploads: 1024,
+        upload_bytes: 1 << 20,
     };
 }
 
@@ -63,6 +71,8 @@ pub struct ArenaCapacities {
     pub spawn_floats: usize,
     pub despawn_handles: usize,
     pub audio_events: usize,
+    pub uploads: usize,
+    pub upload_bytes: usize,
 }
 
 #[derive(Debug)]
@@ -75,6 +85,8 @@ pub struct CommandBuffer {
     spawn_floats: Vec<f32>,
     despawn_handles: Vec<Handle>,
     audio_events: Vec<AudioEvent>,
+    uploads: Vec<BufferUpload>,
+    upload_bytes: Vec<u8>,
 }
 
 impl CommandBuffer {
@@ -92,6 +104,8 @@ impl CommandBuffer {
             spawn_floats: Vec::with_capacity(caps.spawns * Transform::FLOATS),
             despawn_handles: Vec::with_capacity(caps.despawns),
             audio_events: Vec::with_capacity(caps.audio_events),
+            uploads: Vec::with_capacity(caps.uploads),
+            upload_bytes: Vec::with_capacity(caps.upload_bytes),
         }
     }
 
@@ -111,6 +125,8 @@ impl CommandBuffer {
         grow(&mut self.spawn_floats, caps.spawns * Transform::FLOATS);
         grow(&mut self.despawn_handles, caps.despawns);
         grow(&mut self.audio_events, caps.audio_events);
+        grow(&mut self.uploads, caps.uploads);
+        grow(&mut self.upload_bytes, caps.upload_bytes);
     }
 
     /// Drop all queued batches, keeping every allocation for reuse.
@@ -123,6 +139,8 @@ impl CommandBuffer {
         self.spawn_floats.clear();
         self.despawn_handles.clear();
         self.audio_events.clear();
+        self.uploads.clear();
+        self.upload_bytes.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -149,6 +167,14 @@ impl CommandBuffer {
         self.audio_events.len()
     }
 
+    pub fn upload_count(&self) -> usize {
+        self.uploads.len()
+    }
+
+    pub fn upload_byte_count(&self) -> usize {
+        self.upload_bytes.len()
+    }
+
     pub fn headers(&self) -> &[CommandHeader] {
         &self.headers
     }
@@ -163,6 +189,8 @@ impl CommandBuffer {
             spawn_floats: self.spawn_floats.capacity(),
             despawn_handles: self.despawn_handles.capacity(),
             audio_events: self.audio_events.capacity(),
+            uploads: self.uploads.capacity(),
+            upload_bytes: self.upload_bytes.capacity(),
         }
     }
 
@@ -188,6 +216,12 @@ impl CommandBuffer {
     }
     pub fn audio_events(&self) -> &[AudioEvent] {
         &self.audio_events
+    }
+    pub fn uploads(&self) -> &[BufferUpload] {
+        &self.uploads
+    }
+    pub fn upload_bytes(&self) -> &[u8] {
+        &self.upload_bytes
     }
 
     // -- producers ---------------------------------------------------
@@ -316,6 +350,105 @@ impl CommandBuffer {
         Ok(())
     }
 
+    /// Queue one buffer-upload batch: each `(dst_offset, payload)`
+    /// copies `payload` into GPU buffer `buffer_id` at `dst_offset`.
+    /// This is the BufferedVRAM dirty-range path: only changed byte
+    /// ranges cross the bridge, never the whole buffer. Empty
+    /// payloads are skipped; an all-empty batch queues no header.
+    /// Grows arenas if needed.
+    pub fn push_upload_batch(
+        &mut self,
+        buffer_id: u32,
+        copies: &[(u32, &[u8])],
+    ) -> Result<(), BridgeError> {
+        let live = copies.iter().filter(|(_, p)| !p.is_empty()).count();
+        if live == 0 {
+            return Ok(());
+        }
+        let offset = self.uploads.len() as u32;
+        for &(dst_offset, payload) in copies {
+            if payload.is_empty() {
+                continue;
+            }
+            let src_offset = self.upload_bytes.len() as u32;
+            self.upload_bytes.extend_from_slice(payload);
+            self.uploads.push(BufferUpload {
+                buffer_id,
+                dst_offset,
+                src_offset,
+                len: payload.len() as u32,
+            });
+        }
+        self.headers.push(CommandHeader {
+            kind: CommandKind::BufferUploadBatch,
+            offset,
+            count: live as u32,
+        });
+        Ok(())
+    }
+
+    /// Like [`CommandBuffer::push_upload_batch`], but refuses to
+    /// allocate past preallocated capacity (nothing queued on error).
+    pub fn try_push_upload_batch(
+        &mut self,
+        buffer_id: u32,
+        copies: &[(u32, &[u8])],
+    ) -> Result<(), BridgeError> {
+        let live = copies.iter().filter(|(_, p)| !p.is_empty()).count();
+        if live == 0 {
+            return Ok(());
+        }
+        let bytes: usize = copies.iter().map(|(_, p)| p.len()).sum();
+        Self::check_capacity(&self.headers, 1)?;
+        Self::check_capacity(&self.uploads, live)?;
+        Self::check_capacity(&self.upload_bytes, bytes)?;
+        self.push_upload_batch(buffer_id, copies)
+    }
+
+    /// Queue an upload batch from raw records + a payload arena, as
+    /// they arrive over the C ABI. Each record's `src_offset` indexes
+    /// into `payload`; records are rebased into this buffer's arena.
+    /// Every record must lie inside `payload`, else
+    /// [`BridgeError::LengthMismatch`] and nothing is queued.
+    /// Capacity-checked, never allocates.
+    pub fn push_upload_batch_raw(
+        &mut self,
+        records: &[BufferUpload],
+        payload: &[u8],
+    ) -> Result<(), BridgeError> {
+        for r in records {
+            let end = (r.src_offset as usize).checked_add(r.len as usize);
+            match end {
+                Some(end) if end <= payload.len() => {}
+                _ => {
+                    return Err(BridgeError::LengthMismatch {
+                        expected: payload.len(),
+                        actual: end.unwrap_or(usize::MAX),
+                    })
+                }
+            }
+        }
+        if records.is_empty() {
+            return Ok(());
+        }
+        Self::check_capacity(&self.headers, 1)?;
+        Self::check_capacity(&self.uploads, records.len())?;
+        Self::check_capacity(&self.upload_bytes, payload.len())?;
+        let offset = self.uploads.len() as u32;
+        let base = self.upload_bytes.len() as u32;
+        self.upload_bytes.extend_from_slice(payload);
+        self.uploads.extend(records.iter().map(|r| BufferUpload {
+            src_offset: base + r.src_offset,
+            ..*r
+        }));
+        self.headers.push(CommandHeader {
+            kind: CommandKind::BufferUploadBatch,
+            offset,
+            count: records.len() as u32,
+        });
+        Ok(())
+    }
+
     // -- raw producers (C ABI path: packed handle bits + packed
     //    floats, capacity-checked, never allocate) ------------------
 
@@ -409,6 +542,10 @@ impl CommandBuffer {
             },
             CommandKind::AudioEventBatch => CommandView::AudioEventBatch {
                 events: &self.audio_events[offset..offset + count],
+            },
+            CommandKind::BufferUploadBatch => CommandView::BufferUploadBatch {
+                uploads: &self.uploads[offset..offset + count],
+                bytes: &self.upload_bytes,
             },
         })
     }

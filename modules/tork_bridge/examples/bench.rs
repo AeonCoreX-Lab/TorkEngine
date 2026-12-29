@@ -21,6 +21,8 @@ fn main() {
         spawns: 0,
         despawns: 0,
         audio_events: 0,
+        uploads: 0,
+        upload_bytes: 0,
     };
     let mut bridge = Bridge::with_capacity(caps, N);
     let handles: Vec<Handle> = (0..N).map(|_| bridge.alloc_handle()).collect();
@@ -57,7 +59,7 @@ fn main() {
     // Contrast: the same 100k entities as 100k one-entity batches
     // (what per-entity FFI calls would queue). Header/arena traffic
     // only; a real per-call crossing would cost more.
-    let caps = BufferCapacities { commands: N, transforms: N, spawns: 0, despawns: 0, audio_events: 0 };
+    let caps = BufferCapacities { commands: N, transforms: N, spawns: 0, despawns: 0, audio_events: 0, uploads: 0, upload_bytes: 0 };
     let mut naive = Bridge::with_capacity(caps, N);
     let start = Instant::now();
     for _ in 0..10 {
