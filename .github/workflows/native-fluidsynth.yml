@@ -1,0 +1,69 @@
+name: native-fluidsynth
+# Path-scoped: link-tests tork_soundfont against the distro
+# FluidSynth (LGPL-2.1-or-later, dynamically linked, compile-time
+# opt-in, never default) and renders a real GM SoundFont note
+# to memory. The SoundFont is a CI test asset only and is never
+# redistributed by this repo; shipping a build with the feature
+# on must include LGPL notices + a relinking path.
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths:
+      - ".github/workflows/native-fluidsynth.yml"
+      - "modules/tork_soundfont/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-fluidsynth
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FluidSynth + GM SoundFont (test asset)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfluidsynth-dev fluid-soundfont-gm
+          ls -la /usr/share/sounds/sf2/
+          ldconfig -p | grep fluidsynth
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Soundfont tests (feature off, honest gate)
+        working-directory: modules/tork_soundfont
+        run: cargo test
+      - name: Link-test tork_soundfont (fluidsynth-ffi)
+        working-directory: modules/tork_soundfont
+        env:
+          TORK_TEST_SOUNDFONT: /usr/share/sounds/sf2/FluidR3_GM.sf2
+        run: |
+          set -o pipefail
+          cargo test --features fluidsynth-ffi -- --nocapture --test-threads=1 \
+            2>&1 | tee /tmp/fluidsynth-test.log || {
+            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|FLUIDSYNTH' /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log
+          # Dynamic link proof: the test binary must depend on
+          # the shared library, never embed FluidSynth statically.
+          bin=$(ls -t target/debug/deps/soundfont-* | grep -v '\.d$' | head -1)
+          echo "test binary: $bin"
+          ldd "$bin" | grep -i fluidsynth
+      - name: sccache stats
+        if: always()
+        run: sccache --show-stats || true
