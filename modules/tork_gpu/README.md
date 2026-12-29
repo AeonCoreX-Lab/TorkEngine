@@ -40,8 +40,8 @@ passes into one frame graph that the Godot-side harness in `gpu/`
   (`tork_ocean`), deform (`tork_deform`), foliage bend
   (`tork_foliage`), particle integrate (`tork_particle`), GI
   (`tork_gi`/`tork_postfx`; legacy screen-space gather,
-  world-space cascade GI, SSGI, or combined cascade+SSGI via
-  `GiMode`), Hi-Z build (`tork_hiz`), postfx
+  world-space cascade GI, two-level radiance-cache (brixel)
+  GI, SSGI, or combined world+SSGI via `GiMode` tiers), Hi-Z build (`tork_hiz`), postfx
   (`tork_postfx`), FSR upscale (`tork_upscale`). Every stage can
   be disabled and the graph re-wires around it. FSR is the
   default upscale backend; XeSS is opt-in only
@@ -56,12 +56,13 @@ uninitialized transient reads, and hazards without barriers.
 
 ## Verification
 
-`cargo test` — 22 integration tests plus 1 doctest cover dispatch
+`cargo test` — 23 integration tests plus 1 doctest cover dispatch
 sizing, scheduling/reordering, all three hazard kinds, barrier
 placement in the step list, lifetimes, aliasing (disjoint share,
 overlapping don't), every validation error, the preset wiring
 order and module mapping, cascade voxelise/classify/top-down
-merge/sample wiring, SSGI and combined-mode barriers,
+merge/sample wiring, brixel two-level cache pipeline wiring
+and barriers, SSGI and combined-mode barriers,
 default-backend rules (no XeSS/FleX),
 stage-disable rewiring, and the prewarm plan ordering/budget.
 
@@ -69,9 +70,10 @@ stage-disable rewiring, and the prewarm plan ordering/budget.
 
 - The graph logic is CPU-verified. Harness shaders compile to
   SPIR-V and the full pass list dispatches on Mesa lavapipe
-  (CPU Vulkan) in CI with a GI readback assertion; that is not a
-  real-GPU visual or performance proof. Cascade/SSGI still need
-  device visual/performance verification.
+  (CPU Vulkan) in CI with lit GI readback assertions for both
+  world tiers; that is not a real-GPU visual or performance
+  proof. Cascade/brixel/SSGI still need device
+  visual/performance verification.
 - Single-queue model: one compute list, full barriers. No
   async-compute overlap, no per-resource layout/state tracking
   beyond hazard kind, no split barriers.
