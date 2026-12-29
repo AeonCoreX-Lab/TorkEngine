@@ -180,8 +180,8 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. The registry holds **90 modules:
-86 integrated** (real implementation in this repo, tests passing),
+and default state. The registry holds **91 modules:
+87 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
 (Intel XeSS).
@@ -190,7 +190,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | --- | ---: | ---: | --- |
 | Core runtime & data | 14 | 14 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
 | Rendering & GPU | 16 | 15 | GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
-| World, terrain & procedural | 10 | 9 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
+| World, terrain & procedural | 11 | 10 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), terrain sculpt/paint with undo, procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
 | Physics, fluids & destruction | 11 | 11 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction |
 | Character, animation & traversal | 9 | 9 | ozz-animation pipeline, learned motion matching, IK retargeting, quadruped locomotion, camera rig, parkour/grapple, qinggong, martial combat timing, kinesthetic combat |
 | AI, crowd & living world | 10 | 9 | LimboAI (addon), ORCA crowd, Detour-style tile navmesh, perception/EQS, living ecosystem, persistent world/encounters, social memory/bounty, witness/wanted AI, living ecology, base automation/creatures |
@@ -198,7 +198,7 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Audio, narrative & music | 7 | 6 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), FluidSynth SoundFont (LGPL, dynamic opt-in, never default), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
 | Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
-| **Total** | **90** | **86** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+| **Total** | **91** | **87** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
 this repo. Where a module is currently a CPU reference or logic layer
