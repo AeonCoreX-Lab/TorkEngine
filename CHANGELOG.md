@@ -12,6 +12,17 @@ TorkEngine 0.x releases are pre-releases. See
 
 ### Added
 
+- Brixelizer-style two-level radiance-cache GI tier
+  (`tork_gi::BrixelGi`, `tork_gpu::GiMode::Brixel` /
+  `BrixelSsgi`, harness `enable_gi_brixel`): previous-frame
+  radiance injected into a sparse per-brick 4x4x4 radiance
+  cache, screen probes (8x8 octahedral) sphere-traced through
+  the SDF bricks and shaded from that cache, L2 SH irradiance
+  cache with neighbour propagation and hysteresis, diffuse +
+  mirror-ray specular resolve. Seven RenderingDevice compute
+  shaders with fixed-point atomic accumulation; SPIR-V
+  compile-verified and lavapipe dispatch/readback-asserted in
+  CI, not yet a real-GPU visual or performance proof.
 - Mesh voxelisation into sparse SDF bricks, a packed GPU layout /
   cascade dispatch plan, and RenderingDevice compute shaders for
   voxelisation, probe classification, top-down radiance-cascade
