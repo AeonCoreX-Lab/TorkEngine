@@ -75,15 +75,18 @@ particles, 60 frames after warm-up.
  ~2.3–2.7 ms/pack
 
 Re-measure on target hardware before quoting; the CPU update
-is single-threaded, so game-scale counts are what the queued
-GPU port is for.
+is single-threaded, so game-scale counts are what the GPU
+integrator in `gpu/` is for.
 
 ## Honest limits
 
-Particles run on **CPU**, single-threaded, in this crate — the
-GPU compute port is queued; `descriptor` packs the exact
-buffer/uniform bytes it must match, but no shader is compiled
-or dispatched. Collision is analytic planes/spheres only: no
+Particles run on **CPU**, single-threaded, in this crate. The
+GPU integrator (`gpu/shaders/particle_integrate.glsl`, harness
+dispatched, lavapipe readback-asserted in CI) covers
+gravity/drag/bend-sway/hash-respawn over an interleaved
+32-byte record; it does not consume `descriptor`'s SoA staging
+layout, and GPU collision/forces beyond that subset are
+queued. Collision is analytic planes/spheres only: no
 mesh or depth-buffer collision, no particle-particle
 interaction, no sub-emitters (death/collision spawning into
 another system). Curl flow is a finite-difference approximation,
