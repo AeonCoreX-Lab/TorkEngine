@@ -47,32 +47,22 @@ jobs:
       - name: Soundfont tests (feature off, honest gate)
         working-directory: modules/tork_soundfont
         run: cargo test
+      - name: Check SoundFont test asset present
+        run: ls -la /usr/share/sounds/sf2/FluidR3_GM.sf2
       - name: Link-test tork_soundfont (fluidsynth-ffi)
         working-directory: modules/tork_soundfont
         env:
           TORK_TEST_SOUNDFONT: /usr/share/sounds/sf2/FluidR3_GM.sf2
+        run: cargo test --features fluidsynth-ffi -- --nocapture --test-threads=1 2>&1 | tee /tmp/fluidsynth-test.log
+      - name: Verify native render marker
+        run: grep FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log
+      - name: Verify dynamic link (never static)
+        working-directory: modules/tork_soundfont
         run: |
-          set -o pipefail
-          ls -la "$TORK_TEST_SOUNDFONT" || echo "::error::soundfont missing at $TORK_TEST_SOUNDFONT"
-          cargo test --features fluidsynth-ffi -- --nocapture --test-threads=1 \
-            2>&1 | tee /tmp/fluidsynth-test.log || {
-            tail -40 /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          grep FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log || {
-            echo "::error::FLUIDSYNTH_NATIVE_OK marker missing"
-            tail -40 /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-          # Dynamic link proof: the test binary must depend on
-          # the shared library, never embed FluidSynth statically.
           bin=$(find target/debug/deps -maxdepth 1 -name 'soundfont-*' -type f -executable | head -1)
           echo "test binary: $bin"
-          ldd "$bin" | tee /tmp/ldd.log
-          grep -i fluidsynth /tmp/ldd.log || {
-            echo "::error::fluidsynth not in ldd output for $bin"
-            exit 1
-          }
+          ldd "$bin"
+          ldd "$bin" | grep -i fluidsynth
       - name: sccache stats
         if: always()
         run: sccache --show-stats || true
