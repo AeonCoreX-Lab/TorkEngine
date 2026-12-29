@@ -60,6 +60,14 @@ layout(push_constant, std430) uniform PushConstants {
 
 const float MAX_ALPHA = 0.999;
 const float FIXED_SCALE = 65536.0; // 2^16 fixed-point atomics
+// A fragment must not occlude itself: reconstructed nodes
+// land on fragment depths only to f32 root accuracy, so the
+// strictly-in-front test needs a warped-depth epsilon well
+// above that error (the f64 CPU reference uses 1e-7; at
+// 1e-6 here every layer self-occluded in lavapipe readback).
+// 5e-4 warped units merges layers closer than ~0.2% in
+// depth, which sorted alpha cannot distinguish visually.
+const float SELF_EPSILON = 5e-4;
 
 // Log-warp view depth to z in [-1, 1] (mlab::warp_depth).
 float warp_depth(float depth) {
@@ -172,9 +180,9 @@ float absorbance_fraction_before(float m[6], float z) {
 				vec3 w;
 				if (weights3(nodes, vec3(m[0], m[1], m[2]), w)) {
 					float frac = 0.0;
-					if (nodes.x < z - 1e-6) frac += w.x;
-					if (nodes.y < z - 1e-6) frac += w.y;
-					if (nodes.z < z - 1e-6) frac += w.z;
+					if (nodes.x < z - SELF_EPSILON) frac += w.x;
+					if (nodes.y < z - SELF_EPSILON) frac += w.y;
+					if (nodes.z < z - SELF_EPSILON) frac += w.z;
 					return clamp(frac, 0.0, 1.0);
 				}
 			}
@@ -195,15 +203,15 @@ float absorbance_fraction_before(float m[6], float z) {
 				vec2 w;
 				if (weights2(nodes, vec2(m[0], m[1]), w)) {
 					float frac = 0.0;
-					if (nodes.x < z - 1e-6) frac += w.x;
-					if (nodes.y < z - 1e-6) frac += w.y;
+					if (nodes.x < z - SELF_EPSILON) frac += w.x;
+					if (nodes.y < z - SELF_EPSILON) frac += w.y;
 					return clamp(frac, 0.0, 1.0);
 				}
 			}
 		}
 	}
 	// 1-point: all absorbance at the mean depth.
-	return clamp(m[1], -1.0, 1.0) < z - 1e-6 ? 1.0 : 0.0;
+	return clamp(m[1], -1.0, 1.0) < z - SELF_EPSILON ? 1.0 : 0.0;
 }
 
 void main() {
