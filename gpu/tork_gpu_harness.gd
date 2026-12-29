@@ -129,6 +129,17 @@ extends CompositorEffect
 @export var instancing_bias: float = 0.0
 ## 0 = off, 1 = frustum only, 2 = frustum + Hi-Z.
 @export var instancing_mode: int = 2
+## Indirect demo draw: after the instancing cull, draw the
+## compacted command buffer into the scene colour/depth with
+## one draw_list_draw_indirect, fetching per-instance records
+## (centre+half-extent, colour; 32 bytes) from the BufferedVRAM
+## consumer fed by register_draw_records(). Requires
+## enable_instancing. Off by default.
+@export var enable_indirect_draw: bool = false
+## BufferedVRAM upload budget per frame in bytes; -1 uploads
+## everything dirty. Deferred ranges stay dirty for the slot's
+## next turn, exactly as tork_vram plans them.
+@export var vram_upload_budget: int = -1
 @export var enable_upscale_fsr: bool = false
 ## FSR 3.1 SDK dispatch (TorkFsrUpscaler GDExtension +
 ## patches/0002 driver callback) instead of the own-shader
@@ -448,6 +459,12 @@ var _instancing = null # TorkInstancingRd, created on first use
 var _instancing_tier: String = "desktop"
 var _pending_instances: PackedByteArray = PackedByteArray()
 var _pending_instance_count: int = -1
+var _vram = null # TorkVramRd BufferedVRAM consumer (draw records)
+var _indirect_draw = null # TorkIndirectDrawRd, created on first use
+var _pending_draw_records: PackedByteArray = PackedByteArray()
+var _pending_draw_record_count: int = -1
+var _indirect_draw_stats := {"draws": 0, "last_upload_bytes": 0,
+		"slot_busy_skips": 0, "last_commands": 0}
 
 const GiCost := preload("res://tork_gi_cost.gd")
 var _gi_cost = GiCost.new()
@@ -507,6 +524,21 @@ func _free_rid(rid: RID) -> void:
 
 
 func _free_all() -> void:
+	# Module shutdowns first, in dependency order: indirect
+	# draw's uniform sets reference the BufferedVRAM and
+	# instancing buffers, and instancing sets reference the
+	# harness Hi-Z textures. Freeing a referenced resource
+	# auto-frees its uniform sets, so dependents go first or
+	# teardown double-frees invalid RIDs.
+	if _indirect_draw != null:
+		_indirect_draw.shutdown()
+		_indirect_draw = null
+	if _vram != null:
+		_vram.shutdown()
+		_vram = null
+	if _instancing != null:
+		_instancing.shutdown()
+		_instancing = null
 	for rid in _hiz_uniform_sets:
 		_free_rid(rid)
 	for rid in _hiz_textures:
@@ -540,9 +572,6 @@ func _free_all() -> void:
 		_free_rid(rid)
 	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
 		_free_rid(rid)
-	if _instancing != null:
-		_instancing.shutdown()
-		_instancing = null
 	_free_rid(_foliage_uniform_set)
 	_free_rid(_particle_uniform_set)
 	_free_rid(_bend_buffer)
@@ -625,6 +654,65 @@ func debug_read_instancing() -> Dictionary:
 	if _instancing == null:
 		return {}
 	return _instancing.readback()
+
+
+## Register per-instance draw records (32-byte
+## TorkIndirectDrawRd.pack_record entries, indexed by the
+## instance_id in register_instances) into the BufferedVRAM
+## consumer. Safe before the first frame: staging is queued
+## until the RenderingDevice is known, then only dirty ranges
+## upload per frame. Re-registering syncs through the mirror's
+## byte-compare, so unchanged records upload nothing.
+func register_draw_records(packed: PackedByteArray, count: int) -> void:
+	_pending_draw_records = packed
+	_pending_draw_record_count = count
+	if _rd != null:
+		_ensure_vram()
+		if _vram != null:
+			_vram.set_elements(packed, count)
+			_pending_draw_record_count = -1
+
+
+## Patch one draw record (movement/colour); the change dirties
+## 32 bytes in every slot and uploads on each slot's next turn.
+func update_draw_record(index: int, record: PackedByteArray) -> bool:
+	if _vram == null:
+		return false
+	return _vram.write_element(index, record)
+
+
+## Indirect-draw + BufferedVRAM counters for debug/tests:
+## draws submitted, last frame's upload bytes, slot-busy skips
+## (fence gate held the frame), last command count, and the
+## mirror's cumulative stats.
+func get_indirect_draw_stats() -> Dictionary:
+	var stats: Dictionary = _indirect_draw_stats.duplicate()
+	stats["vram"] = _vram.stats() if _vram != null else {}
+	return stats
+
+
+func _ensure_vram() -> void:
+	if _vram != null or _rd == null:
+		return
+	var script := preload("res://tork_vram_rd.gd")
+	_vram = script.new()
+	var draw_script := preload("res://tork_indirect_draw_rd.gd")
+	if not _vram.setup(_rd, draw_script.RECORD_BYTES, 3, 1024):
+		_vram = null
+		return
+	if _pending_draw_record_count >= 0:
+		_vram.set_elements(_pending_draw_records,
+				_pending_draw_record_count)
+		_pending_draw_record_count = -1
+
+
+func _ensure_indirect_draw() -> void:
+	if _indirect_draw != null or _rd == null:
+		return
+	var script := preload("res://tork_indirect_draw_rd.gd")
+	_indirect_draw = script.new()
+	if not _indirect_draw.setup(_rd):
+		_indirect_draw = null
 
 
 func _ensure_instancing() -> void:
@@ -3148,7 +3236,9 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if not steps.is_empty():
 		_execute_steps(steps)
 	# GPU instancing cull against this frame's pyramid; the
-	# compacted indirect buffer feeds the next submission.
+	# compacted indirect buffer feeds the indirect draw below
+	# (same submission: compute writes are ordered before the
+	# draw list that reads them).
 	if enable_instancing and enable_hiz \
 			and not _hiz_textures.is_empty():
 		_ensure_instancing()
@@ -3158,6 +3248,9 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 					camera["transform"], camera["projection"])
 			_instancing.cull(vp, internal_size,
 					instancing_bias, instancing_mode)
+			if enable_indirect_draw and color.is_valid() \
+					and depth.is_valid():
+				_draw_indirect(vp, color, depth)
 	# Cascade history: current rays become next frame's bounce /
 	# hysteresis source.
 	if _gi_copy_after_frame and _gi_ray_buffer.is_valid() \
@@ -3174,3 +3267,32 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 			and velocity.is_valid() \
 			and _ensure_screen_textures(internal_size):
 		_queue_fsr_sdk(color, depth, velocity, internal_size, dt)
+
+
+## BufferedVRAM upload + indirect draw into the scene target.
+## Fence completion uses the bounded-latency model (at most
+## `slots` frames in flight): note_presented runs once per
+## callback before planning, so a slot is only overwritten
+## after the ring has fully rotated past its frame. A
+## slot-busy refusal skips this frame's draw and is counted,
+## never silently overwritten.
+func _draw_indirect(vp: PackedFloat32Array, color: RID,
+		depth: RID) -> void:
+	_ensure_vram()
+	_ensure_indirect_draw()
+	if _vram == null or _indirect_draw == null or _vram.is_empty():
+		return
+	_vram.note_presented()
+	var plan: Dictionary = _vram.upload(vram_upload_budget)
+	if plan.has("error"):
+		if plan["error"] == "slot_busy":
+			_indirect_draw_stats["slot_busy_skips"] += 1
+		return
+	_indirect_draw_stats["last_upload_bytes"] = \
+			int(plan["upload_bytes"])
+	if _indirect_draw.draw_to_scene(_instancing,
+			_vram.current_buffer(), _vram.buffer_generation(),
+			vp, color, depth):
+		_indirect_draw_stats["draws"] += 1
+		_indirect_draw_stats["last_commands"] = \
+				_instancing.last_draw_count()
