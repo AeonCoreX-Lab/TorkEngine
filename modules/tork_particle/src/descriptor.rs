@@ -1,14 +1,19 @@
-//! Compute-shader port descriptor and buffer packing contract.
+//! Buffer packing contract for the CPU particle system.
 //!
-//! No shader is compiled or dispatched by this crate yet (the
-//! GPU port is queued), but the data contract is real and
-//! testable today: three vec4 SoA storage buffers (bindings
-//! 0/1/2, 16-byte stride) plus a 128-byte uniform block, with
-//! packers that write the exact little-endian `f32` bytes the
-//! shader will read. Packing can follow a sorted index order
-//! (see `sort`) so the uploaded buffer is already
-//! back-to-front for alpha blending. The CPU reference and the
-//! future compute shader agree on this layout byte for byte.
+//! Three vec4 SoA buffers (bindings 0/1/2, 16-byte stride) plus
+//! a 128-byte uniform block, with packers that write exact
+//! little-endian `f32` bytes. Packing can follow a sorted index
+//! order (see `sort`) so the uploaded buffer is already
+//! back-to-front for alpha blending.
+//!
+//! Honest layout note: the dispatched GPU integrator
+//! (`gpu/shaders/particle_integrate.glsl`) does not consume
+//! this SoA layout — it uses one interleaved 32-byte record
+//! per particle (pos_life + vel_size) and a push-constant
+//! subset (gravity/drag/sway/respawn). This descriptor remains
+//! the staging contract for the full CPU force/collision
+//! system; a shader consuming it directly is queued, and the
+//! two layouts must not be described as byte-identical.
 
 use crate::particle::{Emitter, Forces, ParticleSystem};
 
