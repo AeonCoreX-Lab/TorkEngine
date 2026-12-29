@@ -1,0 +1,17 @@
+[package]
+name = "tork_soundfont"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Optional SoundFont/MIDI synthesis for TorkEngine via FluidSynth (LGPL-2.1-or-later, dynamically linked, compile-time opt-in, never default)"
+
+[features]
+# Copyleft guardrail: FluidSynth is LGPL-2.1-or-later, so this
+# feature is compile-time opt-in only, never a default feature,
+# and build.rs links it dynamically (never static) so the MIT
+# core and any closed-source game stay uncontaminated and the
+# end user can relink/replace the FluidSynth library.
+fluidsynth-ffi = []
+
+[profile.release]
+opt-level = 3
