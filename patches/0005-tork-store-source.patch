@@ -1,0 +1,20 @@
+diff --git a/editor/settings/editor_settings.cpp b/editor/settings/editor_settings.cpp
+--- a/editor/settings/editor_settings.cpp
++++ b/editor/settings/editor_settings.cpp
+@@ -1,8 +1,14 @@
+ 	/* Asset Store */
+ 	_initial_set("asset_store/use_threads", true);
+ 	_initial_set("asset_store/show_incompatible_assets", false);
+ 	Dictionary default_urls;
+ 	default_urls["godotengine.org (Official)"] = "https://store.godotengine.org/api/v1";
++	// TorkEngine: the Tork Store is registered beside the Godot
++	// Asset Store, never instead of it. The first entry is the
++	// repository the Asset Store tab selects by default, so the
++	// Godot official source stays first (selected) and Tork Store
++	// is one dropdown pick away; the editor also browses the
++	// Tork index in the Hub dock. Existing installs are migrated
++	// once by the Tork editor plugin, which merges the same pair
++	// into asset_store/available_urls without dropping custom
++	// sources the user added.
++	default_urls["Tork Store"] = "https://aeoncorex-lab.github.io/tork-store/api/v1";
+ 	_initial_set("asset_store/available_urls", default_urls, true);
