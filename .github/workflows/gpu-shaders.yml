@@ -18,6 +18,10 @@ on:
       - "modules/tork_texstream/**"
       - "modules/tork_crowdvat/**"
       - "modules/tork_upscale/**"
+      - "modules/tork_foliage/**"
+      - "modules/tork_hiz/**"
+      - "modules/tork_particle/**"
+      - "modules/tork_deform/**"
       - ".github/workflows/gpu-shaders.yml"
 jobs:
   shaders:
@@ -61,6 +65,11 @@ jobs:
             grep -rq "$pass" gpu/*.gd || { echo "::error::pass $pass not wired"; exit 1; }
             test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
           done
+          # The module-local deform shader copy must stay identical
+          # to the dispatched gpu/ copy (one stamp math, two homes).
+          diff modules/tork_deform/shaders/deform_stamp.glsl \
+            gpu/shaders/deform_stamp.glsl || {
+            echo "::error::deform_stamp.glsl copies diverged"; exit 1; }
           echo "GPU WIRING OK"
       - name: Godot headless import (script parse check)
         run: |
@@ -84,6 +93,7 @@ jobs:
           grep -q "GI_SELFTEST" /tmp/lavapipe.log || { echo "::error::GI self-test did not report"; exit 1; }
           grep -q "BRIXEL_SELFTEST" /tmp/lavapipe.log || { echo "::error::brixel GI self-test did not report"; exit 1; }
           grep -q "CHUNK3_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk3 self-test (PSO/texstream/VAT/impostor/feedback) failed"; grep CHUNK3 /tmp/lavapipe.log; exit 1; }
+          grep -q "SIM_SELFTEST" /tmp/lavapipe.log || { echo "::error::foliage/Hi-Z/particle/deform self-test did not report"; exit 1; }
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
           import re, sys
@@ -105,4 +115,21 @@ jobs:
           if not (probes > 0 and frame > 10 and mean > 0.0005 and peak > 0.01 and nonzero > 0.2):
               print("::error::brixel GI output implausibly dark"); sys.exit(1)
           print("LAVAPIPE BRIXEL GI OK")
+          m = re.search(r"SIM_SELFTEST hiz_levels=(\d+) hiz_coarsest=([0-9.]+) hiz_level0_max=([0-9.]+) bend_max=([0-9.]+) bend_nonzero=([0-9.]+) particle_alive=([0-9.]+) particle_life=([0-9.]+) deform_min=(-[0-9.]+) deform_darken=([0-9.]+)", log)
+          if not m:
+              print("::error::SIM_SELFTEST line unparseable"); sys.exit(1)
+          levels = int(m.group(1))
+          coarsest, level0_max, bend_max, bend_nz, alive, life, deform_min, darken = map(float, m.groups()[1:])
+          print(f"SIM levels={levels} coarsest={coarsest} level0_max={level0_max} bend_max={bend_max} bend_nz={bend_nz} alive={alive} life={life} deform_min={deform_min} darken={darken}")
+          # 640x360 depth -> ceil-halved pyramid reaches 1x1 in 10
+          # levels; coarsest is the farthest depth (sky = 1.0 in
+          # tork_hiz convention); bend displaced but within the
+          # 1.5 m clamp; particles respawned and alive; the queued
+          # stamp (depth -0.2, darken 0.6 at centre) landed.
+          if not (levels >= 8 and 0.5 < coarsest <= 1.0 and level0_max <= 1.0
+                  and 0.01 < bend_max <= 1.51 and bend_nz > 0.0
+                  and alive > 0.9 and life > 0.5
+                  and -0.21 < deform_min < -0.15 and 0.5 < darken <= 0.61):
+              print("::error::SIM pass outputs implausible"); sys.exit(1)
+          print("LAVAPIPE SIM PASSES OK")
           PY
