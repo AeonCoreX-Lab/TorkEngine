@@ -28,6 +28,7 @@ now has a real compute shader + CompositorEffect dispatch in
 | ssgi_denoise | tork_postfx | bilateral denoise; adds cascade GI in combined mode | off |
 | hiz_downsample | tork_hiz | depth pyramid to 1x1 (ceiling-division levels, NaN/inf depth sanitised to far) | on |
 | instance_cull/scan/compact/clear_tail | tork_hiz | GPU instancing: frustum + Hi-Z cull, prefix-sum scan, deterministic indirect compaction, zeroed tail | off (`enable_instancing`) |
+| BufferedVRAM upload + indirect draw | tork_vram + tork_hiz | slot-ring dirty-range `buffer_update` consumer (`tork_vram_rd.gd`) + one `draw_list_draw_indirect` into scene colour/depth, records fetched via visible IDs (`tork_indirect_draw_rd.gd`) | off (`enable_indirect_draw`) |
 | postfx + blit | tork_postfx | GI composite + CAS + contact darkening | off |
 | upscale_fsr + blit | tork_upscale | reactive mask + RCAS-style sharpen | off |
 | texstream_resolve | tork_texstream | finest resident mip -> stable full-size texture | on demand |
@@ -311,6 +312,4 @@ draws a 24-tree demo ring through the billboard shader.
  (non-Earth sets CPU-only) and MLAB fragments are
  registered screen-space records, not scene transparents
  rasterised by the renderer. The bend buffer has no
- flatten channel (CPU field has one), and no cull shader
- consumes the Hi-Z pyramid yet — occlusion and indirect
- compaction remain CPU references in `tork_hiz`.
+ flatten channel (CPU field has one).
