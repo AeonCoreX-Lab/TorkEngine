@@ -170,6 +170,18 @@ func _report_brixel() -> void:
 			stats["triangles"], stats["allocated_bricks"],
 			stats["screen_probes"], stats["brixel_frame"],
 			gi["mean"], gi["max"], gi["nonzero_fraction"]])
+	# Foliage/Hi-Z/particle/deform passes: readback statistics so
+	# CI can assert each pass produced plausible data (bend field
+	# displaced by the circling interactor, particles alive after
+	# respawn, Hi-Z pyramid built to a sane coarsest depth, the
+	# queued deform stamp depressed + darkened the field), not
+	# merely dispatched without errors.
+	var sim: Dictionary = _effect.debug_read_sim_stats()
+	print("SIM_SELFTEST hiz_levels=%d hiz_coarsest=%f hiz_level0_max=%f bend_max=%f bend_nonzero=%f particle_alive=%f particle_life=%f deform_min=%f deform_darken=%f" % [
+			sim["hiz_levels"], sim["hiz_coarsest"], sim["hiz_level0_max"],
+			sim["bend_max_displacement"], sim["bend_nonzero_fraction"],
+			sim["particle_alive_fraction"], sim["particle_mean_life"],
+			sim["deform_min_height"], sim["deform_max_darken"]])
 	# Chunk-3 wiring (PSO cache, texture streaming, VAT/impostor
 	# baking, mip feedback): dispatch + readback assertions.
 	var rd := RenderingServer.get_rendering_device()
