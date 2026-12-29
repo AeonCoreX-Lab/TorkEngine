@@ -27,6 +27,8 @@ const PsoRd := preload("res://tork_pso_rd.gd")
 const TexStreamRd := preload("res://tork_texstream_rd.gd")
 const VatBakeRd := preload("res://tork_vat_bake_rd.gd")
 const InstancingRd := preload("res://tork_instancing_rd.gd")
+const VramRd := preload("res://tork_vram_rd.gd")
+const IndirectDrawRd := preload("res://tork_indirect_draw_rd.gd")
 const ImpostorSubmit := preload("res://tork_impostor_submit.gd")
 const GiCost := preload("res://tork_gi_cost.gd")
 
@@ -43,6 +45,7 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_atmosphere(rd, report)
 	_test_frame_composite(rd, report)
 	_test_mlab(rd, report)
+	_test_vram_indirect_draw(rd, report)
 	report["ok"] = (report["failures"] as Array).is_empty()
 	return report
 
@@ -1090,3 +1093,153 @@ static func _test_mlab(rd: RenderingDevice,
 			(report["failures"] as Array).size() == failures_before
 	TorkRdCommon.free_rid(rd, pipeline)
 	TorkRdCommon.free_rid(rd, shader)
+
+## BufferedVRAM consumer + indirect demo draw, end to end:
+## records -> per-slot dirty-range upload (fence gating, budget
+## deferral, growth realloc, byte-exact readback) -> GPU cull
+## compaction -> draw_list_draw_indirect into an offscreen
+## target, asserted by pixel counts: visible cubes rasterise,
+## disabled/frustum-culled cubes do not, and a one-record dirty
+## update recolours exactly that cube with a 32-byte upload.
+static func _test_vram_indirect_draw(rd: RenderingDevice,
+		report: Dictionary) -> void:
+	var failures_before: int = (report["failures"] as Array).size()
+	var vp := PackedFloat32Array([
+		1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1.1, -1, 0, 0, -1.1, 0])
+	# Four cubes at z=-5: red visible, green disabled, blue
+	# visible, yellow frustum-culled (x=50).
+	var centres := [Vector3(-1.5, 0, -5), Vector3(-0.5, 0, -5),
+			Vector3(0.5, 0, -5), Vector3(50, 0, -5)]
+	var colours := [Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW]
+	var vram = VramRd.new()
+	_check(report, vram.setup(rd, IndirectDrawRd.RECORD_BYTES, 3, 4),
+			"vram setup")
+	for i in 4:
+		vram.push_element(IndirectDrawRd.pack_record(
+				centres[i], 0.7, colours[i]))
+	# Frame 0: slot 0 realloc + full 128-byte upload, readback
+	# byte-exact against staging.
+	var plan: Dictionary = vram.upload()
+	_check(report, not plan.has("error")
+			and int(plan["upload_bytes"]) == 128
+			and bool(plan["realloc"])
+			and (plan["copies"] as Array).size() == 1,
+			"vram first upload %s" % str(plan))
+	_check(report, vram.verify_slot(0), "vram slot0 readback parity")
+	# Rotate through slots 1 and 2 (each accumulates the full
+	# dirty range), completing fences as frames retire.
+	for slot in [1, 2]:
+		plan = vram.upload()
+		_check(report, int(plan.get("slot", -1)) == slot
+				and int(plan.get("upload_bytes", -1)) == 128,
+				"vram slot%d catch-up upload" % slot)
+		_check(report, vram.verify_slot(slot),
+				"vram slot%d readback parity" % slot)
+	# Fence gating: slot 0's fence (1) has not completed, so
+	# the next plan must refuse instead of overwriting it.
+	plan = vram.upload()
+	_check(report, plan.get("error", "") == VramRd.ERROR_SLOT_BUSY,
+			"vram slot_busy gate %s" % str(plan))
+	vram.complete_fence(1)
+	# One-record dirty update: blue -> magenta. Only its 32
+	# bytes cross, in one copy, no realloc.
+	_check(report, vram.write_element(2,
+			IndirectDrawRd.pack_record(centres[2], 0.7,
+					Color.MAGENTA)),
+			"vram write changed")
+	_check(report, not vram.write_element(2,
+			IndirectDrawRd.pack_record(centres[2], 0.7,
+					Color.MAGENTA)),
+			"vram unchanged write dirties nothing")
+	plan = vram.upload()
+	_check(report, int(plan.get("upload_bytes", -1)) == 32
+			and (plan.get("copies", []) as Array).size() == 1
+			and not bool(plan.get("realloc", true)),
+			"vram dirty-only upload %s" % str(plan))
+	_check(report, vram.verify_slot(0),
+			"vram slot0 parity after dirty update")
+	report["vram_upload_bytes"] = int(vram.stats()["uploaded_bytes"])
+	report["vram_slot_busy"] = int(
+			vram.stats()["slot_busy_rejections"])
+
+	# Budget deferral + growth on a second mirror: 8 records,
+	# 96-byte budget uploads 3 elements, defers 5; pushing past
+	# capacity reallocs at the next power of two.
+	var budgeted = VramRd.new()
+	budgeted.setup(rd, IndirectDrawRd.RECORD_BYTES, 2, 8)
+	for i in 8:
+		budgeted.push_element(IndirectDrawRd.pack_record(
+				Vector3(i, 0, -5), 0.4, Color.WHITE))
+	plan = budgeted.upload(96)
+	_check(report, int(plan.get("upload_bytes", -1)) == 96
+			and int(plan.get("deferred_bytes", -1)) == 160,
+			"vram budget deferral %s" % str(plan))
+	budgeted.complete_all()
+	plan = budgeted.upload()
+	_check(report, int(plan.get("deferred_bytes", -1)) == 0,
+			"vram deferred remainder uploads next slot")
+	budgeted.complete_all()
+	budgeted.push_element(IndirectDrawRd.pack_record(
+			Vector3(9, 0, -5), 0.4, Color.WHITE))
+	_check(report, budgeted.capacity() == 16, "vram growth doubles")
+	plan = budgeted.upload()
+	_check(report, bool(plan.get("realloc", false))
+			and int(plan.get("capacity_elements", -1)) == 16
+			and budgeted.verify_slot(int(plan["slot"])),
+			"vram growth realloc parity")
+	# swap_remove keeps the buffer dense for indirect counts.
+	budgeted.complete_all()
+	_check(report, budgeted.swap_remove(0) and budgeted.len() == 8,
+			"vram swap_remove dense")
+	plan = budgeted.upload()
+	budgeted.complete_all()
+	plan = budgeted.upload()
+	_check(report, budgeted.verify_slot(int(plan["slot"])),
+			"vram swap_remove parity")
+	budgeted.shutdown()
+
+	# Cull + indirect draw: red and magenta rasterise; green
+	# (disabled) and yellow (frustum-culled) and blue (recoloured
+	# away) must not appear.
+	var inst = InstancingRd.new()
+	inst.setup(rd, "res://shaders")
+	var packed := PackedByteArray()
+	var flags := [0, InstancingRd.FLAG_DISABLED, 0, 0]
+	for i in 4:
+		var c: Vector3 = centres[i]
+		packed.append_array(InstancingRd.pack_instance(
+				c - Vector3.ONE * 0.7, c + Vector3.ONE * 0.7,
+				flags[i], IndirectDrawRd.INDEX_COUNT, 0, 0, 1,
+				[i, 1, 1, i]))
+	_check(report, inst.upload_instances(packed, 4),
+			"indirect instancing upload")
+	_check(report, inst.cull(vp, Vector2i(256, 256), 0.0,
+			InstancingRd.MODE_FRUSTUM_ONLY), "indirect cull")
+	var draw = IndirectDrawRd.new()
+	_check(report, draw.setup(rd), "indirect draw setup")
+	_check(report, draw.draw_offscreen(inst, vram.current_buffer(),
+			vram.buffer_generation(), vp, Vector2i(256, 256)),
+			"indirect draw submit")
+	var pixels := draw.readback_pixels()
+	_check(report, pixels.size() == 256 * 256 * 4,
+			"indirect readback size %d" % pixels.size())
+	var red_px := IndirectDrawRd.count_colour(pixels, Color.RED)
+	var magenta_px := IndirectDrawRd.count_colour(
+			pixels, Color.MAGENTA)
+	var green_px := IndirectDrawRd.count_colour(pixels, Color.GREEN)
+	var blue_px := IndirectDrawRd.count_colour(pixels, Color.BLUE)
+	var yellow_px := IndirectDrawRd.count_colour(pixels, Color.YELLOW)
+	_check(report, red_px > 800, "indirect red pixels=%d" % red_px)
+	_check(report, magenta_px > 800,
+			"indirect magenta pixels=%d" % magenta_px)
+	_check(report, green_px == 0 and blue_px == 0
+			and yellow_px == 0,
+			"indirect culled absent g=%d b=%d y=%d"
+			% [green_px, blue_px, yellow_px])
+	report["indirect_red_px"] = red_px
+	report["indirect_magenta_px"] = magenta_px
+	draw.shutdown()
+	inst.shutdown()
+	vram.shutdown()
+	report["vram_indirect_ok"] = \
+			(report["failures"] as Array).size() == failures_before
