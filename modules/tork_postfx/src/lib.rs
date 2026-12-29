@@ -26,6 +26,10 @@
 //!   the GPU ray-march port diffs against.
 //! - [`ssgi_gpu`]: dispatch plan + push-constant layout for the
 //!   SSGI ray-march/denoise compute shaders.
+//! - [`mlab`]: moment-based order-independent transparency
+//!   (MLAB-style, optional tier, off by default) — absorbance
+//!   power moments + quadrature reconstruction, exact up to
+//!   three distinct depths, CPU reference for the GPU tier.
 //! - [`atmosphere`]: Hillaire 2020 atmosphere LUTs (transmittance,
 //!   multiple scattering, sky-view, aerial perspective) as a CPU
 //!   reference for `gpu/shaders/atmosphere_sky.glsl`; day-night
@@ -47,6 +51,7 @@
 pub mod atmosphere;
 pub mod cas;
 pub mod contact_shadow;
+pub mod mlab;
 pub mod ssgi;
 pub mod ssgi_gpu;
 pub mod ssgi_solver;
@@ -55,6 +60,10 @@ pub use cas::{CasError, CasParams};
 pub use contact_shadow::{
     compute_occlusion, trace_pixel, CameraParams, ContactShadowError, ContactShadowParams,
     DepthBuffer,
+};
+pub use mlab::{
+    descriptor as mlab_descriptor, resolve_pixel as mlab_resolve_pixel, Fragment as MlabFragment,
+    MlabDescriptor, MlabError, MlabParams, MomentBuffer, MomentPixel,
 };
 pub use ssgi::{SsgiDescriptor, SsgiError, SsgiParams};
 pub use ssgi_gpu::{SsgiDenoisePushConstants, SsgiGpuPlan, SsgiGpuPushConstants};
