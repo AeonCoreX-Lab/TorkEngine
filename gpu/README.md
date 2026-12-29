@@ -35,6 +35,17 @@ through a `CompositorEffect`.
  and half-resolution irradiance sampling (mirrors `tork_gi`).
  Register geometry with `set_gi_mesh(...)`; inspect counts with
  `get_gi_stats()`.
+- `shaders/gi_brixel_inject.glsl`, `gi_brixel_cache_update.glsl`,
+  `gi_brixel_probe_spawn.glsl`, `gi_brixel_probe_fill.glsl`,
+  `gi_brixel_probe_project.glsl`,
+  `gi_brixel_irradiance_update.glsl`, `gi_brixel_resolve.glsl` —
+  two-level radiance-cache GI over the same SDF bricks:
+  lit-output injection into per-brick 4^3 radiance texels,
+  screen probes (8x8 octahedral) traced through the bricks,
+  L2 SH irradiance cache with propagation, diffuse+specular
+  resolve (mirrors `tork_gi::BrixelGi`). Enable with
+  `enable_gi_brixel` (takes precedence over cascade; combined
+  with SSGI like cascade).
 - `shaders/ssgi_raymarch.glsl`, `ssgi_denoise.glsl` — SSGI
  hemisphere ray march with depth-thickness hits and temporal
  accumulation, then bilateral denoise that can add cascade GI
@@ -83,13 +94,14 @@ there is no FleX pass.
  thresholds. That proves dispatch wiring and non-dark GI output,
  not real-GPU visual quality or performance.
 - CPU contracts are verified by `cargo test` in `tork_gi`
- (35 tests), `tork_postfx` (24 tests + doctest) and `tork_gpu`
- (22 tests + doctest).
+ (49 tests), `tork_postfx` (24 tests + doctest) and `tork_gpu`
+ (23 tests + doctest).
 
 ## Honest limits
 
-- **Cascade GI / SSGI are not real-GPU proven yet.** Current
- proof is SPIR-V compilation plus lavapipe dispatch/readback.
+- **Cascade GI / brixel GI / SSGI are not real-GPU proven
+  yet.** Current proof is SPIR-V compilation plus lavapipe
+  dispatch/readback (both world tiers asserted lit).
  Visual quality, frame cost and Mobile-renderer behaviour still
  need a real device run; do not claim phone FPS for these passes
  from the older GPU phone-test result.
