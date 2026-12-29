@@ -59,10 +59,10 @@ jobs:
       - name: Verify dynamic link (never static)
         working-directory: modules/tork_soundfont
         run: |
-          ls -la target/debug/deps/ | grep -i soundfont || true
-          for bin in $(find target/debug/deps -maxdepth 1 -name 'soundfont-*' -type f -executable); do
-            echo "candidate: $bin"
-            readelf -d "$bin" 2>/dev/null | grep NEEDED || true
+          ls target/debug/deps/ | grep -i soundfont | while IFS= read -r line; do echo "::notice::deps $line"; done
+          for bin in $(find target/debug/deps -maxdepth 1 -type f -executable); do
+            echo "::notice::candidate $bin"
+            readelf -d "$bin" 2>/dev/null | grep NEEDED | while IFS= read -r line; do echo "::notice::$bin $line"; done
             if readelf -d "$bin" 2>/dev/null | grep -qi fluidsynth; then
               echo "DYNAMIC_LINK_OK $bin"
               ldd "$bin" | grep -i fluidsynth || true
