@@ -45,6 +45,9 @@ editor/tork_editor_plugin/
  terrain_model.gd tork_terrain mirror: brush/undo/grass (pure)
  terrain_canvas.gd top-down map + mouse/touch brush input
  terrain_dock.gd "Tork Terrain" sculpt/paint dock
+ terrain_mesh.gd chunked ArrayMesh terrain node (dirty
+   rebuilds, splat shader, grass MultiMesh, collision)
+ terrain_brush3d.gd 3D viewport brush (ray pick, ring)
  render_settings_model.gd settings schema/validate/presets (pure)
  render_settings_dock.gd "Tork Render" settings dock
  tork_theme.gd navy/orange theme + logo header
@@ -272,12 +275,29 @@ model (path: project setting `tork/terrain_path`, default
  (slope/height/paint filtered; painting rock over a meadow
  clears its grass). Preview counts/shapes are representative;
  the hash differs from Rust, so it is not the cooked list.
+- **3D viewport**: "Create/Update 3D terrain" puts a chunked
+ `ArrayMesh` terrain node (`terrain_mesh.gd`) into the edited
+ scene — one mesh per chunk with apron skirts, LOD by camera
+ distance, two RGBA splat textures (8 paint layers) in a
+ spatial shader, grass as one `MultiMesh` draw, and
+ `HeightMapShape3D` collision refreshed on stroke end. Only
+ dirty chunks rebuild after a dab (border/normal neighbours
+ included, budgeted flush). With the "3D brush" toggle on,
+ left mouse / touch in the 3D viewport sculpts directly:
+ analytic ray-vs-heightfield picking (no physics needed),
+ a terrain-draped preview ring, interpolated drag dabs, one
+ drag = one undo step registered with the editor undo
+ manager (viewport Ctrl+Z undoes the stroke). Right/middle
+ camera navigation and misses pass through untouched, so
+ Godot's layout and navigation stay Godot's. The node also
+ works at runtime: set `terrain_json_path` and it builds
+ itself from an exported document.
 - Export/import JSON. Honest limits: `tork_terrain` has no
  serialisation yet, so this JSON is the editor interchange
  document a future Rust loader reads (field names mirror the
- Rust types). No GPU upload, no Terrain3D file interop and no
- 3D-viewport brush yet — those consume this same model.
- See `examples/tork_terrain.example.json`.
+ Rust types). No Terrain3D file interop yet; splat textures
+ refresh whole on paint flush (Godot has no partial
+ ImageTexture update). See `examples/tork_terrain.example.json`.
 
 ## Tork Render dock
 
@@ -347,7 +367,7 @@ every pack against the lockfile SHA-256 pin before caching.
 
 `tests/run_harness.sh` assembles a throwaway Godot project
 (harness + a copy of `addons/tork_editor`) under the cache dir
-and runs it headless (188 checks at last run): PCG/sequencer/
+and runs it headless (221 checks at last run): PCG/sequencer/
 ECS/module/terrain/render-settings/hub model logic, PCG
 preview evaluation, dock construction for all seven docks, and
 **click/press simulation** on every dock — button presses,
@@ -357,7 +377,10 @@ edits, timeline ruler scrub, key select/drag, double-click
 add-key, transport play/pause/stop with cue crossing, ECS
 refresh + entity filter, Hub lockfile refresh, terrain
 mouse + touch brush strokes with undo/redo/paint/grass/
-export/import/new-terrain, render preset buttons, XeSS and
+export/import/new-terrain, terrain 3D ray picking, chunked
+mesh dirty/LOD/grass/collision, and synthetic-camera 3D
+viewport brush strokes (mouse + touch, camera-button
+pass-through), render preset buttons, XeSS and
 mobile-SDK validation refusals, SoundFont opt-in, settings
 save/load/reset, a 360px phone-width layout check, and
 export/import buttons.
@@ -407,7 +430,9 @@ a full editor reskin.
  the interchange documents and mirror the Rust rules. PCG run
  preview and terrain grass preview are editor mirrors, not
  bit-identical Rust evaluation; sequencer preview is silent
- and fires no game events; terrain has no GPU upload,
- Terrain3D interop or 3D-viewport brush yet.
+ and fires no game events; terrain has no Terrain3D file
+ interop yet, and its 3D brush is harness-proven with a
+ synthetic camera — real editor drag feel and phone-editor
+ touch still want a human/device pass.
 - One project at a time: config and snapshot paths are
  per-project, as they should be.
