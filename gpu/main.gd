@@ -68,16 +68,23 @@ func _ready() -> void:
 		# registered instances culled against the frame pyramid
 		# every frame, read back in the self-test report.
 		_effect.enable_instancing = true
+		_effect.enable_indirect_draw = true
 		var instancing := preload("res://tork_instancing_rd.gd")
+		var draw := preload("res://tork_indirect_draw_rd.gd")
 		var packed := PackedByteArray()
+		var records := PackedByteArray()
 		for i in 100:
 			var x := -20.0 + float(i % 10) * 4.0
 			var z := -20.0 + float(i / 10) * 4.0
 			packed.append_array(instancing.pack_instance(
 					Vector3(x - 1.0, 0.0, z - 1.0),
 					Vector3(x + 1.0, 2.0, z + 1.0),
-					0, 36, i * 36, 0, 1, [i, 1, 1, i]))
+					0, draw.INDEX_COUNT, 0, 0, 1, [i, 1, 1, i]))
+			records.append_array(draw.pack_record(
+					Vector3(x, 1.0, z), 1.0,
+					Color.from_hsv(float(i) / 100.0, 0.75, 0.95)))
 		_effect.register_instances(packed, 100)
+		_effect.register_draw_records(records, 100)
 	_effect.queue_deform_stamp(Vector2(256, 256), 40.0, -0.2, 0.6)
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [_effect]
@@ -117,6 +124,13 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_frame += 1
+	if _selftest and _frame == 15:
+		# One-record dirty update through the BufferedVRAM
+		# consumer: instance 0 lifts and turns white; only its
+		# 32 bytes re-upload per slot.
+		var draw := preload("res://tork_indirect_draw_rd.gd")
+		_effect.update_draw_record(0, draw.pack_record(
+				Vector3(-20.0, 3.0, -20.0), 1.0, Color.WHITE))
 	if _selftest:
 		# GI mode phases, 24 frames each: warmup discard +
 		# timestamp harvest lag still leaves >= 15 samples
@@ -276,6 +290,21 @@ func _report_brixel() -> void:
 				int(harness_inst.get("visible_count", -1)),
 				int(harness_inst.get("overflow", -1)),
 				str(harness_inst.get("stats", {}))])
+		var indirect: Dictionary = _effect.get_indirect_draw_stats()
+		print("HARNESS_INDIRECT_DRAW draws=%d commands=%d "
+				% [int(indirect.get("draws", 0)),
+						int(indirect.get("last_commands", 0))]
+				+ "slot_busy_skips=%d vram_uploaded=%d"
+				% [int(indirect.get("slot_busy_skips", -1)),
+						int(indirect.get("vram", {}).get(
+								"uploaded_bytes", -1))])
+		print("VRAM_INDIRECT_SELFTEST ok=%s red_px=%d magenta_px=%d "
+				% [str(report.get("vram_indirect_ok", false)),
+						int(report.get("indirect_red_px", -1)),
+						int(report.get("indirect_magenta_px", -1))]
+				+ "vram_uploaded=%d slot_busy=%d"
+				% [int(report.get("vram_upload_bytes", -1)),
+						int(report.get("vram_slot_busy", -1))])
 		print("CHUNK3_SELFTEST ok=%s failures=%s pso_hits=%d "
 				% [str(report["ok"]), str(report["failures"]),
 				int(report.get("pso_hits", 0))]
