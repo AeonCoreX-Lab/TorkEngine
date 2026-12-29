@@ -88,9 +88,22 @@ Audio's `IPLCoordinateSpace3` ahead = local −z matches).
 `SpatialGain::direction` is listener-space (x right, y up,
 z behind), ready for the binaural effect.
 
+## Lock-free snapshot (`snapshot`)
+
+Game thread publishes an immutable listener+emitter snapshot;
+audio thread pins and reads it. Triple-buffered (writing /
+published / reading slots rotate via one atomic state byte):
+no mutex, neither side blocks, no torn scene, no allocation
+once slot capacity reaches scene size. One writer + one reader
+(the game/audio pair); a second concurrent reader guard is
+refused instead of racing. Pure-Rust path; Steam Audio keeps
+its own threading contract.
+
 ## Tests and bench (this VM: AMD EPYC, 1.5 shared CPUs)
 
-`cargo test` (default features): **11 passed** — centre/right/
+`cargo test` (default features): **14 passed** (11 spatial +
+3 snapshot: pin stability, snapshot spatialize, 20k-publish
+concurrent no-tearing stress) — centre/right/
 left panning + ITD, inverse-distance + cutoff, occlusion/air,
 rear dip, listener rotation + degenerate basis, doppler, batch
 bounds, mixer stereo energy/gain-ramp continuity, occlusion
