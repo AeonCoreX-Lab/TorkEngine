@@ -47,21 +47,40 @@ tork-store index repo  ->  index.json (generated, checked in)
 
 ## Editor connection
 
-The **Tork Hub** dock (`editor/tork_editor_plugin`) shows the
-project lockfile plan and, below it, a Tork Store browse view
-that fetches the index JSON and lists packages with kind,
-version and licence. Buttons open the store website and the
-**Godot Asset Library** side by side: Godot plugins and assets
-remain available through upstream compatibility, while Tork
-modules/Gems resolve through the Module Hub
-([module-hub.md](module-hub.md)). Neither catalogue replaces
-the other.
+The **Hub** dock (`editor/tork_editor_plugin`) opens with the
+Tork Store browse view: it fetches the index JSON automatically
+(schema 2, with publisher and signed badges) and lists packages
+with kind, version and licence, next to buttons for the store
+website and the **Godot Asset Library**. The project lockfile
+plan sits below it. Godot plugins and assets remain available
+through upstream compatibility, while Tork modules/Gems resolve
+through the Module Hub ([module-hub.md](module-hub.md)).
+Neither catalogue replaces the other.
+
+The editor's **Asset Store tab** also carries both sources by
+default in `asset_store/available_urls`: the Godot official
+source (`https://store.godotengine.org/api/v1`) first, so it
+stays the selected repository, and **Tork Store**
+(`https://aeoncorex-lab.github.io/tork-store/api/v1`) beside
+it. Fresh installs get the pair from the patch layer
+(`patches/0005-tork-store-source.patch`); existing installs are
+migrated once by the editor plugin, preserving custom sources,
+and removing a source afterwards is respected.
 
 ## Honest limits
 
 - Free/open packages only for now: no payments or paid listings.
-- Integrity is the SHA-256 pin plus maintainer review; publisher
-  signatures are not implemented yet.
+- Integrity is the SHA-256 pin plus maintainer review and
+  mandatory Ed25519 publisher signatures (additive ML-DSA-65
+  hybrid leg, must-verify when present).
+- The Asset Store tab source points at the store's
+  `/api/v1` base; that endpoint must serve the Godot Asset
+  Store API shape (`tags/`, `licenses/`, `search/query/`,
+  `assets/<publisher>/<asset>/`,
+  `releases/<publisher>/<asset>/`) for tab browsing/installs.
+  Until it does, the Hub dock browse above is the working
+  in-editor Tork catalogue and the Godot official source stays
+  the tab's selected default, so the tab never opens broken.
 - The dock browses the index; installing runs through the
   Module Hub tooling with checksum verification, not the dock
   itself yet.
