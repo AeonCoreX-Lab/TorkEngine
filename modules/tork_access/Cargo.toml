@@ -3,7 +3,18 @@ name = "tork_access"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Accessibility and localization for TorkEngine: string tables with CSV/PO-lite parsing, fallback chains and plural rules, RTL/complex-script detection (Bangla, Arabic and more), colorblind simulation/correction, subtitle settings and game-speed assist (own Rust implementation, zero dependencies)"
+description = "Accessibility and localization for TorkEngine: string tables with CSV/PO-lite parsing, fallback chains and plural rules, RTL/complex-script detection (Bangla, Arabic and more), colorblind simulation/correction, subtitle settings, game-speed assist and a screen-reader accessibility tree model with an optional AccessKit bridge (own Rust implementation, zero dependencies by default)"
+
+[features]
+# Screen-reader bridge: converts the a11y tree model to a real
+# accesskit::TreeUpdate for platform adapters (winit/unix/
+# windows/macos). AccessKit is MIT OR Apache-2.0. Optional and
+# never default, so budget builds without a screen-reader
+# bridge pay nothing.
+accesskit = ["dep:accesskit"]
+
+[dependencies]
+accesskit = { version = "0.25", optional = true }
 
 [profile.release]
 opt-level = 3
