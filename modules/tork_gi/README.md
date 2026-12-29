@@ -1,4 +1,4 @@
-# tork_gi — mesh voxelisation, SDF bricks + radiance cascades (Rust + GPU port)
+# tork_gi — mesh voxelisation, SDF bricks, radiance cascades + two-level radiance-cache GI (Rust + GPU port)
 
 Global-illumination solver, own modular Rust implementation from
 the published methods — no external GI SDK is a dependency or a
@@ -81,14 +81,52 @@ own structure.
  distance plus the closest triangle's albedo/emissive in the
  same sparse 8x8x8 brick grid; conservative triangle/AABB tests
  count surface voxels and select candidate bricks for GPU work.
-- **GPU layout + dispatch plan** (`gpu_layout`). Packed std430
- triangle, brick-index/list/atlas, cascade-config, probe and ray
- buffers are the single layout contract consumed by
- `gpu/shaders/gi_voxelise.glsl`, `gi_probe_classify.glsl`,
- `gi_cascade.glsl` and `gi_cascade_sample.glsl`. The plan mirrors
- the CPU solver's level spacing, octahedral resolution, interval
- tiling, offsets and top-down dispatch order; caps reject
- oversized probe/ray/brick allocations before upload.
+- **Brixelizer-style two-level radiance-cache GI** (`brixel_gi`,
+ `radiance_cache`, `screen_probe`, `irradiance_cache`, `sh`,
+ `brick_map`) — the GI-1.0 structure FidelityFX Brixelizer GI
+ documents, reimplemented in this module's own form, as a
+ runtime tier beside the cascades (`tork_gpu::GiMode::Brixel`):
+ - **Level 1, world radiance cache.** Each allocated SDF brick
+  owns a 4x4x4 block of radiance texels (half the 8^3 SDF
+  resolution per axis) with per-texel validity. Previous-frame
+  lit output is injected at world positions (direct-only = one
+  bounce; composited = multi-bounce feedback); validity decays
+  so moved geometry stops glowing, and sampling is trilinear
+  renormalised by validity with an explicit confidence.
+ - **Screen probes.** Probes spawn on visible surfaces (one per
+  screen tile in the harness), each holding incoming radiance
+  on an 8x8 octahedral grid. Fill sphere-traces every direction
+  through the brick SDF; hits shade from the radiance cache
+  blended by confidence against the material fallback
+  (`emissive + albedo/pi * E_cache(hit)`), misses as sky.
+  Surface placement is the leak defence world probe grids lack.
+ - **Level 2, SH irradiance cache.** Probe radiance projects to
+  L2 spherical harmonics (2x2 sub-sampled quadrature, weights
+  summing to 4*pi, so constant fields are exact) and emits into
+  the probe's brick with hysteresis; records propagate into
+  neighbouring bricks at discounted validity, filling
+  off-screen/disoccluded bricks. Resolve convolves the sampled
+  SH with the surface normal; specular traces the mirror ray
+  through the bricks and shades the hit the same way.
+ - **Dynamic bricks.** `sync_to_grid` reconciles both caches
+  with a rebuilt brick grid: surviving bricks keep cached
+  light, removed bricks drop it.
+- **GPU layout + dispatch plans** (`gpu_layout`,
+ `brixel_gpu_layout`). Packed std430 triangle,
+ brick-index/list/atlas, cascade-config, probe and ray buffers
+ are the layout contract consumed by `gpu/shaders/gi_voxelise.glsl`,
+ `gi_probe_classify.glsl`, `gi_cascade.glsl` and
+ `gi_cascade_sample.glsl`; the brixel contract (radiance cache
+ + fixed-point accumulators, SH ping-pong + accumulators,
+ screen-probe info/rays, 8-vec4 config) is consumed by
+ `gi_brixel_inject.glsl`, `gi_brixel_cache_update.glsl`,
+ `gi_brixel_probe_spawn.glsl`, `gi_brixel_probe_fill.glsl`,
+ `gi_brixel_probe_project.glsl`,
+ `gi_brixel_irradiance_update.glsl` and
+ `gi_brixel_resolve.glsl`. Plans mirror the CPU solvers'
+ structure; caps reject oversized allocations before upload.
+ Fixed-point integer atomics (not float) accumulate injection
+ and SH emission, so no shader extension is required.
 
 API sketch:
 
@@ -112,7 +150,7 @@ let irradiance = solver.sample_irradiance(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
 
 ## Tests
 
-35 tests (`cargo test --release`): the original 10 (SDF
+49 tests (`cargo test --release`): the original 10 (SDF
 sign/distance/monotonicity, box SDF + material, brick sparsity,
 ray hit/miss/cutoff, AO corner, 2D cascade structure/occlusion/
 background, determinism) plus 13 for the 3D solver (octahedral
@@ -131,7 +169,15 @@ triangle-box overlap, deterministic voxelisation/material/stats,
 voxelised-mesh cascade bounce, unsigned shells, packed-atlas
 sampling parity, packed triangle layout, candidate-brick
 coverage, GPU-plan/CPU-solver structure parity, and plan
-validation).
+validation), plus 14 two-level-cache tests (SH constant-field
+exactness and directional lobe, radiance-cache
+inject/sample/sparsity, temporal blend/decay/clear,
+irradiance emit/propagate/sample, screen probe vs emissive
+block, injected-radiance-driven shading with no emissive
+geometry, wall occlusion, solver update/resolve/temporal
+convergence/reset, specular hit + roughness attenuation,
+dynamic-brick sync preservation, settings validation, GPU
+plan contract vs CPU packs, bitwise determinism).
 
 ## Bench, this VM (AMD EPYC, 1.5 shared CPUs under parallel
 load — timings swung ~4x between runs; re-measure on target
@@ -154,15 +200,34 @@ hardware before quoting): `cargo run --release --example bench`
  to mean delta < 1e-4 (0.0459 -> 0.000094, contraction ratio
  0.002); converged down-facing irradiance is red-tinted by the
  floor bounce (0.158, 0.058, 0.050)
+- Brixel GI frame, CPU reference (49 screen probes x 64 rays
+ sphere-traced on the 452-brick grid, inject + SH
+ emit/propagate): ~16 ms/frame, mean probe irradiance 0.269.
+ The CPU path is the correctness reference; the GPU port is
+ the production path.
 - 4,096 irradiance samples: ~2.5 ms
 
 ## Honest limits
 
-The CPU solver remains the tested reference. The RenderingDevice
-compute port is wired in `gpu/`; its current proof level is
-SPIR-V compilation plus Mesa lavapipe dispatch/readback in CI,
-not real-GPU visual quality or performance (see
-`docs/gpu-wiring.md`). There is no hardware ray-tracing path.
+The CPU solvers remain the tested references. The
+RenderingDevice compute ports (cascade and brixel tiers) are
+wired in `gpu/`; their current proof level is SPIR-V
+compilation plus Mesa lavapipe dispatch/readback in CI (the
+demo asserts lit GI readback for both tiers), not real-GPU
+visual quality or performance (see `docs/gpu-wiring.md`).
+There is no hardware ray-tracing path. For the two-level
+cache tier specifically: one SH record per brick leaks across
+geometry thinner than a brick in the cache term (screen
+probes themselves are surface-placed and do not); specular is
+a single mirror ray with roughness attenuation only (no cone
+tracing, no GGX lobe; the harness resolve reads no roughness
+buffer); radiance texels store outgoing radiance without
+direction, so glossy transport through the cache is
+diffuse-approximated; the harness injects the current frame's
+direct-lit colour, so cache multi-bounce arrives through the
+irradiance fallback + temporal accumulation rather than
+composited-frame feedback (the CPU API accepts composited
+samples where a caller has them).
 GPU voxelisation is rebuild-on-demand and currently tests each
 allocated voxel against the registered triangles with AABB
 rejection, so large/dynamic meshes should use the CPU BVH bake
@@ -209,10 +274,18 @@ stay safe under trilinear interpolation error.
  https://jcgt.org/published/0010/02/01/paper-lowres.pdf —
  fast convergence / large-change hysteresis response.
 - AMD FidelityFX Brixelizer / Brixelizer GI (GPUOpen):
- https://gpuopen.com/fidelityfx-brixelizer/ and GDC 2024
- presentation:
+ https://gpuopen.com/fidelityfx-brixelizer/ , technique manual
+ https://GPUOpen.com/manuals/fidelityfx_sdk/techniques/brixelizer-gi/
+ and GDC 2024 presentation:
  https://gpuopen.com/gdc-presentations/2024/GDC2024_GI_with_AMD_FidelityFX_Brixelizer.pdf
- — sparse 8^3 SDF bricks, radiance-cache GI structure.
+ — sparse 8^3 SDF bricks, two-level caching (screen probes
+ backed by world radiance + SH irradiance caches), 4^3
+ radiance texels per brick, 8x8 octahedral screen probes.
+ FidelityFX is MIT-licensed; no code was copied, the technique
+ was reimplemented in this module's own structure.
+- R. Ramamoorthi & P. Hanrahan, "An Efficient Representation
+ for Irradiance Environment Maps", SIGGRAPH 2001 — L2 SH
+ irradiance convolution factors.
 - J. A. Bærentzen & H. Aanæs, "Signed Distance Computation
  Using the Angle Weighted Pseudonormal", IEEE Transactions on
  Visualization and Computer Graphics 11(3), 2005 — mesh sign.
