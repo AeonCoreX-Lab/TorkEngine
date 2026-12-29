@@ -1,0 +1,9 @@
+[package]
+name = "tork_terrain"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Terrain authoring core for TorkEngine: heightfield + paint layers, brush sculpt/paint with command-pattern undo, chunk LOD meshes with aprons, region grass scatter"
+
+[profile.release]
+opt-level = 3
