@@ -74,7 +74,7 @@ var _redo_rects: Array = []
 
 
 func _ready() -> void:
-    name = "Tork Terrain"
+    name = "Terrain"
     add_theme_constant_override("separation", 6)
     model = TerrainModel.example()
     add_child(TorkTheme.build_header("Tork Terrain"))
