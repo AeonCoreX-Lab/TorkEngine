@@ -12,6 +12,17 @@ TorkEngine 0.x releases are pre-releases. See
 
 ### Added
 
+- Foliage/Hi-Z/particle/deform GPU pass proof: per-pass
+  readback statistics (`debug_read_sim_stats`) asserted on
+  Mesa lavapipe in CI (`SIM_SELFTEST` — pyramid levels/coarsest
+  depth, bend displacement within clamp, particle alive
+  fraction, deform stamp centre depth/darken), deform
+  bounding-box dispatch with a capped/validated stamp queue,
+  and CPU-parity fixes (Hi-Z ceiling-division levels +
+  non-finite-depth sanitisation, foliage cell-centre sampling
+  + smoothstep falloff). Lavapipe is CPU Vulkan: wiring/data
+  proof, not real-GPU visual or performance proof.
+
 - Brixelizer-style two-level radiance-cache GI tier
   (`tork_gi::BrixelGi`, `tork_gpu::GiMode::Brixel` /
   `BrixelSsgi`, harness `enable_gi_brixel`): previous-frame
