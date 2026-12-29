@@ -52,8 +52,11 @@ float hash1(uint seed) {
 }
 
 vec2 bend_at(vec2 world_xz) {
+	// Bend cells are centre-sampled (foliage_bend writes cell
+	// centres at origin + (cell + 0.5) * cell_size), so shift by
+	// half a cell before flooring to the nearest centre's cell.
 	vec2 grid = (world_xz - vec2(pc.bend_origin_x, pc.bend_origin_z))
-			/ max(pc.bend_cell_size, 1e-4);
+			/ max(pc.bend_cell_size, 1e-4) - vec2(0.5);
 	ivec2 cell = ivec2(floor(grid));
 	if (cell.x < 0 || cell.y < 0
 			|| cell.x >= int(pc.bend_grid_width)
