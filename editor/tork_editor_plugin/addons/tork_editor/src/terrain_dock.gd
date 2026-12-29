@@ -15,14 +15,29 @@ extends VBoxContainer
 ##   preview (slope/paint filtered), export/import of the
 ##   res://tork_terrain.json interchange document.
 ##
-## Honest limits: editor document only for now — no GPU
-## upload, no Terrain3D file interop, no live 3D viewport
-## brush yet. Those consume this same model/document.
+## - 3D viewport brush: "Create/Update 3D terrain" puts a
+##   chunked ArrayMesh terrain node (terrain_mesh.gd: dirty-
+##   chunk rebuilds, splat-texture shader, grass MultiMesh,
+##   HeightMap collision) into the edited scene; with the
+##   "3D brush" toggle on, left mouse / touch in the 3D
+##   viewport sculpts it directly (analytic ray-heightfield
+##   pick, terrain-draped preview ring, one drag = one undo
+##   step, registered with the editor undo manager so Ctrl+Z
+##   in the viewport undoes the stroke). Camera navigation
+##   buttons pass through untouched.
+##
+## Honest limits: no Terrain3D file interop yet; splat
+## textures refresh whole on paint flush (no partial
+## ImageTexture update in Godot).
 
 const TerrainModel := preload(
     "res://addons/tork_editor/src/terrain_model.gd")
 const TerrainCanvas := preload(
     "res://addons/tork_editor/src/terrain_canvas.gd")
+const TerrainMesh := preload(
+    "res://addons/tork_editor/src/terrain_mesh.gd")
+const TerrainBrush3D := preload(
+    "res://addons/tork_editor/src/terrain_brush3d.gd")
 const TorkTheme := preload(
     "res://addons/tork_editor/src/tork_theme.gd")
 
@@ -49,6 +64,13 @@ var _grass_density_spin: SpinBox
 var _undo_button: Button
 var _redo_button: Button
 var _building := false
+var brush3d: RefCounted
+var terrain_node: Node3D
+var _brush3d_toggle: CheckBox
+var _stroke_rect := Rect2()
+var _stroke_has_rect := false
+var _undo_rects: Array = []
+var _redo_rects: Array = []
 
 
 func _ready() -> void:
@@ -102,7 +124,9 @@ func _ready() -> void:
     _radius_spin.value_changed.connect(
         func(value: float) -> void:
             _canvas.brush_radius = value
-            _canvas.refresh())
+            _canvas.refresh()
+            if brush3d != null:
+                brush3d.brush_radius = value)
     _canvas.brush_radius = _radius_spin.value
     _strength_spin = _spin(body, "Strength", 1.0, 0.0, 20.0, 0.1)
     _flatten_spin = _spin(body, "Flatten target (m)", 0.0,
@@ -116,6 +140,31 @@ func _ready() -> void:
     body.add_child(edit_row)
     _grass_density_spin = _spin(body, "Grass density (/m2)",
         2.0, 0.0, 50.0, 0.5)
+
+    body.add_child(HSeparator.new())
+    var view_label := Label.new()
+    view_label.text = "3D viewport"
+    view_label.add_theme_color_override("font_color",
+        TorkTheme.ORANGE)
+    body.add_child(view_label)
+    var view_row := HFlowContainer.new()
+    _button(view_row, "Create/Update 3D terrain",
+        _on_create_3d_terrain)
+    _brush3d_toggle = CheckBox.new()
+    _brush3d_toggle.text = "3D brush in viewport"
+    _brush3d_toggle.custom_minimum_size.y = 36
+    _brush3d_toggle.tooltip_text = "Left mouse / touch sculpts " \
+        + "the 3D terrain node; camera buttons pass through"
+    _brush3d_toggle.toggled.connect(_on_brush3d_toggled)
+    view_row.add_child(_brush3d_toggle)
+    body.add_child(view_row)
+    brush3d = TerrainBrush3D.new()
+    brush3d.model = model
+    brush3d.brush_radius = _radius_spin.value
+    brush3d.stroke_began.connect(_on_stroke_began)
+    brush3d.dab_requested.connect(_on_dab)
+    brush3d.stroke_ended.connect(_on_stroke_ended)
+    brush3d.hover_changed.connect(_on_hover_3d)
 
     body.add_child(HSeparator.new())
     var new_label := Label.new()
@@ -244,6 +293,7 @@ func _refresh(message: String) -> void:
 
 
 func _on_stroke_began(_pos: Vector2) -> void:
+    _stroke_has_rect = false
     model.begin_stroke()
 
 
@@ -255,13 +305,71 @@ func _on_dab(world_pos: Vector2) -> void:
     if not bool(result["ok"]):
         _refresh("Brush error: " + String(result["error"]))
         return
+    var rect := Rect2(
+        world_pos - Vector2.ONE * _radius_spin.value,
+        Vector2.ONE * _radius_spin.value * 2.0)
+    _stroke_rect = rect if not _stroke_has_rect \
+        else _stroke_rect.merge(rect)
+    _stroke_has_rect = true
+    if terrain_node != null and is_instance_valid(terrain_node):
+        terrain_node.mark_dirty_rect(
+            world_pos, _radius_spin.value)
+        if current_mode() == "paint":
+            terrain_node.mark_splat_dirty()
+        terrain_node.flush_dirty()
     _canvas.refresh()
 
 
 func _on_stroke_ended() -> void:
     var touched: int = model.end_stroke()
+    if touched > 0:
+        _undo_rects.append(_stroke_rect)
+        _redo_rects.clear()
+        if terrain_node != null \
+                and is_instance_valid(terrain_node):
+            terrain_node.refresh_collision()
+        _register_editor_undo()
+    _stroke_has_rect = false
     _refresh("Stroke applied (%d samples). Undo is one step." \
         % touched if touched > 0 else "Stroke changed nothing.")
+
+
+## Register the just-applied stroke with the editor undo
+## manager (execute=false: the stroke is already applied, so
+## Ctrl+Z calls _editor_undo_stroke and Ctrl+Shift+Z redoes).
+func _register_editor_undo() -> void:
+    if not Engine.is_editor_hint():
+        return
+    var undo_manager := EditorInterface \
+        .get_editor_undo_redo()
+    if undo_manager == null:
+        return
+    undo_manager.create_action("Tork Terrain stroke")
+    undo_manager.add_undo_method(self, "_editor_undo_stroke")
+    undo_manager.add_do_method(self, "_editor_redo_stroke")
+    undo_manager.commit_action(false)
+
+
+func _editor_undo_stroke() -> void:
+    _on_undo()
+
+
+func _editor_redo_stroke() -> void:
+    _on_redo()
+
+
+func _sync_node_after_history(rect: Rect2) -> void:
+    if terrain_node == null \
+            or not is_instance_valid(terrain_node):
+        return
+    if rect.size == Vector2.ZERO:
+        terrain_node.mark_all_dirty()
+    else:
+        terrain_node.mark_dirty_rect(
+            rect.get_center(), rect.size.x * 0.5)
+        terrain_node.mark_splat_dirty()
+    terrain_node.flush_dirty()
+    terrain_node.refresh_collision()
 
 
 func _on_hover(world_pos: Vector2) -> void:
@@ -284,13 +392,25 @@ func _on_centre_dab() -> void:
 
 
 func _on_undo() -> void:
-    _refresh("Undid one stroke." if model.undo()
-        else "Nothing to undo.")
+    if model.undo():
+        var rect: Rect2 = _undo_rects.pop_back() \
+            if not _undo_rects.is_empty() else Rect2()
+        _redo_rects.append(rect)
+        _sync_node_after_history(rect)
+        _refresh("Undid one stroke.")
+    else:
+        _refresh("Nothing to undo.")
 
 
 func _on_redo() -> void:
-    _refresh("Redid one stroke." if model.redo()
-        else "Nothing to redo.")
+    if model.redo():
+        var rect: Rect2 = _redo_rects.pop_back() \
+            if not _redo_rects.is_empty() else Rect2()
+        _undo_rects.append(rect)
+        _sync_node_after_history(rect)
+        _refresh("Redid one stroke.")
+    else:
+        _refresh("Nothing to redo.")
 
 
 func _on_grass_preview() -> void:
@@ -307,6 +427,8 @@ func _on_grass_preview() -> void:
             + String(result["error"]))
         return
     _canvas.grass_points = result["points"]
+    if terrain_node != null and is_instance_valid(terrain_node):
+        terrain_node.set_grass(result["points"])
     _refresh("Grass preview: %d instances on layer 0 " \
         % int(result["count"]) \
         + "(slope/paint filtered, deterministic seed 1; " \
@@ -321,6 +443,11 @@ func _on_new_terrain() -> void:
         _refresh("New terrain failed: " + err)
         return
     _canvas.grass_points = []
+    _undo_rects.clear()
+    _redo_rects.clear()
+    if terrain_node != null and is_instance_valid(terrain_node):
+        terrain_node.set_model(model)
+        terrain_node.set_grass([])
     _refresh_layers()
     _refresh("New flat %dx%d terrain, %d paint layers." \
         % [size, size, model.layers()])
@@ -354,5 +481,85 @@ func _on_import() -> void:
         _refresh("Import failed: " + err)
         return
     _canvas.grass_points = []
+    _undo_rects.clear()
+    _redo_rects.clear()
+    if terrain_node != null and is_instance_valid(terrain_node):
+        terrain_node.set_model(model)
+        terrain_node.set_grass([])
     _refresh_layers()
     _refresh("Imported " + DEFAULT_PATH + ".")
+
+
+# --- 3D viewport wiring -------------------------------------
+
+func _on_create_3d_terrain() -> void:
+    if not Engine.is_editor_hint():
+        _refresh("3D terrain node needs the editor scene.")
+        return
+    var root := EditorInterface.get_edited_scene_root()
+    if root == null:
+        _refresh("Open a scene first, then create the "
+            + "3D terrain node.")
+        return
+    create_terrain_node(root)
+    EditorInterface.edit_node(terrain_node)
+    _refresh("3D terrain node ready (%d chunks). Enable "
+        % terrain_node.chunk_count()
+        + "\"3D brush\" and sculpt in the viewport.")
+
+
+## Create (or rebind) the chunked terrain node under `parent`.
+## Public so the harness exercises the same path headlessly.
+func create_terrain_node(parent: Node) -> Node3D:
+    var existing := parent.get_node_or_null("TorkTerrain3D")
+    if existing != null and existing.get_script() == TerrainMesh:
+        terrain_node = existing
+    else:
+        terrain_node = TerrainMesh.new()
+        terrain_node.name = "TorkTerrain3D"
+        parent.add_child(terrain_node)
+        if Engine.is_editor_hint():
+            terrain_node.owner = \
+                EditorInterface.get_edited_scene_root()
+    terrain_node.set_model(model)
+    brush3d.terrain_node = terrain_node
+    brush3d.model = model
+    return terrain_node
+
+
+func _on_brush3d_toggled(on: bool) -> void:
+    brush3d.enabled = on
+    if on and terrain_node == null:
+        _refresh("Create the 3D terrain node first, then "
+            + "sculpt in the 3D viewport.")
+    elif on:
+        if Engine.is_editor_hint() \
+                and is_instance_valid(terrain_node):
+            EditorInterface.edit_node(terrain_node)
+        _refresh("3D brush on: left mouse / touch sculpts, "
+            + "camera buttons still navigate.")
+    else:
+        brush3d.cancel()
+        _refresh("3D brush off.")
+
+
+## Called by the editor plugin's _forward_3d_gui_input.
+## Returns true when the event was consumed by the brush.
+func handle_3d_input(camera: Camera3D,
+        event: InputEvent) -> bool:
+    if brush3d == null or not brush3d.enabled:
+        return false
+    brush3d.model = model
+    brush3d.terrain_node = terrain_node
+    brush3d.brush_radius = _radius_spin.value
+    return brush3d.handle_event(camera, event)
+
+
+func _on_hover_3d(hit: Variant) -> void:
+    if hit == null or model == null:
+        return
+    var point := Vector3(hit)
+    _status.text = "3D brush at (%.1f, %.1f), height %.2f m, " \
+        % [point.x, point.z, point.y] \
+        + "mode %s, radius %.1f m." % [
+            current_mode(), _radius_spin.value]
