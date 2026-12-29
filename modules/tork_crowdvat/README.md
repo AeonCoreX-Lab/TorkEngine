@@ -37,12 +37,26 @@ rendering crowds cheaper than full skeletons:
   hysteresis + crossfade switcher, and screen-size-aware budget
   allocation.
 
+- **Far-impostor submission** (`src/impostor_submit.rs`):
+  LOD cut + octahedral tile selection -> per-atlas instanced
+  billboard batches (64-byte packed instances: centre/radius,
+  tile UV rect, billboard basis, alpha threshold, crossfade),
+  frustum culling, front-to-back ordering, hard instance cap
+  dropping smallest-on-screen first, exact accounting (every
+  object in exactly one bucket), descriptor derivation from
+  the bake plan.
+
 GPU halves: `gpu/tork_vat_bake_rd.gd` + `gpu/shaders/vat_bake.glsl`,
 `vat_deform.glsl`, `impostor_bake.glsl` on Godot's
-RenderingDevice; lavapipe bake/deform readback self-test in the
-gpu-shaders CI job (`CHUNK3_SELFTEST`).
+RenderingDevice; submission consumer
+`gpu/tork_impostor_submit.gd` (MultiMesh + billboard shader
+`gpu/shaders/impostor_billboard.gdshader`, selection math
+mirroring this crate). Lavapipe bake/deform/submission
+readback self-test in the gpu-shaders CI job
+(`CHUNK3_SELFTEST`, `IMPOSTOR_SUBMIT_SELFTEST`,
+`IMPOSTOR_DEMO` ring draw).
 
-## Tests (23, all passing)
+## Tests (30, all passing)
 
 Distance tier selection, hysteresis in both directions, budget
 downgrading (far agents first, total within budget), VAT looping
@@ -53,13 +67,16 @@ coverage + bake/selection tile agreement, basis orthonormality
 including poles, plus far-impostor screen-error formula,
 tier walk full->cluster->impostor->culled, descriptor
 validation, octahedral bake/playback agreement, hysteresis
-anti-flicker, crossfade monotonicity and screen-size budget.
+anti-flicker, crossfade monotonicity and screen-size budget,
+plus submission cut accounting, tile/UV/basis agreement,
+batch sorting, cap dropping, frustum culling, validation and
+hysteresis persistence across frames.
 
 ## Honest limits
 
-- Baking exists (CPU reference + GPU compute), but draw
-  submission does not: no MultiMesh wrapper yet — the caller
-  binds the baked textures / deformed buffer and draws.
+- Baking (CPU reference + GPU compute) and far-impostor draw
+  submission (MultiMesh billboards) exist; VAT draw submission
+  is still the caller's (bind the deformed buffer and draw).
   Impostor GPU bake uses face normals (CPU reference
   interpolates corner normals); VAT storage is RGBA32F (exact;
   16-bit storage is a queued format choice with a computed
@@ -77,10 +94,10 @@ anti-flicker, crossfade monotonicity and screen-size budget.
   allocator (`assign_far_budget`) is screen-size aware instead.
 
 - Far-impostor selection trusts the descriptor's declared
-  geometric error; measuring it is the cook step's job. No
-  impostor draw submission yet (instanced billboards are
-  renderer wiring), and no measured draw-call/frame-time proof
-  on a real device.
+  geometric error; measuring it is the cook step's job (a
+  labelled estimator ships for unmeasured cooks). Submission
+  is proven on lavapipe (cut, batches, node, demo draw); no
+  measured draw-call/frame-time proof on a real device yet.
 
-Queued: Godot MultiMesh wrapper, 16-bit VAT storage option,
-instanced far-impostor submission with device measurement.
+Queued: 16-bit VAT storage option, cook-time measured
+geometric error, real-device submission measurement.

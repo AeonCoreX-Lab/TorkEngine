@@ -27,6 +27,8 @@ const PsoRd := preload("res://tork_pso_rd.gd")
 const TexStreamRd := preload("res://tork_texstream_rd.gd")
 const VatBakeRd := preload("res://tork_vat_bake_rd.gd")
 const InstancingRd := preload("res://tork_instancing_rd.gd")
+const ImpostorSubmit := preload("res://tork_impostor_submit.gd")
+const GiCost := preload("res://tork_gi_cost.gd")
 
 
 static func run(rd: RenderingDevice) -> Dictionary:
@@ -35,6 +37,7 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_texstream(rd, report)
 	_test_vat(rd, report)
 	_test_impostor(rd, report)
+	_test_gi_cost(report)
 	_test_instancing(rd, report)
 	_test_particle_soa(rd, report)
 	_test_atmosphere(rd, report)
@@ -227,8 +230,104 @@ static func _test_impostor(rd: RenderingDevice, report: Dictionary) -> void:
 	_check(report, red_covered == covered,
 			"impostor albedo red where covered")
 	report["impostor_covered"] = covered
+	# Submission: bake -> LOD cut -> instanced batches -> node.
+	# Near object stays full/cluster, two far objects on two
+	# atlases become impostor instances, tiny far object culls.
+	var submitter = ImpostorSubmit.new()
+	var objects: Array = []
+	for spec in [[1, 10, Vector3(0, 0, -10)],
+			[2, 10, Vector3(0, 0, -200)],
+			[3, 11, Vector3(30, 0, -200)],
+			[4, 11, Vector3(0, 0, -5000)]]:
+		objects.append({
+			"id": spec[0], "atlas_id": spec[1],
+			"kind": "vegetation", "position": spec[2],
+			"scale": 1.0, "center": Vector3(0, 2, 0),
+			"radius_m": 2.0, "geometric_error_m": 0.05,
+			"cluster_error_m": 0.01, "has_cluster_lod": true,
+			"cols": 4, "rows": 4, "alpha_threshold": 0.5,
+		})
+	var submission: Dictionary = submitter.build(objects, {
+		"position": Vector3(0, 2, 0),
+		"viewport_height_px": 1080,
+		"fov_y_rad": PI / 3.0,
+	})
+	_check(report, bool(submission["ok"]),
+			"impostor submission build")
+	var stats: Dictionary = submission["stats"]
+	_check(report, int(stats["impostor_instances"]) == 2
+			and int(stats["draw_calls"]) == 2
+			and int(stats["culled"]) == 1,
+			"impostor submission cut stats=%s" % str(stats))
+	report["impostor_submit_instances"] = \
+			int(stats["impostor_instances"])
+	report["impostor_submit_draw_calls"] = \
+			int(stats["draw_calls"])
+	# Tile selection mirror: camera +Z of the object selects
+	# the same tile the Rust contract selects for +Z.
+	var tile: Dictionary = ImpostorSubmit.select_tile(
+			Vector3(0, 0, 1), 4, 4)
+	_check(report, int(tile["col"]) == 2
+			and int(tile["row"]) == 3,
+			"impostor tile mirror col=%d row=%d"
+			% [tile["col"], tile["row"]])
+	var node := submitter.create_batch_node(
+			submission["batches"][0], bake)
+	_check(report, node != null, "impostor batch node")
+	if node != null:
+		_check(report, node.multimesh.instance_count == 1,
+				"impostor multimesh instance count")
+		var transform := node.multimesh.get_instance_transform(0)
+		_check(report, transform.origin.distance_to(
+				Vector3(0, 2, -200)) < 0.01,
+				"impostor instance origin %s"
+				% str(transform.origin))
+		var custom := node.multimesh.get_instance_custom_data(0)
+		_check(report, absf(custom.b - custom.r - 0.25) < 0.001
+				and absf(custom.a - custom.g - 0.25) < 0.001,
+				"impostor instance uv rect %s" % str(custom))
+		node.free()
 	baker.free_bake(bake)
 	baker.shutdown()
+
+
+## Measured-cost collector contract: warmup discard, robust
+## summary, provenance labelling, timestamp parsing. The
+## harness dispatch itself is asserted from the GI_COST log
+## lines in CI; this locks the arithmetic.
+static func _test_gi_cost(report: Dictionary) -> void:
+	var collector = GiCost.new()
+	collector.warmup_per_mode = 3
+	for i in 23:
+		collector.record("ssgi", 1.0 + float(i % 5) * 0.1, 0.05)
+	collector.record("ssgi", NAN, 0.05)
+	var summary: Dictionary = collector.summary("ssgi")
+	_check(report, int(summary["samples"]) == 20
+			and collector.warmup_discarded == 3
+			and collector.rejected_samples == 1,
+			"gi cost warmup/reject samples=%s"
+			% str(summary.get("samples", -1)))
+	_check(report, float(summary["median_ms"]) > 1.0
+			and float(summary["p95_ms"])
+				>= float(summary["median_ms"]),
+			"gi cost median/p95")
+	report["gi_cost_median_ms"] = float(summary["median_ms"])
+	_check(report, GiCost.provenance_for_adapter(
+			"llvmpipe (LLVM 18)") == "lavapipe_ci"
+			and GiCost.provenance_for_adapter(
+				"Some Real GPU") == "real_gpu",
+			"gi cost provenance labels")
+	var parsed: Dictionary = GiCost.parse_timestamps(
+			["Frame Begin", "tork_gi_begin", "tork_gi_end"],
+			[0, 1000000, 3500000], [0, 1000, 1400])
+	_check(report, absf(float(parsed["gpu_ms"]) - 2.5) < 0.001
+			and absf(float(parsed["cpu_ms"]) - 0.4) < 0.001,
+			"gi cost timestamp parse %s" % str(parsed))
+	_check(report, GiCost.mode_name(true, true, true, true)
+			== "brixel_ssgi"
+			and GiCost.mode_name(true, false, false, false)
+			== "screen_space",
+			"gi cost mode names")
 
 
 static func _test_instancing(rd: RenderingDevice, report: Dictionary) -> void:

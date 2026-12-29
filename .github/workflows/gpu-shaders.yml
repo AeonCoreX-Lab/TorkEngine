@@ -3,9 +3,14 @@ name: gpu-shaders
 # parse-check the RenderingDevice harness, and dispatch the full
 # pass list (incl. cascade GI, brixel radiance-cache GI + SSGI)
 # on Mesa lavapipe (CPU
-# Vulkan) with a GI readback assertion. Lavapipe dispatch proves
-# pipeline/uniform/push-constant wiring and that GI produces
-# light; it is not a real-GPU visual or performance proof.
+# Vulkan) with a GI readback assertion, measured GI segment
+# cost per mode (timestamp markers, provenance-labelled
+# lavapipe_ci) and far-impostor submission (bake -> LOD cut
+# -> instanced billboard batches + demo ring draw). Lavapipe
+# dispatch proves pipeline/uniform/push-constant wiring and
+# that GI produces light; it is not a real-GPU visual or
+# performance proof, and lavapipe cost numbers must never
+# calibrate a shipping budget.
 on:
   workflow_dispatch:
   push:
@@ -74,6 +79,12 @@ jobs:
           diff modules/tork_deform/shaders/deform_stamp.glsl \
             gpu/shaders/deform_stamp.glsl || {
             echo "::error::deform_stamp.glsl copies diverged"; exit 1; }
+          # Measured-cost + impostor submission wiring: the
+          # collector, the submitter and the billboard shader
+          # must all be present and referenced.
+          grep -rq "tork_gi_cost" gpu/*.gd || { echo "::error::gi cost collector not wired"; exit 1; }
+          grep -rq "tork_impostor_submit" gpu/*.gd || { echo "::error::impostor submitter not wired"; exit 1; }
+          test -s gpu/shaders/impostor_billboard.gdshader || { echo "::error::impostor billboard shader missing"; exit 1; }
           echo "GPU WIRING OK"
       - name: Godot headless import (script parse check)
         run: |
@@ -89,9 +100,9 @@ jobs:
           export TORK_GPU_SELFTEST=1
           export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
           xvfb-run -a /tmp/godot/Godot_v4.8-stable_linux.x86_64 \
-            --path gpu --resolution 640x360 --quit-after 70 \
+            --path gpu --resolution 640x360 --quit-after 175 \
             2>&1 | tee /tmp/lavapipe.log
-          if grep -qE "SCRIPT ERROR|TorkGpu:|uniform_set.*null|push constant" /tmp/lavapipe.log; then
+          if grep -qE "SCRIPT ERROR|SHADER ERROR|TorkGpu:|uniform_set.*null|push constant" /tmp/lavapipe.log; then
             echo "::error::lavapipe dispatch errors"; exit 1
           fi
           grep -q "GI_SELFTEST" /tmp/lavapipe.log || { echo "::error::GI self-test did not report"; exit 1; }
@@ -102,6 +113,9 @@ jobs:
           grep -q "INSTANCING_SELFTEST ok=true visible=3" /tmp/lavapipe.log || { echo "::error::instancing cull self-test (frustum+Hi-Z+compaction parity) failed"; grep INSTANCING /tmp/lavapipe.log; exit 1; }
           grep -q "CHUNK2_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk2 self-test (SoA particle collision/forces/respawn + Hillaire LUT/apply numeric parity) failed"; grep CHUNK2 /tmp/lavapipe.log; exit 1; }
           grep -q "ATMO_SELFTEST" /tmp/lavapipe.log || { echo "::error::atmosphere LUT harness dispatch did not report"; exit 1; }
+          grep -q "IMPOSTOR_SUBMIT_SELFTEST instances=2 draw_calls=2" /tmp/lavapipe.log || { echo "::error::impostor submission self-test failed"; grep IMPOSTOR /tmp/lavapipe.log; exit 1; }
+          grep -q "IMPOSTOR_DEMO instances=24 draw_calls=1" /tmp/lavapipe.log || { echo "::error::impostor demo ring submission failed"; grep IMPOSTOR /tmp/lavapipe.log; exit 1; }
+          grep -q "GI_COST_JSON" /tmp/lavapipe.log || { echo "::error::measured GI cost did not report"; exit 1; }
           echo "CHUNK2 WIRING OK"
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
@@ -161,4 +175,40 @@ jobs:
                   and sky_mean > 0.1):
               print("::error::atmosphere LUT readback diverges from CPU fixture"); sys.exit(1)
           print("LAVAPIPE ATMOSPHERE OK")
+          # Measured GI cost: every mode sampled past the floor
+          # with sane median/p95 and honest lavapipe provenance.
+          # Absolute values are CPU-Vulkan numbers and are NOT
+          # asserted against any device budget; only the
+          # measurement path and relative ordering are.
+          import json
+          cost_lines = re.findall(
+              r"GI_COST mode=(\w+) samples=(\d+) median_ms=([0-9.]+) p95_ms=([0-9.]+).*provenance=(\w+)",
+              log)
+          cost = {m: (int(n), float(med), float(p95), prov)
+                  for m, n, med, p95, prov in cost_lines}
+          expected = {"screen_space", "ssgi", "cascade", "brixel",
+                      "cascade_ssgi", "brixel_ssgi"}
+          if set(cost) != expected:
+              print(f"::error::GI_COST modes {sorted(cost)} != {sorted(expected)}")
+              sys.exit(1)
+          for mode, (samples, median, p95, prov) in cost.items():
+              print(f"GI_COST {mode} samples={samples} median_ms={median} p95_ms={p95} provenance={prov}")
+              if samples < 10 or median <= 0 or p95 < median:
+                  print(f"::error::GI_COST {mode} implausible")
+                  sys.exit(1)
+              if prov != "lavapipe_ci":
+                  print(f"::error::GI_COST {mode} provenance {prov} != lavapipe_ci in CI")
+                  sys.exit(1)
+          if not (cost["brixel_ssgi"][1] > cost["screen_space"][1]
+                  and cost["cascade_ssgi"][1] > cost["screen_space"][1]):
+              print("::error::GI_COST combined modes not costlier than screen_space")
+              sys.exit(1)
+          json_line = [line for line in log.splitlines()
+                       if line.startswith("GI_COST_JSON ")][-1]
+          document = json.loads(json_line[len("GI_COST_JSON "):])
+          if document.get("kind") != "tork_gi_cost" \
+                  or set(document.get("modes", {})) != expected:
+              print("::error::GI_COST_JSON document malformed")
+              sys.exit(1)
+          print("LAVAPIPE GI MEASURED COST OK")
           PY

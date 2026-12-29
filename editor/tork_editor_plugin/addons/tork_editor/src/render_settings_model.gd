@@ -1,7 +1,9 @@
 @tool
 extends RefCounted
 ## Schema-driven editor settings for the newer engine modules:
-## GI tier (tork_gi / tork_postfx SSGI / tork_gpu GiMode),
+## GI tier + measured cost (tork_gi / tork_postfx SSGI /
+## tork_gpu GiMode + gi_cost), far-impostor LOD submission
+## (tork_crowdvat far_impostor + impostor_submit),
 ## Hillaire atmosphere (tork_postfx::atmosphere), foliage
 ## bending/fire/regrowth/growth (tork_foliage), FSR/XeSS
 ## upscaling (tork_upscale), FluidSynth SoundFont
@@ -27,6 +29,12 @@ const SECTIONS: Array = [
         + "tier names mirror tork_gpu GiMode. Cascade/Brixelizer "
         + "are compile-time modules: selecting one records the "
         + "choice, the build must include the backend."],
+    ["far_lod", "Far impostors (LOD submission)",
+        "tork_crowdvat far_impostor + impostor_submit: "
+        + "screen-space-error cut between full mesh, cluster "
+        + "LOD, octahedral impostor and culled, submitted as "
+        + "per-atlas instanced billboards. Threshold defaults "
+        + "mirror the vegetation profile; presets retune them."],
     ["atmosphere", "Atmosphere (Hillaire)",
         "tork_postfx::atmosphere Earth defaults; budget tier "
         + "uses smaller LUTs for phones, full uses the paper's "
@@ -64,6 +72,26 @@ const SCHEMA: Array = [
         0, 0, 0, ["low", "medium", "high", "ultra"],
         "Scalability ladder (tork_scalability QualityTier); "
         + "the preset buttons also retune the fields below."],
+    ["gi.cost_source", "gi", "GI cost source", "enum",
+        "planning_estimate", 0, 0, 0,
+        ["planning_estimate", "measured", "calibrated"],
+        "planning_estimate = tork_gpu planning model; "
+        + "measured/calibrated use the recorded tork_gi_cost "
+        + "table below (harness GI_COST_JSON). Lavapipe/CPU "
+        + "tables never calibrate a shipping budget."],
+    ["gi.budget_ms", "gi", "GI budget (ms, 0 = none)",
+        "float", 2.0, 0.0, 16.67, 0.1, [],
+        "GI-segment budget for tier selection and the runtime "
+        + "switcher (GiTierRequest/GiSwitcherConfig)."],
+    ["gi.measured_min_samples", "gi",
+        "Measured min samples / mode", "int", 15, 1, 600, 1,
+        [], "Modes under this floor do not calibrate; the "
+        + "planning estimate stands, labelled as such."],
+    ["gi.measured_table", "gi", "Measured cost table (JSON)",
+        "string", "", 0, 0, 0, [],
+        "Paste a tork_gi_cost document (GI_COST_JSON line "
+        + "from the GPU harness). Provenance and adapter "
+        + "travel with the numbers."],
     ["gi.hysteresis", "gi", "Temporal hysteresis", "float", 0.9,
         0.0, 0.98, 0.01, [],
         "History weight (TemporalSettings); 0 = no smoothing."],
@@ -118,6 +146,46 @@ const SCHEMA: Array = [
         0.5, 0.0, 1.0, 0.05, [],
         "Fill strength for low-validity bricks."],
 
+    ["far_lod.enabled", "far_lod", "Far impostors enabled",
+        "bool", true, 0, 0, 0, [],
+        "Off keeps full/cluster representations at all ranges."],
+    ["far_lod.kind", "far_lod", "Default object kind", "enum",
+        "vegetation", 0, 0, 0,
+        ["terrain", "prop", "vegetation", "crowd"],
+        "Threshold profile (FarObjectKind defaults); "
+        + "per-object overrides win at runtime."],
+    ["far_lod.max_error_px", "far_lod",
+        "Max screen error (px)", "float", 2.5, 0.05, 16.0,
+        0.05, [], "Cheaper representation must project under "
+        + "this error to be selected."],
+    ["far_lod.cull_below_px", "far_lod",
+        "Cull below diameter (px)", "float", 2.0, 0.0, 32.0,
+        0.1, [], "Projected diameter under this is culled."],
+    ["far_lod.min_impostor_distance_m", "far_lod",
+        "Min impostor distance (m)", "float", 35.0, 0.0,
+        1000.0, 1.0, [], "Impostors never engage closer "
+        + "(parallax breakdown)."],
+    ["far_lod.hysteresis_ratio", "far_lod",
+        "Hysteresis ratio", "float", 0.25, 0.0, 0.9, 0.01,
+        [], "Dead band around the error threshold; stops "
+        + "boundary popping, drives crossfade."],
+    ["far_lod.atlas_cols", "far_lod", "Atlas columns", "int",
+        8, 1, 32, 1, [], "Octahedral view grid columns."],
+    ["far_lod.atlas_rows", "far_lod", "Atlas rows", "int",
+        8, 1, 32, 1, [], "Octahedral view grid rows."],
+    ["far_lod.tile_size", "far_lod", "Atlas tile size (px)",
+        "int", 128, 8, 1024, 8, [],
+        "Texels per view tile edge; atlas must fit 8192."],
+    ["far_lod.alpha_threshold", "far_lod",
+        "Alpha cutout threshold", "float", 0.5, 0.01, 1.0,
+        0.01, [], "Coverage cutout in the billboard shader."],
+    ["far_lod.max_instances", "far_lod",
+        "Max impostor instances", "int", 65536, 0, 1048576,
+        1024, [], "Hard submission cap; smallest on screen "
+        + "drop first and are reported."],
+    ["far_lod.crossfade", "far_lod", "Stochastic crossfade",
+        "bool", true, 0, 0, 0, [],
+        "Hash-discard blend across the hysteresis band."],
     ["atmosphere.enabled", "atmosphere", "Atmosphere enabled",
         "bool", true, 0, 0, 0, [], "Hillaire sky + aerial perspective."],
     ["atmosphere.quality", "atmosphere", "LUT quality", "enum",
@@ -400,8 +468,103 @@ static func validate(settings: Dictionary) -> Dictionary:
     if float(s["atmosphere.mie_g"]) <= -1.0 \
             or float(s["atmosphere.mie_g"]) >= 1.0:
         errors.append("Mie g must lie in (-1, 1).")
+    var atlas_w := int(s["far_lod.atlas_cols"]) \
+            * int(s["far_lod.tile_size"])
+    var atlas_h := int(s["far_lod.atlas_rows"]) \
+            * int(s["far_lod.tile_size"])
+    if atlas_w > 8192 or atlas_h > 8192:
+        errors.append("Impostor atlas %dx%d exceeds the 8192 "
+                % [atlas_w, atlas_h]
+                + "texture cap; shrink grid or tile size.")
+    var cost_source := String(s["gi.cost_source"])
+    var table_text := String(s["gi.measured_table"]).strip_edges()
+    if cost_source != "planning_estimate" \
+            and table_text.is_empty():
+        warnings.append("GI cost source is %s but no measured "
+                % cost_source
+                + "table is recorded; selection falls back to "
+                + "the planning estimate, labelled as such.")
+    if not table_text.is_empty():
+        var table: Dictionary = parse_measured_table(table_text)
+        if not bool(table["ok"]):
+            errors.append("Measured GI cost table: "
+                    + String(table["error"]))
+        else:
+            var provenance := String(table["provenance"])
+            if provenance in ["lavapipe_ci", "cpu_reference"]:
+                warnings.append("Measured table provenance is "
+                        + provenance + " (adapter "
+                        + String(table["adapter"]) + "): it "
+                        + "proves the measurement path and must "
+                        + "not calibrate a shipping budget.")
+            var thin: Array = []
+            for mode in table["modes"]:
+                if int(table["modes"][mode].get(
+                        "samples", 0)) < int(
+                        s["gi.measured_min_samples"]):
+                    thin.append(String(mode))
+            if not thin.is_empty():
+                warnings.append("Measured modes under the "
+                        + "sample floor do not calibrate: "
+                        + ", ".join(thin) + ".")
     return {"ok": errors.is_empty(), "errors": errors,
         "warnings": warnings}
+
+
+## Parse a recorded tork_gi_cost document (bare JSON or the
+## harness GI_COST_JSON log line). Returns {ok, error,
+## provenance, adapter, modes}. Mirrors the Rust parser's
+## validation: kind tag, known provenance, usable modes.
+static func parse_measured_table(text: String) -> Dictionary:
+    var document := text.strip_edges()
+    if document.begins_with("GI_COST_JSON "):
+        document = document.substr(13).strip_edges()
+    var parsed: Variant = JSON.parse_string(document)
+    if typeof(parsed) != TYPE_DICTIONARY:
+        return {"ok": false,
+            "error": "not a JSON object"}
+    if String(parsed.get("kind", "")) != "tork_gi_cost":
+        return {"ok": false,
+            "error": "kind is not tork_gi_cost"}
+    var provenance := String(parsed.get("provenance", ""))
+    if not provenance in ["planning_estimate", "lavapipe_ci",
+            "real_gpu", "cpu_reference"]:
+        return {"ok": false,
+            "error": "unknown provenance " + provenance}
+    var modes: Variant = parsed.get("modes", {})
+    if typeof(modes) != TYPE_DICTIONARY or modes.is_empty():
+        return {"ok": false, "error": "no measured modes"}
+    for mode in modes:
+        var summary: Variant = modes[mode]
+        if typeof(summary) != TYPE_DICTIONARY \
+                or not summary.has("median_ms") \
+                or int(summary.get("samples", 0)) <= 0:
+            return {"ok": false,
+                "error": "mode %s has no usable summary" % mode}
+    return {"ok": true, "error": "",
+        "provenance": provenance,
+        "adapter": String(parsed.get("adapter", "")),
+        "modes": modes}
+
+
+## Planning-estimate GI cost per mode at 1080p, mirroring
+## tork_gpu::estimate_gi_cost at the default scene (1024
+## bricks, 4096 triangles). Planning numbers only; the
+## measured table supersedes them when recorded.
+static func gi_planning_ms() -> Dictionary:
+    var gather := 1.0
+    var ssgi := 1.4
+    var voxelise := 0.15 + 4096.0 / 262144.0
+    var cascade := voxelise + 0.9 + 1024.0 / 4096.0 + 0.35
+    var brixel := voxelise + 0.7 + 1024.0 / 3072.0 + 0.55
+    return {
+        "screen_space": gather * 0.35,
+        "ssgi": ssgi * 0.35,
+        "cascade": cascade * 0.35,
+        "brixel": brixel * 0.35,
+        "cascade_ssgi": (cascade + ssgi) * 0.35,
+        "brixel_ssgi": (brixel + ssgi) * 0.35,
+    }
 
 
 ## Derived numbers the dock shows next to the controls, so a
@@ -419,6 +582,16 @@ static func derived(settings: Dictionary) -> Dictionary:
         effective_path = "shader_upscale_pass" if mobile \
             else "fsr_sdk_temporal"
     var atmo_full := String(s["atmosphere.quality"]) == "full"
+    var planning := gi_planning_ms()
+    var table := parse_measured_table(
+            String(s["gi.measured_table"])) \
+            if not String(s["gi.measured_table"]) \
+                    .strip_edges().is_empty() \
+            else {"ok": false, "modes": {}}
+    var atlas_w := int(s["far_lod.atlas_cols"]) \
+            * int(s["far_lod.tile_size"])
+    var atlas_h := int(s["far_lod.atlas_rows"]) \
+            * int(s["far_lod.tile_size"])
     var temporal := float(s["gi.ssgi_temporal"])
     return {
         "fsr_factor": factor,
@@ -440,6 +613,20 @@ static func derived(settings: Dictionary) -> Dictionary:
             s["accessibility.game_speed_preset"])]) \
             if bool(s["accessibility.game_speed_enabled"]) else 1.0,
         "drs_budget_ms": 1000.0 / float(s["upscale.drs_target_fps"]),
+        "gi_planning_ms": planning,
+        "gi_selected_planning_ms": float(planning.get(
+                String(s["gi.tier"]), 0.0)),
+        "gi_measured_modes": (table["modes"] as Dictionary) \
+                .size() if bool(table["ok"]) else 0,
+        "gi_measured_provenance": String(
+                table.get("provenance", "none")),
+        "far_atlas_size": Vector2i(atlas_w, atlas_h),
+        # Albedo+normal RGBA8 + depth R16 = 10 bytes/texel,
+        # uncompressed contract figure (ImpostorChannels).
+        "far_atlas_mb": float(atlas_w * atlas_h * 10)
+                / 1048576.0,
+        "far_instance_cap_kb": float(
+                int(s["far_lod.max_instances"]) * 64) / 1024.0,
     }
 
 
@@ -459,6 +646,11 @@ static func apply_quality_preset(settings: Dictionary,
             s["atmosphere.quality"] = "budget"
             s["upscale.quality_mode"] = "performance"
             s["foliage.attraction_points"] = 600
+            s["gi.budget_ms"] = 1.0
+            s["far_lod.max_error_px"] = 3.5
+            s["far_lod.min_impostor_distance_m"] = 25.0
+            s["far_lod.tile_size"] = 64
+            s["far_lod.max_instances"] = 16384
         "medium":
             s["gi.quality"] = "medium"
             s["gi.tier"] = "ssgi"
@@ -468,6 +660,11 @@ static func apply_quality_preset(settings: Dictionary,
             s["atmosphere.quality"] = "budget"
             s["upscale.quality_mode"] = "balanced"
             s["foliage.attraction_points"] = 1200
+            s["gi.budget_ms"] = 2.0
+            s["far_lod.max_error_px"] = 2.5
+            s["far_lod.min_impostor_distance_m"] = 35.0
+            s["far_lod.tile_size"] = 128
+            s["far_lod.max_instances"] = 65536
         "high":
             s["gi.quality"] = "high"
             s["gi.tier"] = "cascade_ssgi"
@@ -477,6 +674,11 @@ static func apply_quality_preset(settings: Dictionary,
             s["atmosphere.quality"] = "full"
             s["upscale.quality_mode"] = "quality"
             s["foliage.attraction_points"] = 2000
+            s["gi.budget_ms"] = 2.5
+            s["far_lod.max_error_px"] = 1.5
+            s["far_lod.min_impostor_distance_m"] = 60.0
+            s["far_lod.tile_size"] = 128
+            s["far_lod.max_instances"] = 65536
         "ultra":
             s["gi.quality"] = "ultra"
             s["gi.tier"] = "brixel_ssgi"
@@ -486,6 +688,11 @@ static func apply_quality_preset(settings: Dictionary,
             s["atmosphere.quality"] = "full"
             s["upscale.quality_mode"] = "native_aa"
             s["foliage.attraction_points"] = 4000
+            s["gi.budget_ms"] = 4.0
+            s["far_lod.max_error_px"] = 1.0
+            s["far_lod.min_impostor_distance_m"] = 90.0
+            s["far_lod.tile_size"] = 256
+            s["far_lod.max_instances"] = 131072
     return sanitise(s)["settings"]
 
 

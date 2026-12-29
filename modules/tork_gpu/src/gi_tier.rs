@@ -26,8 +26,9 @@
 //!   reference, estimated memory) derived from resolution, brick
 //!   and triangle counts. These are *planning numbers for tier
 //!   choice and budget UIs*, calibrated to the pass structure, not
-//!   measured GPU timings; the README says so and no claim of
-//!   real-device cost is made until a tier is measured on one.
+//!   measured GPU timings. Measured costs live in
+//!   [`crate::gi_cost`]: timestamp samples with provenance,
+//!   calibration back into this selection, and switcher gates.
 //! - **Switching** ([`GiTierSwitcher`]): frame-time driven
 //!   promotion/demotion with asymmetric hysteresis (demote fast,
 //!   promote slow), a minimum dwell between switches, and switches
@@ -131,6 +132,28 @@ impl GiTier {
 }
 
 impl GiMode {
+    pub const ALL: [GiMode; 6] = [
+        GiMode::ScreenSpace,
+        GiMode::Cascade,
+        GiMode::Brixel,
+        GiMode::Ssgi,
+        GiMode::CascadeSsgi,
+        GiMode::BrixelSsgi,
+    ];
+
+    /// Stable index into per-mode tables (measured costs,
+    /// predictions). Matches `ALL` order; do not reorder.
+    pub fn index(self) -> usize {
+        match self {
+            GiMode::ScreenSpace => 0,
+            GiMode::Cascade => 1,
+            GiMode::Brixel => 2,
+            GiMode::Ssgi => 3,
+            GiMode::CascadeSsgi => 4,
+            GiMode::BrixelSsgi => 5,
+        }
+    }
+
     /// Stable lowercase name for debug output and config files.
     /// These strings are part of the debug contract; do not rename.
     pub fn name(self) -> &'static str {
@@ -473,6 +496,8 @@ impl GiSelection {
             over_budget: self.over_budget,
             from_override: self.from_override,
             switches_total,
+            measured_ms: None,
+            cost_source: "planning_estimate",
         }
     }
 }
@@ -493,6 +518,33 @@ pub fn select_gi_tier(
     caps: &GiDeviceCaps,
     scene: &GiSceneSize,
 ) -> GiSelection {
+    select_gi_tier_with_cost_ms(request, caps, scene, &|mode| {
+        estimate_gi_cost(mode, scene).est_ms
+    })
+}
+
+/// [`select_gi_tier`] with a caller-supplied millisecond cost
+/// per mode — the measured/calibrated path
+/// (`crate::gi_cost::select_gi_tier_measured`). Cap order,
+/// downgrade recording and override semantics are identical;
+/// only the budget comparison's numbers change. Non-finite or
+/// negative costs are treated as zero (a broken cost source
+/// must not force Low), and `GiSelection::cost` still carries
+/// the planning estimate so the two stay comparable.
+pub fn select_gi_tier_with_cost_ms(
+    request: &GiTierRequest,
+    caps: &GiDeviceCaps,
+    scene: &GiSceneSize,
+    cost_ms: &dyn Fn(GiMode) -> f32,
+) -> GiSelection {
+    let cost_of = |mode: GiMode| {
+        let value = cost_ms(mode);
+        if value.is_finite() && value > 0.0 {
+            value
+        } else {
+            0.0
+        }
+    };
     let mut downgrades = Vec::new();
     let from_override = request.user_override.is_some();
     let mut mode = match request.user_override {
@@ -556,13 +608,12 @@ pub fn select_gi_tier(
         None => None,
     };
     if let Some(budget_ms) = budget {
-        if estimate_gi_cost(mode, scene).est_ms > budget_ms {
+        if cost_of(mode) > budget_ms {
             if from_override {
                 over_budget = true;
             } else {
                 downgrades.push(GiDowngradeReason::OverBudget);
-                while mode.tier() != GiTier::Low && estimate_gi_cost(mode, scene).est_ms > budget_ms
-                {
+                while mode.tier() != GiTier::Low && cost_of(mode) > budget_ms {
                     mode = mode.tier().stepped_down().mode(request.preference);
                     if mode.uses_ssgi() && !request.allow_ssgi {
                         mode = GiMode::ScreenSpace;
@@ -636,6 +687,13 @@ pub struct GiSwitcherConfig {
     /// toward promotion. Clamped to (0, 1).
     pub promote_headroom: f32,
     pub min_dwell_frames: u32,
+    /// GI-segment budget in milliseconds, checked against the
+    /// measured GI cost fed to
+    /// [`GiTierSwitcher::observe_frame_measured`] (and against
+    /// predicted costs for promotion). `None` = frame budget
+    /// only, the original behaviour. Non-finite/non-positive
+    /// values sanitise to `None`.
+    pub gi_budget_ms: Option<f32>,
     /// Hard bounds; a pinned tier is respected.
     pub min_tier: GiTier,
     pub max_tier: GiTier,
@@ -649,6 +707,7 @@ impl Default for GiSwitcherConfig {
             promote_after_frames: 600,
             promote_headroom: 0.7,
             min_dwell_frames: 180,
+            gi_budget_ms: None,
             min_tier: GiTier::Low,
             max_tier: GiTier::Ultra,
         }
@@ -665,6 +724,14 @@ impl Default for GiSwitcherConfig {
 /// oscillate faster than the dwell, and never cross the hard
 /// bounds. Non-finite/negative frame samples are rejected and
 /// counted, not averaged in.
+///
+/// Measured GI costs refine both directions when a GI budget
+/// is configured: a GI segment over its own budget demotes
+/// even when the whole frame fits (the rest of the frame is
+/// not GI's to spend), and promotion into a rung whose
+/// predicted measured cost exceeds the GI budget is blocked
+/// until the prediction or the budget changes — headroom
+/// alone no longer promotes into a known-expensive tier.
 #[derive(Debug, Clone)]
 pub struct GiTierSwitcher {
     config: GiSwitcherConfig,
@@ -677,6 +744,10 @@ pub struct GiTierSwitcher {
     headroom_streak: u32,
     switches_total: u64,
     rejected_samples: u64,
+    /// Predicted measured cost per mode (see
+    /// `GiTierSwitcher::set_predicted_cost`).
+    predicted_ms: [Option<f32>; 6],
+    last_gi_ms: Option<f32>,
 }
 
 impl GiTierSwitcher {
@@ -690,6 +761,11 @@ impl GiTierSwitcher {
         } else {
             0.7
         };
+        if let Some(gi_budget) = config.gi_budget_ms {
+            if !gi_budget.is_finite() || gi_budget <= 0.0 {
+                config.gi_budget_ms = None;
+            }
+        }
         if config.min_tier > config.max_tier {
             std::mem::swap(&mut config.min_tier, &mut config.max_tier);
         }
@@ -706,7 +782,35 @@ impl GiTierSwitcher {
             headroom_streak: 0,
             switches_total: 0,
             rejected_samples: 0,
+            predicted_ms: [None; 6],
+            last_gi_ms: None,
         }
+    }
+
+    /// Record the predicted measured cost of a mode at the
+    /// current scene (from a `crate::gi_cost` table). Invalid
+    /// values clear the prediction instead of gating on noise.
+    pub fn set_predicted_cost(&mut self, mode: GiMode, predicted_ms: Option<f32>) {
+        self.predicted_ms[mode.index()] = predicted_ms.filter(|v| v.is_finite() && *v > 0.0);
+    }
+
+    pub fn predicted_cost(&self, mode: GiMode) -> Option<f32> {
+        self.predicted_ms[mode.index()]
+    }
+
+    /// Set/clear the GI-segment budget at runtime (settings
+    /// change). Invalid values clear it.
+    pub fn set_gi_budget_ms(&mut self, gi_budget_ms: Option<f32>) {
+        self.config.gi_budget_ms = gi_budget_ms.filter(|v| v.is_finite() && *v > 0.0);
+    }
+
+    pub fn gi_budget_ms(&self) -> Option<f32> {
+        self.config.gi_budget_ms
+    }
+
+    /// Last measured GI-segment cost fed to the switcher.
+    pub fn last_gi_ms(&self) -> Option<f32> {
+        self.last_gi_ms
     }
 
     pub fn current(&self) -> GiMode {
@@ -737,19 +841,69 @@ impl GiTierSwitcher {
 
     /// Record one measured frame time (milliseconds).
     pub fn observe_frame(&mut self, frame_ms: f32) {
+        self.observe_frame_measured(frame_ms, None);
+    }
+
+    /// Record one frame with its measured GI-segment cost
+    /// (GPU timestamp delta, milliseconds) when available.
+    ///
+    /// With a GI budget configured, the effective GI cost is
+    /// the measured sample, or the current mode's prediction
+    /// when no sample arrived this frame. Over-budget GI
+    /// counts toward demotion exactly like an over-budget
+    /// frame; headroom requires both the frame and the GI
+    /// segment under their headroom fractions, and promotion
+    /// additionally requires the next rung's predicted cost
+    /// to fit the GI budget when a prediction is known.
+    /// A non-finite/negative GI sample is rejected (counted)
+    /// and treated as missing, never as zero cost.
+    pub fn observe_frame_measured(&mut self, frame_ms: f32, gi_ms: Option<f32>) {
         self.frame += 1;
         self.frames_since_switch = self.frames_since_switch.saturating_add(1);
         if !frame_ms.is_finite() || frame_ms < 0.0 {
             self.rejected_samples += 1;
             return;
         }
+        let gi_ms = match gi_ms {
+            Some(value) if value.is_finite() && value >= 0.0 => {
+                self.last_gi_ms = Some(value);
+                Some(value)
+            }
+            Some(_) => {
+                self.rejected_samples += 1;
+                None
+            }
+            None => None,
+        };
         if self.pending.is_some() {
             return; // one switch at a time; streaks restart after it
         }
-        if frame_ms > self.config.budget_ms {
+        let gi_budget = self.config.gi_budget_ms;
+        let effective_gi = gi_ms.or_else(|| self.predicted_cost(self.current));
+        let gi_over = match (gi_budget, effective_gi) {
+            (Some(budget), Some(cost)) => cost > budget,
+            _ => false,
+        };
+        let gi_headroom = match (gi_budget, effective_gi) {
+            (Some(budget), Some(cost)) => cost < budget * self.config.promote_headroom,
+            _ => true,
+        };
+        // Promotion gate: never promote into a rung whose
+        // predicted measured cost already exceeds the GI
+        // budget. Unknown prediction = no gate (frame-time
+        // headroom decides, as before measured costs existed).
+        let next_mode = self.current.tier().stepped_up().mode(self.preference);
+        let promotion_blocked = match (gi_budget, self.predicted_cost(next_mode)) {
+            (Some(budget), Some(predicted)) => predicted > budget,
+            _ => false,
+        };
+        if frame_ms > self.config.budget_ms || gi_over {
             self.over_streak += 1;
             self.headroom_streak = 0;
-        } else if frame_ms < self.config.budget_ms * self.config.promote_headroom {
+        } else if frame_ms < self.config.budget_ms * self.config.promote_headroom
+            && gi_headroom
+            && !promotion_blocked
+        {
             self.headroom_streak += 1;
             self.over_streak = 0;
         } else {
@@ -800,8 +954,10 @@ impl GiTierSwitcher {
 /// Debug-overlay/log snapshot. The [`Self::to_debug_line`] format
 /// is a contract: `gi frame=N mode=NAME tier=NAME pref=NAME
 /// est_ms=F units=F mem_mb=F passes=N over_budget=B override=B
-/// switches=N downgrades=a,b|-`. Keys and mode/tier/reason names
-/// are stable; new keys may only be appended.
+/// switches=N downgrades=a,b|- measured_ms=F|- cost_source=NAME`.
+/// Keys and mode/tier/reason names are stable; new keys may
+/// only be appended (`measured_ms`/`cost_source` were appended
+/// when measured costs landed).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GiDebugSnapshot {
     pub frame: u64,
@@ -816,9 +972,27 @@ pub struct GiDebugSnapshot {
     pub over_budget: bool,
     pub from_override: bool,
     pub switches_total: u64,
+    /// Measured/calibrated GI cost when a measured table fed
+    /// the selection; `None` for planning-estimate selection.
+    pub measured_ms: Option<f32>,
+    /// `measured` / `calibrated` / `planning_estimate`
+    /// (`crate::gi_cost::GiCostSource::name`).
+    pub cost_source: &'static str,
 }
 
 impl GiDebugSnapshot {
+    /// Attach a measured/calibrated cost (builder style, so
+    /// existing snapshot construction keeps working).
+    pub fn with_measured(mut self, measured_ms: f32, cost_source: &'static str) -> Self {
+        self.measured_ms = if measured_ms.is_finite() && measured_ms >= 0.0 {
+            Some(measured_ms)
+        } else {
+            None
+        };
+        self.cost_source = cost_source;
+        self
+    }
+
     pub fn to_debug_line(&self) -> String {
         let downgrades = if self.downgrades.is_empty() {
             "-".to_string()
@@ -830,7 +1004,7 @@ impl GiDebugSnapshot {
                 .join(",")
         };
         format!(
-            "gi frame={} mode={} tier={} pref={} est_ms={:.3} units={:.3} mem_mb={:.2} passes={} over_budget={} override={} switches={} downgrades={}",
+            "gi frame={} mode={} tier={} pref={} est_ms={:.3} units={:.3} mem_mb={:.2} passes={} over_budget={} override={} switches={} downgrades={} measured_ms={} cost_source={}",
             self.frame,
             self.mode.name(),
             self.tier.name(),
@@ -843,6 +1017,11 @@ impl GiDebugSnapshot {
             self.from_override,
             self.switches_total,
             downgrades,
+            match self.measured_ms {
+                Some(value) => format!("{value:.3}"),
+                None => "-".to_string(),
+            },
+            self.cost_source,
         )
     }
 }

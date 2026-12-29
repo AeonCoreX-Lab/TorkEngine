@@ -859,6 +859,66 @@ func _test_render_settings_model() -> void:
 	for entry in SettingsModel.SCHEMA:
 		ProjectSettings.set_setting(
 			SettingsModel.project_setting_name(entry[0]), null)
+	# GI measured cost + far-impostor submission settings.
+	check("settings: GI cost/far defaults mirror Rust contracts",
+		defaults["gi.cost_source"] == "planning_estimate"
+		and is_equal_approx(float(defaults["gi.budget_ms"]), 2.0)
+		and int(defaults["gi.measured_min_samples"]) == 15
+		and defaults["far_lod.kind"] == "vegetation"
+		and is_equal_approx(
+			float(defaults["far_lod.max_error_px"]), 2.5)
+		and int(defaults["far_lod.max_instances"]) == 65536)
+	var planning: Dictionary = SettingsModel.gi_planning_ms()
+	check("settings: GI planning mirror monotone in tier",
+		float(planning["screen_space"])
+			< float(planning["ssgi"])
+			and float(planning["brixel"])
+			< float(planning["brixel_ssgi"])
+		and is_equal_approx(
+			float(planning["screen_space"]), 0.35))
+	var measured := defaults.duplicate()
+	measured["gi.cost_source"] = "calibrated"
+	var no_table: Dictionary = SettingsModel.validate(measured)
+	check("settings: calibrated without table warns fallback",
+		bool(no_table["ok"])
+		and no_table["warnings"].size() >= 1)
+	measured["gi.measured_table"] = "GI_COST_JSON " + JSON.stringify({
+		"kind": "tork_gi_cost", "version": 1,
+		"provenance": "lavapipe_ci",
+		"adapter": "llvmpipe (LLVM 20)",
+		"width": 640, "height": 360,
+		"modes": {"ssgi": {"samples": 21,
+			"median_ms": 12.5, "p95_ms": 15.0},
+			"brixel": {"samples": 4, "median_ms": 3.0,
+				"p95_ms": 4.0}}})
+	var lavapipe: Dictionary = SettingsModel.validate(measured)
+	check("settings: lavapipe table warns, thin mode named",
+		bool(lavapipe["ok"])
+		and lavapipe["warnings"].size() >= 2)
+	var measured_derived: Dictionary = \
+			SettingsModel.derived(measured)
+	check("settings: measured derived modes/provenance/atlas",
+		int(measured_derived["gi_measured_modes"]) == 2
+		and measured_derived["gi_measured_provenance"]
+			== "lavapipe_ci"
+		and measured_derived["far_atlas_size"]
+			== Vector2i(1024, 1024)
+		and float(measured_derived["far_atlas_mb"]) > 9.0)
+	measured["gi.measured_table"] = "{bad json"
+	check("settings: malformed measured table is an error",
+		not bool(SettingsModel.validate(measured)["ok"]))
+	var big_atlas := defaults.duplicate()
+	big_atlas["far_lod.atlas_cols"] = 32
+	big_atlas["far_lod.tile_size"] = 512
+	check("settings: oversize impostor atlas is an error",
+		not bool(SettingsModel.validate(big_atlas)["ok"]))
+	check("settings: presets retune far impostors + GI budget",
+		int(low["far_lod.max_instances"]) == 16384
+		and int(ultra["far_lod.max_instances"]) == 131072
+		and float(ultra["far_lod.max_error_px"])
+			< float(low["far_lod.max_error_px"])
+		and float(ultra["gi.budget_ms"])
+			> float(low["gi.budget_ms"]))
 	check("settings: every section has fields, keys unique",
 		_settings_schema_sane())
 

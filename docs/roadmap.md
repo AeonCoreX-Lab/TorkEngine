@@ -313,10 +313,14 @@ builds; zero per-frame heap allocation in the game loop; Rust ECS
   device/project caps, VRAM gates, budget cap with honoured
   user override, recorded downgrade reasons, planning cost
   model, frame-time switcher with hysteresis/dwell, stable
-  debug line; 12 contract tests). Both world tiers are wired
+  debug line; 12 contract tests). Measured cost landed on top:
+  `tork_gpu::gi_cost` (timestamp-sample summaries, provenance,
+  calibration into selection, switcher GI-budget gates) with
+  the harness measuring all six modes on lavapipe in CI
+  (`docs/gi-measured-cost.md`). Both world tiers are wired
   in the RenderingDevice harness and dispatch on Mesa lavapipe
   in CI with lit readback assertions; no tier is claimed
-  real-GPU proven until it runs on a device with measured cost.
+  real-GPU proven until a real-GPU cost table is recorded.
 - Flow `modules/tork_flow` (9 tests): grid fluid CPU reference;
   Flow proprietary — never default, licence review before upstream.
 - Motion matching `modules/tork_motion` (8 tests): database,
@@ -394,10 +398,12 @@ upstream use.
   `tork_meshlet::cluster_lod` (validated hierarchy, error-budget
   cut selection, per-node hysteresis, hierarchy planner with a
   documented conservative error bound), sharing one screen-error
-  formula so transitions agree. Still queued: simplification
-  cook filling parent geometry + measured error, cook-time
-  impostor generation in the asset pipeline, instanced impostor
-  submission, and measured draw-call/frame-time proof on a real
+  formula so transitions agree. Instanced impostor submission
+  landed (`tork_crowdvat::impostor_submit` + Godot MultiMesh
+  billboard consumer, lavapipe-asserted cut/batches/demo draw).
+  Still queued: simplification cook filling parent geometry +
+  measured error, cook-time impostor generation in the asset
+  pipeline, and measured draw-call/frame-time proof on a real
   device,
   `tork_crash` vehicle vertex deformation + breakable joints (8),
   `tork_wanted` witness/wanted/perimeter AI (9),
@@ -883,15 +889,18 @@ until the registry and a real-device run say so.
    remains.
 5. GI runtime tier choice with the `tork_gi` GPU port
    (merged item) — tiers implemented (cascade + brixel
-   radiance-cache + SSGI, lavapipe-proven) and the runtime
+   radiance-cache + SSGI, lavapipe-proven), the runtime
    selection/switch/cost/debug contract implemented in
-   `tork_gpu::gi_tier`; remaining is real-device
-   visual/performance measurement per tier to calibrate the
-   planning cost model.
+   `tork_gpu::gi_tier`, and measured cost implemented in
+   `tork_gpu::gi_cost` with harness timestamp measurement of
+   all six modes in CI; remaining is a real-device cost table
+   and visual verification per tier.
 6. Far impostor + cluster LOD cook/runtime path (merged item) —
-   CPU selection contracts implemented (`far_impostor`,
-   `cluster_lod`); remaining is the simplification/impostor
-   cook, instanced submission, and device measurement.
+   CPU selection contracts (`far_impostor`, `cluster_lod`) and
+   instanced impostor submission (`impostor_submit` + Godot
+   MultiMesh consumer) implemented; remaining is the
+   simplification/impostor cook with measured error and
+   device measurement.
 7. Lock-free snapshot audio (new item 3), incremental shader
    compile (merged item).
 8. MLAB transparency tier (new item 2) and terrain sculpt/

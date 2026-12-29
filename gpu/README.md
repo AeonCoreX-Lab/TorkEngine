@@ -20,6 +20,15 @@ through a `CompositorEffect`.
  reverse-Z depth. The harness chains levels down to 1x1 with a
  barrier between levels. Levels are readable via
  `get_hiz_texture(level)`.
+- `tork_gi_cost.gd` — measured GI cost collector: harness
+ timestamp markers bracket the GI segment
+ (`measure_gi_cost`), per-mode median/p95 summaries with
+ warmup discard and adapter-derived provenance, emitted as
+ the `tork_gi_cost` JSON document (`docs/gi-measured-cost.md`).
+- `tork_impostor_submit.gd` + `shaders/impostor_billboard.gdshader`
+ — far-impostor submission: screen-error LOD cut (mirroring
+ `tork_crowdvat::impostor_submit`) to per-atlas MultiMesh
+ billboard batches over the baked octahedral atlas.
 - `tork_instancing_rd.gd` + `shaders/instance_cull.glsl`,
   `instance_scan.glsl`, `instance_compact.glsl`,
   `instance_clear_tail.glsl` — GPU instancing (mirrors

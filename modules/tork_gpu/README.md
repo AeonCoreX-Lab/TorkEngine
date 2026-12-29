@@ -66,7 +66,18 @@ passes into one frame graph that the Godot-side harness in `gpu/`
   with asymmetric hysteresis and a minimum dwell, applying
   switches only when polled at a frame boundary.
   `GiDebugSnapshot::to_debug_line` is the stable debug contract
-  (`gi frame=N mode=... tier=... downgrades=...`).
+  (`gi frame=N mode=... tier=... downgrades=...
+  measured_ms=... cost_source=...`).
+- **Measured GI cost** (`gi_cost.rs`, methodology in
+  `docs/gi-measured-cost.md`): timestamp samples around the GI
+  segment (harness `measure_gi_cost`) summarised as median/p95
+  with warmup discard and a sample floor, provenance-labelled
+  (`lavapipe_ci` never calibrates a shipping budget; only
+  `real_gpu` may), serialised as the `tork_gi_cost` JSON
+  document the harness prints and the editor records.
+  `select_gi_tier_measured` budgets on measured/calibrated ms;
+  the switcher demotes on GI-budget breach and gates promotion
+  on the next rung's predicted measured cost.
 
 Validation errors are typed (`error.rs`): duplicate names,
 undeclared resources, unknown dependencies, conflicting uses,
@@ -75,7 +86,7 @@ uninitialized transient reads, and hazards without barriers.
 
 ## Verification
 
-`cargo test` — 35 integration tests plus 1 doctest cover dispatch
+`cargo test` — 43 integration tests plus 1 doctest cover dispatch
 sizing, scheduling/reordering, all three hazard kinds, barrier
 placement in the step list, lifetimes, aliasing (disjoint share,
 overlapping don't), every validation error, the preset wiring
@@ -87,7 +98,12 @@ stage-disable rewiring, the prewarm plan ordering/budget, and
 the GI tier contract (ladder mapping, hard-cap/budget/override
 selection, VRAM gates, cost monotonicity and pass-count
 agreement with the preset, switcher hysteresis/dwell/bounds,
-debug-line stability).
+debug-line stability, and the measured-cost contract (robust
+summaries, sample floor, calibration transfer, JSON
+round-trip, measured budget selection, switcher GI-budget
+gates). The lavapipe self-test measures all six modes in CI
+(samples, ordering and provenance asserted; absolute values
+are CPU-Vulkan numbers, not device performance).
 
 ## Honest limits
 
@@ -108,9 +124,9 @@ debug-line stability).
   dispatch live in the Godot harness.
 - Compile-cost estimates in the prewarm plan are placeholders
   until measured on device.
-- GI tier costs are planning estimates from pass structure, not
-  measured GPU timings; the switcher corrects the choice from
-  real frame times, but no tier's cost is claimed device-proven
-  until measured on a real GPU. Applying a switch (graph
+- GI tier costs are planning estimates until a measured table
+  is recorded; the measurement path is proven on lavapipe in
+  CI, but no real-GPU cost table exists yet, so no tier's cost
+  is claimed device-proven. Applying a switch (graph
   rebuild, buffer realloc) is the caller's frame-boundary work
   and can hitch; the dwell assumes it happens at a safe point.

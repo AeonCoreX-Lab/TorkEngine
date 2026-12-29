@@ -39,6 +39,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod gi_cost;
 pub mod gi_tier;
 pub mod graph;
 pub mod pass;
@@ -46,10 +47,15 @@ pub mod preset;
 pub mod resource;
 
 pub use error::{GraphError, Result};
+pub use gi_cost::{
+    select_gi_tier_measured, summarise_ms, summarise_samples, GiCalibratedCost, GiCostError,
+    GiCostProvenance, GiCostSource, GiCostSummary, GiMeasuredCostTable, GiMeasuredSample,
+    DEFAULT_MIN_SAMPLES,
+};
 pub use gi_tier::{
-    estimate_gi_cost, select_gi_tier, GiCostEstimate, GiDebugSnapshot, GiDeviceCaps,
-    GiDowngradeReason, GiSceneSize, GiSelection, GiSizing, GiSwitchEvent, GiSwitchReason,
-    GiSwitcherConfig, GiTier, GiTierRequest, GiTierSwitcher, WorldGiPreference,
+    estimate_gi_cost, select_gi_tier, select_gi_tier_with_cost_ms, GiCostEstimate, GiDebugSnapshot,
+    GiDeviceCaps, GiDowngradeReason, GiSceneSize, GiSelection, GiSizing, GiSwitchEvent,
+    GiSwitchReason, GiSwitcherConfig, GiTier, GiTierRequest, GiTierSwitcher, WorldGiPreference,
     SCREEN_SPACE_REFERENCE_MS,
 };
 pub use graph::{

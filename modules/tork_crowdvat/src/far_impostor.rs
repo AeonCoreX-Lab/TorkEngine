@@ -35,10 +35,11 @@
 //!
 //! Honest limits: this is the CPU reference/contract layer. It
 //! bakes nothing (see [`crate::impostor_bake`] for the atlas
-//! baker), draws nothing, and the geometric error of an impostor
+//! baker) and draws nothing itself
+//! ([`crate::impostor_submit`] turns the cut into instanced
+//! billboard batches), and the geometric error of an impostor
 //! is whatever the cook measured/declared — selection trusts the
-//! descriptor, validation only checks it is well-formed. GPU
-//! instanced impostor submission is renderer wiring, queued.
+//! descriptor, validation only checks it is well-formed.
 
 use crate::impostor::{grid_frame, octa_decode, octa_encode};
 

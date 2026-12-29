@@ -292,8 +292,18 @@ the identical panel. Save writes ProjectSettings
  Brixelizer / cascade+SSGI / brixel+SSGI), quality preset,
  temporal hysteresis, cascade levels/spacing/octa/interval,
  SSGI radius/rays/steps/thickness/temporal/denoise/half-res,
- Brixelizer probe/cache/hysteresis fields. Compile-time tiers
- warn that the build must include the backend.
+ Brixelizer probe/cache/hysteresis fields, plus measured-cost
+ wiring: cost source (planning/measured/calibrated), GI
+ budget, sample floor and the recorded `tork_gi_cost` table
+ (validated; lavapipe/CPU provenance warns it must not
+ calibrate a shipping budget). Compile-time tiers warn that
+ the build must include the backend.
+- **Far impostors**: LOD submission settings mirroring
+ `tork_crowdvat` (kind profile, max screen error, cull size,
+ minimum impostor distance, hysteresis, atlas grid/tile,
+ alpha threshold, instance cap, crossfade) with live atlas
+ size/memory and instance-cap readouts; oversize atlases are
+ refused. Quality presets retune these with the GI budget.
 - **Atmosphere (Hillaire)**: budget/full LUT quality, sun
  elevation/azimuth/intensity, Mie g/scattering, Rayleigh
  scale height, ozone centre, ground albedo.

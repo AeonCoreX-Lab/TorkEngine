@@ -52,6 +52,14 @@ extends CompositorEffect
 ##     (tork_postfx CPU solver is the ground truth); runs alone
 ##     or added on top of cascade GI.
 ##
+## Measured GI cost (measure_gi_cost): the GI pass segment is
+## bracketed with RenderingDevice timestamp markers and fed to
+## tork_gi_cost.gd, which summarises per-mode median/p95 and
+## emits the tork_gi_cost JSON document the Rust calibration
+## layer (tork_gpu::gi_cost) and the editor Render dock read.
+## Adapter-derived provenance keeps lavapipe CI numbers from
+## ever reading as real-GPU performance.
+##
 ## FSR is the default upscale backend; XeSS is opt-in only and
 ## never configured here. Proof levels per pass are stated in
 ## docs/gpu-wiring.md; do not claim a device run from SPIR-V
@@ -151,6 +159,14 @@ extends CompositorEffect
 ## Use the Forward+ normal/roughness buffer when available;
 ## otherwise (Mobile renderer) normals are reconstructed from
 ## depth derivatives in-shader.
+## Bracket the GI segment with GPU timestamps and collect
+## per-mode measured cost (tork_gi_cost.gd). Off by default:
+## timestamp capture splits the compute list at the GI segment
+## and is a profiling mode, not a shipping cost.
+@export var measure_gi_cost: bool = false
+## Samples discarded after each GI mode switch (pipeline
+## compile, cache fill) before recording starts.
+@export var gi_cost_warmup_frames: int = 3
 @export var gi_use_normal_texture: bool = true:
 	set(value):
 		gi_use_normal_texture = value
@@ -378,6 +394,13 @@ var _instancing = null # TorkInstancingRd, created on first use
 var _instancing_tier: String = "desktop"
 var _pending_instances: PackedByteArray = PackedByteArray()
 var _pending_instance_count: int = -1
+
+const GiCost := preload("res://tork_gi_cost.gd")
+var _gi_cost = GiCost.new()
+var _gi_cost_pending_modes: Array[String] = []
+var _gi_cost_harvested_frame: int = -1
+var _gi_cost_internal_size: Vector2i = Vector2i.ZERO
+var _gi_cost_missed: int = 0
 
 var _time: float = 0.0
 var _frame_index: int = 0
@@ -727,6 +750,70 @@ func get_gi_stats() -> Dictionary:
 		"screen_probes": _brixel_probe_dims.x * _brixel_probe_dims.y,
 		"ssgi_frame": _ssgi_frame,
 	}
+
+## Current GI mode name (tork_gpu::GiMode names), from the
+## runtime toggles. "off" when GI is disabled.
+func current_gi_mode_name() -> String:
+	return GiCost.mode_name(enable_gi, enable_gi_cascade,
+			enable_gi_brixel, enable_ssgi)
+
+
+## Measured GI cost report (tork_gi_cost document as a
+## Dictionary): per-mode median/p95 samples, adapter name and
+## provenance. Empty modes until measure_gi_cost has run.
+func get_gi_cost_report() -> Dictionary:
+	_gi_cost.warmup_per_mode = maxi(gi_cost_warmup_frames, 0)
+	var report: Dictionary = _gi_cost.report(
+			RenderingServer.get_video_adapter_name(),
+			_gi_cost_internal_size, _gi_allocated_bricks,
+			_gi_triangle_count)
+	report["missed_frames"] = _gi_cost_missed
+	report["current_mode"] = current_gi_mode_name()
+	return report
+
+
+## The same report as the one-line JSON document the Rust
+## calibration layer parses (GI_COST_JSON log line in CI).
+func gi_cost_json() -> String:
+	return JSON.stringify(get_gi_cost_report())
+
+
+func reset_gi_cost_samples() -> void:
+	_gi_cost.reset()
+	_gi_cost_pending_modes.clear()
+	_gi_cost_missed = 0
+
+
+## Harvest the previous frame's GI timestamp markers, if the
+## RenderingDevice has published a new captured frame. The
+## mode queue aligns markers with the mode that produced
+## them even though results arrive frames later.
+func _harvest_gi_cost() -> void:
+	if _rd == null or _gi_cost_pending_modes.is_empty():
+		return
+	var captured_frame := _rd.get_captured_timestamps_frame()
+	if captured_frame == _gi_cost_harvested_frame:
+		return
+	var count := _rd.get_captured_timestamps_count()
+	if count == 0:
+		return
+	var names: Array = []
+	var gpu_times: Array = []
+	var cpu_times: Array = []
+	for i in count:
+		names.append(_rd.get_captured_timestamp_name(i))
+		gpu_times.append(_rd.get_captured_timestamp_gpu_time(i))
+		cpu_times.append(_rd.get_captured_timestamp_cpu_time(i))
+	var parsed: Dictionary = GiCost.parse_timestamps(
+			names, gpu_times, cpu_times)
+	if parsed.is_empty():
+		return
+	_gi_cost_harvested_frame = captured_frame
+	var mode: String = _gi_cost_pending_modes.pop_front()
+	_gi_cost.warmup_per_mode = maxi(gi_cost_warmup_frames, 0)
+	_gi_cost.record(mode, float(parsed["gpu_ms"]),
+			float(parsed["cpu_ms"]))
+
 
 ## Read back the GI texture and summarise it (mean/max/nonzero
 ## fraction). Debug/self-test only: call on the render thread
@@ -2635,6 +2722,59 @@ func _camera_state(render_data: RenderData,
 	}
 
 
+## Execute the pass list. Normally one compute list, barriers
+## exactly where the frame graph put barrier steps. When
+## measuring GI cost, the list splits at the GI segment so
+## timestamp markers bracket exactly the GI passes (markers
+## cannot sit inside a compute list); step order and barrier
+## placement are otherwise unchanged.
+func _execute_steps(steps: Array) -> void:
+	var index := 0
+	while index < steps.size():
+		var gi_segment: bool = measure_gi_cost and \
+				GiCost.is_gi_pass(String(steps[index]["name"]))
+		var end := index
+		while end < steps.size():
+			var step_gi: bool = measure_gi_cost and \
+					GiCost.is_gi_pass(String(steps[end]["name"]))
+			if step_gi != gi_segment:
+				break
+			end += 1
+		if gi_segment:
+			_rd.capture_timestamp("tork_gi_begin")
+		var compute_list := _rd.compute_list_begin()
+		for i in range(index, end):
+			var step: Dictionary = steps[i]
+			if not step["uniform_set"].is_valid():
+				push_error("TorkGpu: pass %s has invalid uniform set"
+						% step["name"])
+				continue
+			if step["barrier_before"]:
+				_rd.compute_list_add_barrier(compute_list)
+			_rd.compute_list_bind_compute_pipeline(
+					compute_list, step["pipeline"])
+			_rd.compute_list_bind_uniform_set(
+					compute_list, step["uniform_set"], 0)
+			var push: PackedByteArray = step["push"]
+			if not push.is_empty():
+				_rd.compute_list_set_push_constant(
+						compute_list, push, push.size())
+			var groups: Vector3i = step["groups"]
+			_rd.compute_list_dispatch(
+					compute_list, groups.x, groups.y, groups.z)
+		_rd.compute_list_end()
+		if gi_segment:
+			_rd.capture_timestamp("tork_gi_end")
+			_gi_cost_pending_modes.append(current_gi_mode_name())
+			# Bound the queue if timestamps never publish
+			# (device without timestamp support): count the
+			# loss instead of growing or misaligning modes.
+			while _gi_cost_pending_modes.size() > 8:
+				_gi_cost_pending_modes.pop_front()
+				_gi_cost_missed += 1
+		index = end
+
+
 func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if callback_type != EFFECT_CALLBACK_TYPE_POST_OPAQUE:
 		return
@@ -2676,25 +2816,11 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	_upload_interactors()
 	var steps := _build_pass_list(depth, color, velocity, normal_tex,
 			has_normal, camera, internal_size, dt)
+	if measure_gi_cost:
+		_harvest_gi_cost()
+		_gi_cost_internal_size = internal_size
 	if not steps.is_empty():
-		# Execute the pass list: one compute list, barriers exactly
-		# where the frame graph put barrier steps.
-		var compute_list := _rd.compute_list_begin()
-		for step in steps:
-			if not step["uniform_set"].is_valid():
-				push_error("TorkGpu: pass %s has invalid uniform set"
-						% step["name"])
-				continue
-			if step["barrier_before"]:
-				_rd.compute_list_add_barrier(compute_list)
-			_rd.compute_list_bind_compute_pipeline(compute_list, step["pipeline"])
-			_rd.compute_list_bind_uniform_set(compute_list, step["uniform_set"], 0)
-			var push: PackedByteArray = step["push"]
-			if not push.is_empty():
-				_rd.compute_list_set_push_constant(compute_list, push, push.size())
-			var groups: Vector3i = step["groups"]
-			_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
-		_rd.compute_list_end()
+		_execute_steps(steps)
 	# GPU instancing cull against this frame's pyramid; the
 	# compacted indirect buffer feeds the next submission.
 	if enable_instancing and enable_hiz \

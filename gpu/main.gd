@@ -18,6 +18,8 @@ var _interactor_marker: MeshInstance3D
 var _time: float = 0.0
 var _frame: int = 0
 var _selftest: bool = OS.has_environment("TORK_GPU_SELFTEST")
+var _impostor_demo_baker = null
+var _impostor_demo_bake: Dictionary = {}
 
 
 func _ready() -> void:
@@ -33,6 +35,13 @@ func _ready() -> void:
 	_effect.enable_gi = true
 	_effect.enable_gi_cascade = true
 	_effect.enable_ssgi = true
+	if _selftest:
+		# Measured-cost run: cycle every GI mode so the
+		# timestamp collector summarises all six tiers.
+		# Phase schedule lives in _process.
+		_effect.measure_gi_cost = true
+		_effect.enable_gi_cascade = false
+		_effect.enable_ssgi = false
 	_effect.enable_postfx = true
 	_effect.enable_atmosphere = true
 	_register_gi_mesh()
@@ -91,17 +100,30 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_frame += 1
-	if _selftest and _frame == 30:
-		RenderingServer.call_on_render_thread(_report_gi)
-	if _selftest and _frame == 31:
-		# Second self-test phase: switch the world tier from
-		# cascade to the two-level radiance-cache (brixel) GI
-		# and let its caches converge before readback.
-		_effect.enable_gi_brixel = true
-		_effect.enable_gi_cascade = false
-		_effect.enable_ssgi = false
-	if _selftest and _frame == 55:
-		RenderingServer.call_on_render_thread(_report_brixel)
+	if _selftest:
+		# GI mode phases, 24 frames each: warmup discard +
+		# timestamp harvest lag still leaves >= 15 samples
+		# per mode for the measured-cost summary.
+		match _frame:
+			25: # screen_space -> ssgi
+				_effect.enable_ssgi = true
+			49: # ssgi -> cascade
+				_effect.enable_gi_cascade = true
+				_effect.enable_ssgi = false
+			73: # cascade -> cascade_ssgi
+				_effect.enable_ssgi = true
+			96:
+				RenderingServer.call_on_render_thread(
+						_report_gi)
+			97: # cascade_ssgi -> brixel
+				_effect.enable_gi_brixel = true
+				_effect.enable_gi_cascade = false
+				_effect.enable_ssgi = false
+			121: # brixel -> brixel_ssgi
+				_effect.enable_ssgi = true
+			145:
+				RenderingServer.call_on_render_thread(
+						_report_brixel)
 	_time += delta
 	# Circle the interactor through the foliage bend field.
 	var pos := Vector2(cos(_time * 0.5), sin(_time * 0.5)) * 10.0
@@ -162,10 +184,22 @@ func _append_box(positions: PackedVector3Array, albedos: PackedColorArray,
 func _exit_tree() -> void:
 	if _effect != null:
 		_effect.shutdown()
+	if _impostor_demo_baker != null:
+		RenderingServer.call_on_render_thread(
+				_free_impostor_demo)
+
+
+func _free_impostor_demo() -> void:
+	if _impostor_demo_baker != null:
+		_impostor_demo_baker.free_bake(_impostor_demo_bake)
+		_impostor_demo_baker.shutdown()
+		_impostor_demo_baker = null
+		_impostor_demo_bake = {}
 
 
 ## Self-test (TORK_GPU_SELFTEST=1, used by the gpu-shaders CI
-## lavapipe job): after 30 frames, read the GI texture back and
+## lavapipe job): after the cascade+SSGI phase, read the GI
+## texture back and
 ## print its statistics so CI can assert the cascade/SSGI passes
 ## produced light, not just dispatched without errors.
 func _report_gi() -> void:
@@ -231,3 +265,111 @@ func _report_brixel() -> void:
 		# can fail on it independently.
 		print("CHUNK2_SELFTEST ok=%s failures=%s" % [
 				str(report["ok"]), str(report["failures"])])
+		print("IMPOSTOR_SUBMIT_SELFTEST instances=%d draw_calls=%d"
+				% [int(report.get(
+					"impostor_submit_instances", -1)),
+				int(report.get(
+					"impostor_submit_draw_calls", -1))])
+	# Measured GI cost: one line per mode plus the JSON
+	# document the Rust calibration layer parses. Provenance
+	# comes from the adapter name (lavapipe in CI), never
+	# claimed as real-GPU performance.
+	var cost: Dictionary = _effect.get_gi_cost_report()
+	var modes: Dictionary = cost["modes"]
+	for mode in ["screen_space", "ssgi", "cascade", "brixel",
+			"cascade_ssgi", "brixel_ssgi"]:
+		var summary: Dictionary = modes.get(mode, {})
+		print("GI_COST mode=%s samples=%d median_ms=%f p95_ms=%f min_ms=%f max_ms=%f provenance=%s adapter=%s"
+				% [mode, int(summary.get("samples", 0)),
+				float(summary.get("median_ms", -1.0)),
+				float(summary.get("p95_ms", -1.0)),
+				float(summary.get("min_ms", -1.0)),
+				float(summary.get("max_ms", -1.0)),
+				String(cost["provenance"]),
+				String(cost["adapter"])])
+	print("GI_COST_JSON " + _effect.gi_cost_json())
+	_queue_impostor_demo()
+
+
+## Far-impostor submission demo (self-test): bake a tree
+## impostor atlas on the render thread, cut a ring of far
+## trees through the submission path, and add the instanced
+## batch to the scene so the billboard shader draws it for
+## the remaining frames. Shader/draw errors surface in the
+## CI log; the cut itself is asserted in the self-test.
+func _queue_impostor_demo() -> void:
+	RenderingServer.call_on_render_thread(
+			_build_impostor_demo)
+
+
+func _build_impostor_demo() -> void:
+	var rd := RenderingServer.get_rendering_device()
+	if rd == null:
+		return
+	var baker = preload("res://tork_vat_bake_rd.gd").new()
+	baker.setup(rd)
+	# Cone canopy + trunk box as triangle soup.
+	var positions := PackedVector3Array()
+	var albedos := PackedColorArray()
+	var segments := 12
+	for i in segments:
+		var a0 := TAU * float(i) / float(segments)
+		var a1 := TAU * float(i + 1) / float(segments)
+		var base0 := Vector3(cos(a0) * 2.2, 1.5, sin(a0) * 2.2)
+		var base1 := Vector3(cos(a1) * 2.2, 1.5, sin(a1) * 2.2)
+		positions.append_array(PackedVector3Array(
+				[base0, base1, Vector3(0, 7, 0)]))
+		albedos.append(Color(0.15, 0.45, 0.18))
+	for quad in [[Vector3(-0.3, 0, -0.3), Vector3(0.3, 0, -0.3),
+			Vector3(0.3, 1.8, -0.3), Vector3(-0.3, 1.8, -0.3)],
+			[Vector3(0.3, 0, 0.3), Vector3(-0.3, 0, 0.3),
+			Vector3(-0.3, 1.8, 0.3), Vector3(0.3, 1.8, 0.3)]]:
+		positions.append_array(PackedVector3Array(
+				[quad[0], quad[1], quad[2],
+				quad[0], quad[2], quad[3]]))
+		albedos.append(Color(0.35, 0.22, 0.12))
+		albedos.append(Color(0.35, 0.22, 0.12))
+	var bake: Dictionary = baker.bake_impostor(positions,
+			PackedVector3Array(), albedos, 8, 8, 64)
+	if bake.is_empty():
+		baker.shutdown()
+		return
+	var submitter = preload(
+			"res://tork_impostor_submit.gd").new()
+	var objects: Array = []
+	for i in 24:
+		var angle := TAU * float(i) / 24.0
+		var ring := 95.0 + float(i % 4) * 18.0
+		objects.append({
+			"id": 100 + i, "atlas_id": 1,
+			"kind": "vegetation",
+			"position": Vector3(cos(angle) * ring, 0,
+					sin(angle) * ring),
+			"scale": 1.0,
+			"center": bake["center"],
+			"radius_m": float(bake["radius"]),
+			"geometric_error_m": 0.15,
+			"cluster_error_m": 0.05,
+			"has_cluster_lod": true,
+			"cols": 8, "rows": 8,
+			"alpha_threshold": 0.5,
+		})
+	var submission: Dictionary = submitter.build(objects, {
+		"position": Vector3(0, 14, 22),
+		"viewport_height_px": 360,
+		"fov_y_rad": deg_to_rad(60.0),
+	})
+	var stats: Dictionary = submission.get("stats", {})
+	print("IMPOSTOR_DEMO instances=%d draw_calls=%d culled=%d"
+			% [int(stats.get("impostor_instances", -1)),
+			int(stats.get("draw_calls", -1)),
+			int(stats.get("culled", -1))])
+	if not submission.get("batches", []).is_empty():
+		var node := submitter.create_batch_node(
+				submission["batches"][0], bake)
+		if node != null:
+			call_deferred("add_child", node)
+	# Atlas textures stay alive for the batch node; freed
+	# with the scene in _exit_tree.
+	_impostor_demo_baker = baker
+	_impostor_demo_bake = bake

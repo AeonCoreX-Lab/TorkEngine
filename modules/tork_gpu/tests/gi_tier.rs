@@ -279,6 +279,7 @@ fn switcher(initial: GiMode) -> GiTierSwitcher {
             promote_after_frames: 20,
             promote_headroom: 0.7,
             min_dwell_frames: 10,
+            gi_budget_ms: None,
             min_tier: GiTier::Low,
             max_tier: GiTier::Ultra,
         },
@@ -380,7 +381,7 @@ fn debug_line_contract_is_stable() {
     assert!(line.starts_with("gi frame=42 mode=brixel_ssgi tier=ultra pref=brixel "));
     assert!(line.contains("passes=10"));
     assert!(line.contains("over_budget=false override=false switches=3"));
-    assert!(line.ends_with("downgrades=-"));
+    assert!(line.contains("downgrades=- measured_ms=- cost_source=planning_estimate"));
 
     let caps = GiDeviceCaps {
         world_gi_supported: false,
@@ -389,5 +390,5 @@ fn debug_line_contract_is_stable() {
     let sel = select_gi_tier(&request(GiTier::Ultra), &caps, &GiSceneSize::default());
     let line = sel.debug_snapshot(7, 0).to_debug_line();
     assert!(line.contains("mode=ssgi tier=medium"));
-    assert!(line.ends_with("downgrades=world_gi_unsupported"));
+    assert!(line.contains("downgrades=world_gi_unsupported measured_ms=-"));
 }

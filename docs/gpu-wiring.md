@@ -33,6 +33,7 @@ now has a real compute shader + CompositorEffect dispatch in
 | texstream_feedback | tork_texstream | UV-derivative -> desired-mip histogram (atomic) | on demand |
 | vat_bake / vat_deform | tork_crowdvat | skinned frames -> VAT textures; frame-blend deform | bake / on demand |
 | impostor_bake | tork_crowdvat | triangle soup -> octahedral albedo+normal/depth atlas | bake |
+| impostor billboards | tork_crowdvat | far-impostor LOD cut -> per-atlas MultiMesh billboard batches (`tork_impostor_submit.gd` + `impostor_billboard.gdshader`) | submission |
 
 FSR is the default upscale backend; XeSS is opt-in only and never
 configured here. Physics defaults to Jolt; no FleX pass exists.
@@ -233,6 +234,26 @@ data correctness, not real-GPU visual/performance proof.
  result does **not** cover the newer mesh-voxelised cascade GI
  or SSGI ray-march passes; their current proof is CPU tests,
  SPIR-V compilation and lavapipe dispatch/readback.
+
+## Measured GI cost
+
+With `measure_gi_cost` the harness brackets the GI segment
+with RenderingDevice timestamp markers and
+`gpu/tork_gi_cost.gd` summarises per-mode median/p95
+(warmup-discarded, provenance-labelled from the adapter
+name). The self-test cycles all six modes and prints
+`GI_COST` lines plus the `GI_COST_JSON` document that
+`tork_gpu::gi_cost` parses for calibrated tier selection
+and switcher gating; methodology and limits are in
+`docs/gi-measured-cost.md`. Lavapipe values prove the
+measurement path, never device performance.
+
+Far-impostor submission (`gpu/tork_impostor_submit.gd`)
+mirrors `tork_crowdvat::impostor_submit`: screen-error LOD
+cut with hysteresis, octahedral tile selection, per-atlas
+MultiMesh billboard batches with alpha-cutout stochastic
+crossfade. The self-test asserts bake -> cut -> node and
+draws a 24-tree demo ring through the billboard shader.
 
 ## Honest limits
 

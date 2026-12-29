@@ -1,6 +1,7 @@
 @tool
 extends VBoxContainer
-## "Tork Render" dock: GI tier, Hillaire atmosphere, foliage,
+## "Tork Render" dock: GI tier + measured cost, far-impostor
+## LOD submission, Hillaire atmosphere, foliage,
 ## FSR/XeSS upscaling, SoundFont and accessibility settings,
 ## rendered from render_settings_model.gd's schema so desktop
 ## and the Android editor show the identical panel.
@@ -38,9 +39,10 @@ func _ready() -> void:
     add_theme_constant_override("separation", 6)
     add_child(TorkTheme.build_header("Tork Render Settings"))
     var intro := Label.new()
-    intro.text = "GI, atmosphere, foliage, upscaling, " \
-        + "SoundFont and accessibility. FSR is the default " \
-        + "upscale path; XeSS and FluidSynth stay opt-in only."
+    intro.text = "GI + measured cost, far impostors, " \
+        + "atmosphere, foliage, upscaling, SoundFont and " \
+        + "accessibility. FSR is the default upscale path; " \
+        + "XeSS and FluidSynth stay opt-in only."
     intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     intro.add_theme_color_override("font_color",
         TorkTheme.TEXT_MUTED)
@@ -160,7 +162,10 @@ func _build_field(entry: Array) -> Control:
         "string":
             var edit := LineEdit.new()
             edit.custom_minimum_size = Vector2(170, 36)
-            edit.placeholder_text = "res://audio/bank.sf2"
+            edit.placeholder_text = \
+                    "paste GI_COST_JSON document" \
+                    if key == "gi.measured_table" \
+                    else "res://audio/bank.sf2"
             edit.text_changed.connect(
                 func(text: String) -> void: _on_edit(key, text))
             control = edit
@@ -226,9 +231,19 @@ func _refresh(message: String) -> void:
         + "SSGI history ~%.1f frames, trace %s. " \
         % [derived["ssgi_history_frames"],
             str(derived["ssgi_trace_1080p"])] \
-        + "Game speed x%.2f, DRS budget %.2f ms." \
+        + "Game speed x%.2f, DRS budget %.2f ms. " \
         % [derived["game_speed_scale"],
-            derived["drs_budget_ms"]]
+            derived["drs_budget_ms"]] \
+        + "GI planning %.2f ms at 1080p (selected tier), " \
+        % derived["gi_selected_planning_ms"] \
+        + "measured modes %d (%s). " \
+        % [derived["gi_measured_modes"],
+            derived["gi_measured_provenance"]] \
+        + "Far atlas %s (%.1f MB uncompressed), " \
+        % [str(derived["far_atlas_size"]),
+            derived["far_atlas_mb"]] \
+        + "instance cap %.0f KB." \
+        % derived["far_instance_cap_kb"]
     var notes: Array[String] = []
     for error in result["errors"]:
         notes.append("Error: " + String(error))

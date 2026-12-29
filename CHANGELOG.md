@@ -12,6 +12,24 @@ TorkEngine 0.x releases are pre-releases. See
 
 ### Added
 
+- Measured GI cost + far-impostor submission:
+  `tork_gpu::gi_cost` (timestamp-sample summaries with warmup
+  discard and sample floor, provenance-labelled tables —
+  lavapipe/CPU numbers never calibrate a shipping budget —
+  calibration into tier selection, switcher GI-budget demotion
+  and predicted-cost promotion gate, `tork_gi_cost` JSON
+  interchange + `gi_cost_report` example), harness
+  `measure_gi_cost` segment timestamps with all six modes
+  measured in the lavapipe self-test (`GI_COST`/`GI_COST_JSON`
+  asserted in CI), `tork_crowdvat::impostor_submit` (LOD cut
+  to per-atlas instanced billboard batches, frustum culling,
+  instance cap, exact accounting) with the Godot MultiMesh
+  consumer + billboard shader and a drawn demo ring, and
+  Render-dock wiring for GI cost source/budget/measured table
+  plus far-impostor settings. Methodology in
+  `docs/gi-measured-cost.md`; no real-GPU cost table or
+  device submission measurement claimed yet.
+
 - GPU instancing + Hi-Z cull + indirect compaction
   (`tork_hiz::instance`, `gpu/tork_instancing_rd.gd`,
   `instance_cull`/`instance_scan`/`instance_compact`/
