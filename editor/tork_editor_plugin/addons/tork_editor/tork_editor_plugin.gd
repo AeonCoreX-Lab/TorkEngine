@@ -17,7 +17,11 @@ extends EditorPlugin
 ##   crossed-cue listing, export).
 ## - "Tork Terrain" (left): sculpt/paint brush panel over the
 ##   tork_terrain model (modes/falloff/layers, stroke undo,
-##   grass preview, JSON interchange; mouse + touch).
+##   grass preview, JSON interchange; mouse + touch), plus a
+##   chunked 3D terrain node in the edited scene and a 3D
+##   viewport brush forwarded from _forward_3d_gui_input
+##   (analytic ray-heightfield pick, preview ring, editor
+##   undo integration; camera buttons pass through).
 ## - "Tork Render" (right): GI tier, Hillaire atmosphere,
 ##   foliage, FSR/XeSS upscaling, SoundFont and accessibility
 ##   settings with quality presets and live validation.
@@ -135,6 +139,22 @@ func _exit_tree() -> void:
 		remove_control_from_docks(_render_dock)
 		_render_dock.queue_free()
 		_render_dock = null
+
+
+func _handles(object: Object) -> bool:
+	# Claim the terrain node so _forward_3d_gui_input runs
+	# while it is the edited object (the dock selects it when
+	# the 3D brush toggle turns on).
+	return object is Node3D \
+			and object.name == "TorkTerrain3D"
+
+
+func _forward_3d_gui_input(camera: Camera3D,
+		event: InputEvent) -> int:
+	if _terrain_dock != null \
+			and _terrain_dock.handle_3d_input(camera, event):
+		return EditorPlugin.AFTER_GUI_INPUT_STOP
+	return EditorPlugin.AFTER_GUI_INPUT_PASS
 
 
 func _get_plugin_name() -> String:
