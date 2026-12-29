@@ -59,12 +59,20 @@ jobs:
             tail -40 /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
-          grep -q FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log
+          grep FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log || {
+            echo "::error::FLUIDSYNTH_NATIVE_OK marker missing"
+            tail -40 /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
           # Dynamic link proof: the test binary must depend on
           # the shared library, never embed FluidSynth statically.
-          bin=$(ls -t target/debug/deps/soundfont-* | grep -v '\.d$' | head -1)
+          bin=$(find target/debug/deps -maxdepth 1 -name 'soundfont-*' -type f -executable | head -1)
           echo "test binary: $bin"
-          ldd "$bin" | grep -i fluidsynth
+          ldd "$bin" | tee /tmp/ldd.log
+          grep -i fluidsynth /tmp/ldd.log || {
+            echo "::error::fluidsynth not in ldd output for $bin"
+            exit 1
+          }
       - name: sccache stats
         if: always()
         run: sccache --show-stats || true
