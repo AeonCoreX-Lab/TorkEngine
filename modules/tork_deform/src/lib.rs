@@ -10,9 +10,14 @@
 //!   with LRU eviction and render-priority ordering.
 //!
 //! Godot has neither RVT nor runtime terrain/texture deformation
-//! built in. Honest status: CPU logic tested; GPU compute shader
-//! written but not yet run on a GPU (no GPU in the build
-//! environment), so GPU verification is queued, not claimed.
+//! built in. Honest status: CPU logic tested; the stamp shader
+//! is dispatched by `gpu/tork_gpu_harness.gd` (bounding-box
+//! dispatch, stamp queue API) with lavapipe readback assertions
+//! in CI (`SIM_SELFTEST`: centre depth/darken land as queued).
+//! Lavapipe is CPU Vulkan, not real-GPU visual/performance
+//! proof. `shaders/deform_stamp.glsl` here and
+//! `gpu/shaders/deform_stamp.glsl` are identical copies; CI
+//! fails if they diverge.
 
 pub mod field;
 pub mod pages;
