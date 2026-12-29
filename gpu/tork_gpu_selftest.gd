@@ -31,6 +31,7 @@ const VramRd := preload("res://tork_vram_rd.gd")
 const IndirectDrawRd := preload("res://tork_indirect_draw_rd.gd")
 const ImpostorSubmit := preload("res://tork_impostor_submit.gd")
 const GiCost := preload("res://tork_gi_cost.gd")
+const TerrainRd := preload("res://tork_terrain_rd.gd")
 
 
 static func run(rd: RenderingDevice) -> Dictionary:
@@ -46,6 +47,7 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_frame_composite(rd, report)
 	_test_mlab(rd, report)
 	_test_vram_indirect_draw(rd, report)
+	_test_terrain_upload(rd, report)
 	report["ok"] = (report["failures"] as Array).is_empty()
 	return report
 
@@ -1243,3 +1245,116 @@ static func _test_vram_indirect_draw(rd: RenderingDevice,
 	vram.shutdown()
 	report["vram_indirect_ok"] = \
 			(report["failures"] as Array).size() == failures_before
+
+
+## Terrain GPU upload, end to end: heightfield + splat data ->
+## dirty-chunk packing (48-byte interleaved vertices, aprons)
+## -> RenderingDevice vertex/index buffers with byte-exact
+## readback -> budgeted deferral -> one-chunk dirty re-upload
+## via buffer_update -> offscreen rasterisation asserted by
+## pixel counts, including a paint change recolouring pixels.
+static func _test_terrain_upload(rd: RenderingDevice,
+		report: Dictionary) -> void:
+	var failures_before: int = (report["failures"] as Array).size()
+	var size := 65
+	var heights := PackedFloat32Array()
+	var weights := PackedFloat32Array()
+	heights.resize(size * size)
+	weights.resize(size * size * 4)
+	for z in size:
+		for x in size:
+			var d := Vector2(x - 32, z - 32).length()
+			heights[z * size + x] = maxf(0.0, 8.0 - d * 0.35)
+			var base := (z * size + x) * 4
+			weights[base] = 1.0 # grass everywhere
+	var terrain = TerrainRd.new()
+	_check(report, terrain.setup(rd, 32, 2.0), "terrain rd setup")
+	_check(report, terrain.set_terrain(size, size, 1.0,
+			Vector2.ZERO, 4, heights, weights),
+			"terrain rd set_terrain")
+	_check(report, terrain.dirty_count() == 4,
+			"terrain first upload all-dirty")
+	# Budgeted: zero budget still uploads exactly one chunk.
+	var plan: Dictionary = terrain.upload_dirty(0)
+	_check(report, int(plan["chunks"]) == 1
+			and int(plan["deferred_chunks"]) == 3
+			and terrain.dirty_count() == 3,
+			"terrain budget deferral %s" % str(plan))
+	plan = terrain.upload_dirty()
+	_check(report, int(plan["chunks"]) == 3
+			and terrain.dirty_count() == 0
+			and terrain.uploaded_chunk_count() == 4,
+			"terrain full upload drains dirty")
+	var full_bytes := int(terrain.stats()["uploaded_bytes"])
+	_check(report, terrain.verify_chunk(Vector2i(0, 0))
+			and terrain.verify_chunk(Vector2i(1, 1)),
+			"terrain vertex readback byte-exact")
+	# LOD packing is coarser than LOD 0.
+	var lod0: Dictionary = terrain.pack_chunk(Vector2i(0, 0), 0)
+	var lod1: Dictionary = terrain.pack_chunk(Vector2i(0, 0), 1)
+	_check(report, int(lod1["vertex_count"])
+			< int(lod0["vertex_count"])
+			and (lod0["vertex_bytes"] as PackedByteArray).size()
+				== int(lod0["vertex_count"]) * 48,
+			"terrain LOD packing + 48B stride")
+	# Camera looking at the hill from the south.
+	var camera_pos := Vector3(32, 46, 92)
+	var view := Transform3D(Basis.looking_at(
+			(Vector3(32, 0, 32) - camera_pos).normalized()),
+			camera_pos).affine_inverse()
+	var proj := Projection.create_perspective(
+			55.0, 1.0, 0.1, 400.0) * Projection(view)
+	var view_proj := PackedFloat32Array()
+	for c in 4:
+		var column: Vector4 = proj[c]
+		view_proj.append_array(PackedFloat32Array(
+				[column.x, column.y, column.z, column.w]))
+	var clear := Color(0.05, 0.05, 0.08, 1.0)
+	_check(report, terrain.draw_offscreen(
+			view_proj, Vector2i(256, 256), clear),
+			"terrain offscreen draw submits")
+	var pixels := terrain.readback_pixels()
+	var terrain_px := TerrainRd.count_non_clear(pixels, clear)
+	_check(report, terrain_px > 4000,
+			"terrain rasterises px=%d" % terrain_px)
+	report["terrain_px"] = terrain_px
+	# Paint the near-left chunk rock + raise a spike: only
+	# that chunk re-uploads (buffer_update, same size), and
+	# the redrawn image changes.
+	# Interior of chunk (0,1) only: border samples would
+	# legitimately dirty the neighbouring chunks too.
+	for z in range(35, 65):
+		for x in range(0, 31):
+			terrain.set_weights(x, z, [0.0, 0.0, 1.0, 0.0])
+	terrain.set_height(16, 48, 14.0)
+	_check(report, terrain.dirty_count() == 1,
+			"terrain dab dirties local chunks only dirty=%d"
+			% terrain.dirty_count())
+	plan = terrain.upload_dirty()
+	var dirty_bytes := int(plan["uploaded_bytes"])
+	_check(report, dirty_bytes > 0
+			and dirty_bytes < full_bytes / 2
+			and int(terrain.stats()["buffer_updates"]) >= 1,
+			"terrain dirty-only re-upload bytes=%d full=%d"
+			% [dirty_bytes, full_bytes])
+	report["terrain_dirty_bytes"] = dirty_bytes
+	_check(report, terrain.verify_chunk(Vector2i(0, 1)),
+			"terrain dirty chunk readback byte-exact")
+	_check(report, terrain.draw_offscreen(
+			view_proj, Vector2i(256, 256), clear),
+			"terrain redraw after dirty upload")
+	var pixels_after := terrain.readback_pixels()
+	var changed := 0
+	var i := 0
+	while i + 3 < pixels.size():
+		if absi(pixels[i] - pixels_after[i]) > 16 \
+				or absi(pixels[i + 1] - pixels_after[i + 1]) > 16:
+			changed += 1
+		i += 4
+	_check(report, changed > 200,
+			"terrain paint/sculpt change visible px=%d" % changed)
+	report["terrain_changed_px"] = changed
+	terrain.shutdown()
+	report["terrain_ok"] = \
+			(report["failures"] as Array).size() == failures_before
+
