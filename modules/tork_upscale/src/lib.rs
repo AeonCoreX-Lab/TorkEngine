@@ -56,6 +56,15 @@
 //!   AMD code copied, and not a claim of FSR 3.1 quality (no
 //!   pixel locks, luminance pyramid or shading-change logic).
 //!
+//! - [`ncnn_offline`]: offline (cook-time, never runtime)
+//!   texture upscale pipeline targeting Tencent NCNN
+//!   (BSD-3-Clause) for ESRGAN-class weights: tiling with
+//!   feathered stitching, premultiplied alpha, linear-light
+//!   filtering, a training-free edge-directed backend, an
+//!   own small SRCNN-style model with NCNN `.param`/`.bin`
+//!   export, and an external NCNN-tool backend that refuses
+//!   unclear-licence weights.
+//!
 //! Honest status: this crate does not contain AMD's FSR 3.1 shader
 //! code. The AMD SDK dispatch (component + Vulkan backend built
 //! from the pinned source, shader blobs from TorkEngine's own
@@ -86,6 +95,7 @@ pub mod dispatch_gate;
 pub mod drs;
 pub mod fsr_sdk;
 pub mod jitter;
+pub mod ncnn_offline;
 pub mod params;
 pub mod policy;
 pub mod quality;

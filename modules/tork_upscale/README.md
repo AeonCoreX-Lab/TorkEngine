@@ -242,3 +242,14 @@ input colour (`FSR_DISPATCH_OK`). That is a dispatch proof,
  until a project explicitly opts in (and then only on
  Windows, with Intel's notices shipped). XeSS is never a
  default.
+
+## NCNN offline upscale (Chunk D)
+
+`ncnn_offline` — cook-time texture upscale pipeline (never
+runtime): tiling with feathered stitching, premultiplied
+alpha, linear-light filtering; training-free edge-directed
+backend, own small SRCNN-style model with NCNN
+`.param`/`.bin` export, and an external NCNN-tool backend
+that refuses unclear-licence weights. No third-party
+weights bundled. Design note and honest limits:
+`docs/chunk-d.md`. Tests: `tests/ncnn_offline.rs` (6).

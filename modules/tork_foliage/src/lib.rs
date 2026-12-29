@@ -13,6 +13,12 @@
 //! vs CPU decay + max-magnitude stamp) and the GPU buffer has
 //! no flatten channel yet. Fire/regrowth are CPU-only.
 //!
+//! [`growth`] adds cook-time procedural flora: bracketed
+//! L-systems (Prusinkiewicz & Lindenmayer) and space
+//! colonization (Runions, Lane & Prusinkiewicz 2007), both
+//! deterministic by seed, emitting one skeleton + leaf
+//! instance + branch-mesh contract.
+//!
 //! Honest limits: bending is a 2D ground-plane field — no per-blade
 //! physics, no wind gust model, height is not considered. Fire is a
 //! grid CA, not a fluid/heat simulation: no smoke, no terrain slope
@@ -21,6 +27,7 @@
 
 pub mod bending;
 pub mod fire;
+pub mod growth;
 pub mod regrowth;
 
 pub use bending::{displacement_at, BendingField, Interactor};

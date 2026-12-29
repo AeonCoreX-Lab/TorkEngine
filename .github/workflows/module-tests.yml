@@ -49,6 +49,8 @@ jobs:
           - tork_pso
           - tork_texstream
           - tork_crowdvat
+          - tork_foliage
+          - tork_synth
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

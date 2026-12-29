@@ -173,3 +173,26 @@ acceptance needed for TorkEngine.
   tork_net/tork_vfs; ml-dsa 0.1.x not yet a dependency (sizes
   verified for planning). Both pre-1.0, never independently
   audited; notices retained via crate licence files.
+
+## Faust (build-time DSP compiler) — LGPL-2.1-or-later, output not covered
+
+Verified for Chunk D (`docs/chunk-d.md`): the Faust compiler
+is LGPL-2.1-or-later, but the Faust FAQ states the compiler
+licence does not apply to generated code; the generated
+code's licence follows the input files. TorkEngine's inputs
+are own MIT `.dsp` sources plus library functions declared
+STK-4.3 (MIT-style) or LGPL-with-Faust-exception (which
+expressly allows choosing the generated code's licence).
+Faust architecture files (GPL-3.0-or-later with exception)
+are not copied. Codegen refuses GPL-declared library
+functions. Faust is a build tool only, never linked/shipped.
+
+## NCNN (Tencent) — BSD-3-Clause; weights are separate
+
+NCNN source/binary is BSD-3-Clause (repo LICENSE.txt;
+bundled third-party components carry their own notices).
+Model weights are not covered by that licence: each model's
+weights need their own check. The offline upscale pipeline
+bundles no third-party weights and refuses external models
+without a declared permissive licence. The own small model
+weights are generated in code under MIT.

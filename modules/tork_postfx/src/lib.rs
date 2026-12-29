@@ -26,6 +26,10 @@
 //!   the GPU ray-march port diffs against.
 //! - [`ssgi_gpu`]: dispatch plan + push-constant layout for the
 //!   SSGI ray-march/denoise compute shaders.
+//! - [`atmosphere`]: Hillaire 2020 atmosphere LUTs (transmittance,
+//!   multiple scattering, sky-view, aerial perspective) as a CPU
+//!   reference for `gpu/shaders/atmosphere_sky.glsl`; day-night
+//!   sky, sun disc composited separately, budget/full tiers.
 //!
 //! ```rust
 //! use tork_postfx::cas::{sharpen, CasParams};
@@ -40,6 +44,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod atmosphere;
 pub mod cas;
 pub mod contact_shadow;
 pub mod ssgi;

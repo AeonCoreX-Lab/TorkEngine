@@ -63,3 +63,13 @@ Zero dependencies. Modules:
   it is not a substitute for proper temporal upscaling (see
   `tork_upscale`) and will sharpen noise if applied after a noisy
   pass without denoising.
+
+## Atmosphere (Chunk D)
+
+`atmosphere` — Hillaire 2020 LUT sky: transmittance,
+multiple-scattering and sky-view LUTs, aerial perspective,
+sun-disc compositing, day-night by sun elevation, budget/
+full tiers. CPU reference for `gpu/shaders/atmosphere_sky.glsl`
+(compile-verified; harness dispatch + real-GPU proof owed).
+Design note and limits: `docs/chunk-d.md`. Tests:
+`tests/atmosphere.rs` (7).

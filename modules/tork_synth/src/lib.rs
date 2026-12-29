@@ -7,7 +7,14 @@
 //! libpd/SoLoud stay queued behind compile-time features in the
 //! registry. This crate is the always-available runtime-tier synth
 //! for UI sounds, procedural ambience and prototyping.
+//!
+//! [`faust_ambient`] is build-time Faust DSP: own `.dsp`
+//! sources (leaves/water ambience) compiled by the Faust
+//! compiler to checked-in Rust, so the runtime is just the
+//! generated sample loop. The `faust-codegen` feature
+//! (never default) regenerates at build time.
 
+pub mod faust_ambient;
 pub mod pd_ffi;
 pub mod soloud_ffi;
 

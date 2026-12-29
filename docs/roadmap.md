@@ -662,9 +662,13 @@ never default.
 
 ### Round 4
 - **Bruneton atmosphere** — replaced by Godot's built-in
-  PhysicalSkyMaterial plus a queued own Hillaire-style LUT sky
+  PhysicalSkyMaterial plus an own Hillaire-style LUT sky
   pass in `tork_postfx` (inactive since 2025-10-05, see audit
-  below). Status: queued, not implemented — no stub ships.
+  below). Status: implemented (Chunk D) — transmittance /
+  multiple-scattering / sky-view LUTs + aerial perspective
+  CPU reference with tests, `atmosphere_sky.glsl` compute
+  shader compile-verified; harness dispatch + real-GPU proof
+  still owed. See `docs/chunk-d.md`.
 - **OpenVDB / NanoVDB** — queued: optional compile-time volume
   tier (clouds/fog/destruction volumes) beside `tork_fluid`.
   Licence to verify from source before integration; never
@@ -683,17 +687,26 @@ never default.
 - **ChucK** — queued: optional compile-time live-coding audio
   profile beside `tork_synth`/libpd; licence to verify from
   source, copyleft terms keep it optional only, never default.
-- **Faust** — queued: optional compile-time DSP authoring
-  (compile Faust DSP to native code at cook time) beside
-  `tork_synth`; licence to verify from source before use.
+- **Faust** — implemented (Chunk D): build-time DSP authoring
+  beside `tork_synth` — own MIT `.dsp` ambience sources
+  compiled to checked-in Rust, `faust-codegen` feature
+  (never default) regenerates. Licence verified: compiler
+  LGPL-2.1-or-later does not reach generated code; inputs
+  MIT/STK-4.3, GPL-declared library functions refused by
+  the codegen. See `docs/chunk-d.md`.
 - **Real-ESRGAN** — replaced by NCNN inference of
   ESRGAN-class weights in the optional ML tier (inactive
   since 2024-04-02; Upscayl is the active reference app).
   Model weights need their own licence check per model.
-- **NCNN** — queued: optional compile-time ML inference tier
-  beside ONNX Runtime/Candle, mobile-first; licence to verify
-  from source (expected BSD-3-Clause). Never required by the
-  base engine.
+- **NCNN** — offline texture-upscale pipeline implemented
+  (Chunk D) in `tork_upscale::ncnn_offline` (cook-time only,
+  never runtime): tiling/feather stitching, training-free
+  edge-directed backend, own small SRCNN-style model with
+  NCNN `.param`/`.bin` export, external NCNN-tool backend
+  refusing unclear-licence weights. NCNN itself verified
+  BSD-3-Clause; no third-party weights bundled. A runtime
+  ML inference tier beside ONNX Runtime/Candle remains
+  queued. See `docs/chunk-d.md`.
 
 ## Upstream activity audit (2026-12-28)
 

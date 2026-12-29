@@ -43,3 +43,12 @@ caller's choice; very large grids tick in O(cells) per step.
 recovery decay and bilinear sampling, fire spread and burnout,
 wet/bare containment, wind direction bias, fire determinism,
 regrowth to full recovery and re-ignition.
+
+## Flora growth (Chunk D)
+
+`growth` — cook-time procedural trees: stochastic bracketed
+L-systems (3D turtle) and space colonization (attraction
+points, pipe-model radii), seeded deterministic, one shared
+skeleton + leaf-instance + branch-mesh output contract.
+Design note and limits: `docs/chunk-d.md`. Tests:
+`tests/growth.rs` (5).

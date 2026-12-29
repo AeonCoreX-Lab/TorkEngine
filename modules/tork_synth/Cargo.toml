@@ -11,3 +11,9 @@ description = "TorkEngine procedural synth: oscillators, ADSR, biquad filter, de
 # Opt-in native paths; own synth is the always-available tier.
 libpd-ffi = []
 soloud-ffi = []
+# Build-time Faust DSP codegen (never default): build.rs runs
+# $FAUST (default `faust`) on dsp/*.dsp and compiles the fresh
+# Rust output instead of the checked-in src/faust_generated/.
+# The compiler is a build tool only; nothing Faust-linked
+# ships. Budget phone builds leave this off.
+faust-codegen = []
