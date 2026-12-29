@@ -944,6 +944,16 @@ func _test_render_settings_model() -> void:
 			< float(low["far_lod.max_error_px"])
 		and float(ultra["gi.budget_ms"])
 			> float(low["gi.budget_ms"]))
+	var indirect := defaults.duplicate()
+	indirect["instancing.indirect_draw"] = true
+	check("settings: indirect draw without cull is an error",
+		not bool(SettingsModel.validate(indirect)["ok"]))
+	indirect["instancing.enabled"] = true
+	check("settings: indirect draw with cull passes, defaults sane",
+		bool(SettingsModel.validate(indirect)["ok"])
+		and defaults["instancing.vram_buffering"] == "triple"
+		and int(defaults["instancing.vram_upload_budget_kb"]) == -1
+		and not bool(defaults["instancing.enabled"]))
 	check("settings: every section has fields, keys unique",
 		_settings_schema_sane())
 
