@@ -1,8 +1,11 @@
-# Next-gen suggestion reconcile
+# Next-generation technology evaluation
 
-Each external suggestion was checked against what already exists
-in the registry/module tree before anything was built. Licence
-rule applied: MIT / Apache-2.0 / zlib / BSD only.
+Each candidate technology was checked against what already
+exists in the registry/module tree before anything was built.
+Licence rule: open source required, verified from source;
+copyleft components are optional compile-time/dynamic-link
+only, never default; proprietary restricted binaries are
+excluded.
 
 ## 1. meshoptimizer meshlets + GPU culling — IMPLEMENTED (CPU layer)
 
@@ -67,7 +70,7 @@ arbitrary inputs/lengths). Runs in CI via
 binary weight. Extending the same pattern to older modules is
 follow-up work, module by module.
 
-## Upstream activity check (2026-12-28)
+## Upstream activity check
 
 Rule: nothing inactive/dead gets added; a dead item is replaced
 by the best active alternative and recorded here.
