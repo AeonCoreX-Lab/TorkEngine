@@ -3,7 +3,7 @@ name = "tork_gi"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Voxel SDF brick grid (Brixelizer-style) and 2D/3D radiance cascades GI solver for TorkEngine, own implementation"
+description = "Voxel SDF brick grid (Brixelizer-style), 2D/3D radiance cascades and two-level radiance-cache GI solvers for TorkEngine, own implementation"
 
 [profile.release]
 opt-level = 3
