@@ -568,3 +568,89 @@ fn ssgi_and_combined_gi_preset_wiring() {
     // Default mode stays the cheap screen-space gather.
     assert_eq!(FrameConfig::default().gi_mode, GiMode::ScreenSpace);
 }
+
+#[test]
+fn brixel_gi_preset_wires_two_level_cache_pipeline() {
+    let config = FrameConfig {
+        gi_mode: GiMode::Brixel,
+        ..FrameConfig::default()
+    };
+    assert!(config.gi_mode.uses_brixel());
+    assert!(config.gi_mode.uses_world_gi());
+    assert!(!config.gi_mode.uses_cascade());
+    assert!(!config.gi_mode.uses_ssgi());
+    let compiled = compile(&standard_frame(&config).unwrap());
+    let names = compiled.pass_names();
+    let gi_names: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| n.starts_with("gi_"))
+        .collect();
+    assert_eq!(
+        gi_names,
+        vec![
+            "gi_voxelise",
+            "gi_brixel_inject",
+            "gi_brixel_cache_update",
+            "gi_brixel_probe_spawn",
+            "gi_brixel_probe_fill",
+            "gi_brixel_probe_project",
+            "gi_brixel_irradiance_update",
+            "gi_brixel_resolve",
+        ]
+    );
+    assert!(compiled.pass_index("gi_update").is_none());
+    assert!(compiled.pass_index("gi_cascade_0").is_none());
+    assert!(compiled.pass_index("ssgi_raymarch").is_none());
+    // Barriers follow the cache data flow: injection accumulators
+    // into cache update, cache + atlas into probe fill, probe
+    // rays into projection, SH accumulator into irradiance
+    // update, updated SH into resolve.
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    for pair in [
+        ("gi_brixel_inject", "gi_brixel_cache_update"),
+        ("gi_brixel_cache_update", "gi_brixel_probe_fill"),
+        ("gi_voxelise", "gi_brixel_probe_fill"),
+        ("gi_brixel_probe_spawn", "gi_brixel_probe_fill"),
+        ("gi_brixel_probe_fill", "gi_brixel_probe_project"),
+        ("gi_brixel_probe_project", "gi_brixel_irradiance_update"),
+        ("gi_brixel_irradiance_update", "gi_brixel_resolve"),
+    ] {
+        assert!(barrier_pairs.contains(&pair), "missing barrier {pair:?}");
+    }
+    // Probe fill dispatch: 1920x1080 at tile 16 -> 120x68 probes,
+    // 8x8 octahedral rays each.
+    let fill = &compiled.passes[compiled.pass_index("gi_brixel_probe_fill").unwrap()];
+    assert_eq!(fill.extent[0], 120 * 68 * 64);
+    assert_eq!(fill.workgroup, [64, 1, 1]);
+    // Cache update covers every radiance texel of every brick.
+    let update =
+        &compiled.passes[compiled.pass_index("gi_brixel_cache_update").unwrap()];
+    assert_eq!(update.extent[0], 1024 * 64);
+
+    // Combined: brixel resolve feeds SSGI denoise's additive
+    // input, mirroring CascadeSsgi.
+    let config = FrameConfig {
+        gi_mode: GiMode::BrixelSsgi,
+        ..FrameConfig::default()
+    };
+    assert!(config.gi_mode.uses_brixel() && config.gi_mode.uses_ssgi());
+    let compiled = compile(&standard_frame(&config).unwrap());
+    let names = compiled.pass_names();
+    let resolve = names
+        .iter()
+        .position(|n| *n == "gi_brixel_resolve")
+        .unwrap();
+    let denoise = names.iter().position(|n| *n == "ssgi_denoise").unwrap();
+    assert!(resolve < denoise);
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    assert!(barrier_pairs.contains(&("gi_brixel_resolve", "ssgi_denoise")));
+}
