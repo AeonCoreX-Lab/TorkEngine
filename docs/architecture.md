@@ -30,7 +30,7 @@ applied on sync. TorkEngine follows exactly that model:
  no giant single files, no monolith. A module that grows splits.
 - **English only** in code, docs and comments.
 - **PC-level engine focus, multiplatform-optimised games.** Mobile
- comes later; the engine is built/used by Muse at PC level now, and
+ comes later; the engine targets PC-level capability now, and
  every design choice keeps exported games optimised across
  Android/Windows/Linux.
 - **Default physics: Jolt.** Rapier/Avian/Bullet/ReactPhysics3D/
