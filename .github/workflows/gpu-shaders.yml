@@ -1,7 +1,8 @@
 name: gpu-shaders
 # Compile-verify every TorkEngine GPU compute shader to SPIR-V,
 # parse-check the RenderingDevice harness, and dispatch the full
-# pass list (incl. cascade GI + SSGI) on Mesa lavapipe (CPU
+# pass list (incl. cascade GI, brixel radiance-cache GI + SSGI)
+# on Mesa lavapipe (CPU
 # Vulkan) with a GI readback assertion. Lavapipe dispatch proves
 # pipeline/uniform/push-constant wiring and that GI produces
 # light; it is not a real-GPU visual or performance proof.
@@ -49,7 +50,11 @@ jobs:
         run: |
           for pass in ocean_evolve ocean_ifft ocean_assemble deform_stamp \
               gi_update gi_voxelise gi_probe_classify gi_cascade \
-              gi_cascade_sample ssgi_raymarch ssgi_denoise \
+              gi_cascade_sample gi_brixel_inject \
+              gi_brixel_cache_update gi_brixel_probe_spawn \
+              gi_brixel_probe_fill gi_brixel_probe_project \
+              gi_brixel_irradiance_update gi_brixel_resolve \
+              ssgi_raymarch ssgi_denoise \
               postfx upscale_fsr upscale_blit hiz_downsample \
               foliage_bend particle_integrate vat_bake vat_deform \
               impostor_bake texstream_resolve texstream_feedback; do
@@ -71,12 +76,13 @@ jobs:
           export TORK_GPU_SELFTEST=1
           export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
           xvfb-run -a /tmp/godot/Godot_v4.8-stable_linux.x86_64 \
-            --path gpu --resolution 640x360 --quit-after 40 \
+            --path gpu --resolution 640x360 --quit-after 70 \
             2>&1 | tee /tmp/lavapipe.log
           if grep -qE "SCRIPT ERROR|TorkGpu:|uniform_set.*null|push constant" /tmp/lavapipe.log; then
             echo "::error::lavapipe dispatch errors"; exit 1
           fi
           grep -q "GI_SELFTEST" /tmp/lavapipe.log || { echo "::error::GI self-test did not report"; exit 1; }
+          grep -q "BRIXEL_SELFTEST" /tmp/lavapipe.log || { echo "::error::brixel GI self-test did not report"; exit 1; }
           grep -q "CHUNK3_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk3 self-test (PSO/texstream/VAT/impostor/feedback) failed"; grep CHUNK3 /tmp/lavapipe.log; exit 1; }
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
@@ -90,4 +96,13 @@ jobs:
           if not (mean > 0.0005 and peak > 0.01 and nonzero > 0.2):
               print("::error::GI output implausibly dark"); sys.exit(1)
           print("LAVAPIPE GI OK")
+          m = re.search(r"BRIXEL_SELFTEST .*probes=(\d+) frame=(\d+) mean=([0-9.]+) max=([0-9.]+) nonzero=([0-9.]+)", log)
+          if not m:
+              print("::error::BRIXEL_SELFTEST line unparseable"); sys.exit(1)
+          probes, frame = int(m.group(1)), int(m.group(2))
+          mean, peak, nonzero = map(float, m.groups()[2:])
+          print(f"BRIXEL probes={probes} frame={frame} mean={mean} max={peak} nonzero={nonzero}")
+          if not (probes > 0 and frame > 10 and mean > 0.0005 and peak > 0.01 and nonzero > 0.2):
+              print("::error::brixel GI output implausibly dark"); sys.exit(1)
+          print("LAVAPIPE BRIXEL GI OK")
           PY
