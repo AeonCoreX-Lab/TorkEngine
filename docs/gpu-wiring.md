@@ -18,6 +18,10 @@ now has a real compute shader + CompositorEffect dispatch in
 | gi_probe_classify (per level) | tork_gi | probe relocation / deactivation from brick SDF | off |
 | gi_cascade (top-down per level) | tork_gi | interval sphere trace, merge, diffuse bounce, temporal hysteresis | off |
 | gi_cascade_sample | tork_gi | level-0 irradiance sampled to half-res GI texture | off |
+| gi_brixel_inject + gi_brixel_cache_update | tork_gi | lit-output injection into per-brick 4^3 radiance cache (fixed-point atomics), temporal blend/decay | off (`enable_gi_brixel`) |
+| gi_brixel_probe_spawn + gi_brixel_probe_fill | tork_gi | screen probes per tile, 8x8 octahedral rays sphere-traced through SDF bricks, radiance-cache shading | off |
+| gi_brixel_probe_project + gi_brixel_irradiance_update | tork_gi | probe SH projection/emission into per-brick L2 irradiance cache, hysteresis + neighbour propagation | off |
+| gi_brixel_resolve | tork_gi | SH diffuse resolve + mirror-ray specular to half-res GI texture | off |
 | ssgi_raymarch | tork_postfx | hemisphere rays, depth-thickness march, temporal accumulation | off (`enable_ssgi`) |
 | ssgi_denoise | tork_postfx | bilateral denoise; adds cascade GI in combined mode | off |
 | hiz_downsample | tork_hiz | depth pyramid to 1x1 | on |
@@ -45,9 +49,19 @@ The master `enable_gi` toggle gates all GI paths:
   mode is requested without a valid mesh/plan, the harness logs
   the reason and falls back to the legacy gather instead of
   dispatching invalid work.
+- Brixel: `enable_gi_brixel = true` and a mesh registered with
+  `set_gi_mesh(...)` -> two-level radiance-cache GI over the
+  same voxelised bricks (inject -> cache update -> screen
+  probes -> SH irradiance cache -> resolve). Alternative world
+  tier to cascade; if both are enabled brixel runs (one world
+  tier per frame). Without a valid mesh/plan it logs the reason
+  and falls back to the legacy gather. Probe tile/octahedral
+  resolution, cache blend/decay, hysteresis, propagation and
+  specular strength are exported properties; tiers set the
+  probe tile (mobile 32, balanced 24, all-on 16).
 - SSGI: `enable_ssgi = true` -> ray march + denoise.
-- Combined: cascade + SSGI -> cascade sample writes its own
-  texture and SSGI denoise adds it to the SSGI result before
+- Combined: cascade/brixel + SSGI -> the world tier writes its
+  own texture and SSGI denoise adds it to the SSGI result before
   postfx composites the shared GI texture.
 
 Cascade bounds/levels/spacing/octahedral resolution/interval,
@@ -56,8 +70,8 @@ properties; SSGI radius/rays/steps/thickness/intensity/temporal
 weight/denoise radius/velocity scale are exported separately.
 Forward+ can supply the normal/roughness buffer when
 `gi_use_normal_texture` is enabled. The Mobile renderer has no
-that buffer, so cascade sampling and SSGI fall back to
-depth-derivative normals. Motion-vector reprojection for SSGI is
+that buffer, so cascade sampling, brixel probe spawn/resolve
+and SSGI fall back to depth-derivative normals. Motion-vector reprojection for SSGI is
 only requested when `ssgi_velocity_scale > 0`; the scale must be
 validated for the target project/device before relying on it.
 
@@ -126,8 +140,13 @@ data correctness, not real-GPU visual/performance proof.
  arXiv:2408.14425, doi:10.1093/rasti/rzae062 — interval merging
  and the bilinear/trilinear fix.
 - AMD FidelityFX Brixelizer / Brixelizer GI (GPUOpen) — sparse
- SDF brick structure for dynamic GI:
- https://gpuopen.com/fidelityfx-brixelizer/
+ SDF brick structure and the two-level radiance-cache GI
+ (screen probes + world radiance/SH irradiance caches):
+ https://gpuopen.com/fidelityfx-brixelizer/ and
+ https://GPUOpen.com/manuals/fidelityfx_sdk/techniques/brixelizer-gi/
+ (MIT; technique reimplemented, no code copied).
+- R. Ramamoorthi & P. Hanrahan, SIGGRAPH 2001 — L2 SH
+ irradiance convolution.
 - M. McGuire & M. Mara, "Efficient GPU Screen-Space Ray
  Tracing", Journal of Computer Graphics Techniques 3(4), 2014 —
  depth-buffer ray marching and thickness-window hits behind the
@@ -163,12 +182,15 @@ data correctness, not real-GPU visual/performance proof.
  compiles to SPIR-V with glslangValidator; harness wiring
  assertions; Godot 4.8 headless import parse-check; then the demo
  dispatches on Mesa lavapipe (CPU Vulkan) with
- `TORK_GPU_SELFTEST=1`. The job fails on script/uniform/push-
- constant errors and asserts the GI readback is plausibly lit
- (mean/max/nonzero thresholds), proving the cascade + SSGI
- passes produced light rather than merely dispatching.
-- `cargo test` in `modules/tork_gi` (35 tests), `tork_postfx`
- (24 tests + doctest) and `tork_gpu` (22 tests + doctest) covers
+ `TORK_GPU_SELFTEST=1`: cascade + SSGI first, then the world
+ tier switches to brixel radiance-cache GI and its caches
+ converge before a second readback. The job fails on
+ script/uniform/push-constant errors and asserts both GI
+ readbacks are plausibly lit (mean/max/nonzero thresholds,
+ plus brixel probe count/frame), proving the passes produced
+ light rather than merely dispatching.
+- `cargo test` in `modules/tork_gi` (49 tests), `tork_postfx`
+ (24 tests + doctest) and `tork_gpu` (23 tests + doctest) covers
  the CPU solvers, packed layouts/plans and frame-graph wiring.
 - **Real-device proof (older pass set):** `examples/gpu_phone_test`
  runs the earlier pass set on a Redmi 15C through Godot's Mobile renderer (Forward
@@ -208,9 +230,14 @@ data correctness, not real-GPU visual/performance proof.
  mode adds cascade bounce but does not make SSGI itself
  world-space. Low ray/step counts can band/leak, and velocity
  reprojection scale is not device-validated yet.
-- Cascade/SSGI visual quality and performance on a real GPU are
- not proven yet; lavapipe is CPU Vulkan and only proves wiring
- plus non-dark GI output.
+- Cascade/brixel/SSGI visual quality and performance on a real
+ GPU are not proven yet; lavapipe is CPU Vulkan and only proves
+ wiring plus non-dark GI output. Brixel specifics: the harness
+ injects current direct-lit colour (multi-bounce via the
+ irradiance fallback + temporal accumulation, not composited
+ feedback), specular resolve is a single mirror ray with no
+ roughness input, and one SH record per brick can leak across
+ sub-brick-thin geometry in the cache term.
 - Ocean displacement/normal textures are exposed for material
  sampling; the demo does not draw an ocean surface yet.
 - Particles/bend/deform buffers exposed; render-side instancing
