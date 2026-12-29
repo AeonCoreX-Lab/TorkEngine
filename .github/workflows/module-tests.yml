@@ -51,9 +51,26 @@ jobs:
           - tork_crowdvat
           - tork_foliage
           - tork_synth
+          - tork_access
+          - tork_soundfont
+    env:
+      # sccache (Mozilla, Apache-2.0) with the GitHub Actions
+      # cache backend: shared rustc cache across matrix jobs.
+      # Build-time tool only, never shipped in games.
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - name: cargo test ${{ matrix.module }}
         working-directory: modules/${{ matrix.module }}
         run: cargo test
+      - name: cargo test tork_access (accesskit feature)
+        if: matrix.module == 'tork_access'
+        working-directory: modules/tork_access
+        run: cargo test --features accesskit
+      - name: sccache stats
+        if: always()
+        run: sccache --show-stats || true
