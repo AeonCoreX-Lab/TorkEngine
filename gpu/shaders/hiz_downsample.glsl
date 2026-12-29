@@ -29,7 +29,14 @@ layout(push_constant, std430) uniform PushConstants {
 } pc;
 
 float to_tork_depth(float raw) {
-	return pc.reverse_z > 0.5 ? 1.0 - raw : raw;
+	float depth = pc.reverse_z > 0.5 ? 1.0 - raw : raw;
+	// Parity with tork_hiz::pyramid sanitise(): non-finite depth
+	// becomes far (1.0) so a corrupt texel never acts as an
+	// occluder; finite depth clamps to [0, 1].
+	if (isnan(depth) || isinf(depth)) {
+		return 1.0;
+	}
+	return clamp(depth, 0.0, 1.0);
 }
 
 void main() {
