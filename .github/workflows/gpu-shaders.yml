@@ -20,6 +20,8 @@ on:
       - "modules/tork_upscale/**"
       - "modules/tork_foliage/**"
       - "modules/tork_hiz/**"
+      - "modules/tork_bridge/**"
+      - "modules/tork_meshlet/**"
       - "modules/tork_particle/**"
       - "modules/tork_deform/**"
       - ".github/workflows/gpu-shaders.yml"
@@ -61,7 +63,9 @@ jobs:
               ssgi_raymarch ssgi_denoise \
               postfx upscale_fsr upscale_blit hiz_downsample \
               foliage_bend particle_integrate vat_bake vat_deform \
-              impostor_bake texstream_resolve texstream_feedback; do
+              impostor_bake texstream_resolve texstream_feedback \
+              instance_cull instance_scan instance_compact \
+              instance_clear_tail; do
             grep -rq "$pass" gpu/*.gd || { echo "::error::pass $pass not wired"; exit 1; }
             test -s "gpu/shaders/$pass.glsl" || { echo "::error::shader $pass missing"; exit 1; }
           done
@@ -94,6 +98,8 @@ jobs:
           grep -q "BRIXEL_SELFTEST" /tmp/lavapipe.log || { echo "::error::brixel GI self-test did not report"; exit 1; }
           grep -q "CHUNK3_SELFTEST ok=true" /tmp/lavapipe.log || { echo "::error::chunk3 self-test (PSO/texstream/VAT/impostor/feedback) failed"; grep CHUNK3 /tmp/lavapipe.log; exit 1; }
           grep -q "SIM_SELFTEST" /tmp/lavapipe.log || { echo "::error::foliage/Hi-Z/particle/deform self-test did not report"; exit 1; }
+          grep -qE "HARNESS_INSTANCING visible=[1-9][0-9]* overflow=0" /tmp/lavapipe.log || { echo "::error::harness instancing path did not cull registered instances"; grep HARNESS_INSTANCING /tmp/lavapipe.log; exit 1; }
+          grep -q "INSTANCING_SELFTEST ok=true visible=3" /tmp/lavapipe.log || { echo "::error::instancing cull self-test (frustum+Hi-Z+compaction parity) failed"; grep INSTANCING /tmp/lavapipe.log; exit 1; }
           echo "CHUNK3 WIRING OK"
           python3 - <<'PY'
           import re, sys

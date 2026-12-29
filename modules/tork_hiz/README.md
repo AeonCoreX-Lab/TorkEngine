@@ -38,18 +38,40 @@ Zero dependencies. Modules:
   `VkDrawIndexedIndirectCommand` layout (20 bytes, `repr(C)`).
   `compact_into` is the fixed-buffer + count shape the GPU version
   takes; `visible_indices` rebuilds matching per-instance data.
+- `instance` — GPU instancing pipeline: 64-byte `GpuInstance`
+  records (AABB + flags + draw parameters + IDs, std430),
+  frustum-plane extraction (Gribb–Hartmann, Vulkan clip space),
+  tier budgets (`CullBudget`: mobile 65,536 instances / 4 Hi-Z
+  levels, balanced 262,144 / 6, desktop 1,048,576 / full), the
+  192-byte `CullParams` dispatch block, dirty-range upload
+  coalescing (`upload_ranges`, the `tork_bridge::upload`
+  contract), and `cull_instances` — the CPU ground truth for the
+  GPU chain: frustum AABB + Hi-Z occlusion per instance,
+  deterministic input-order compaction into indirect commands
+  (`first_instance` = compacted slot) + visible IDs + stats.
+  Overflow past the tier cap is counted, never silently drawn.
 
 ## Honest limits
 
-- **GPU pyramid build wired, culling not yet.** The depth
+- **GPU pyramid + culling wired, scene draw not yet.** The depth
   downsample chain runs in `gpu/tork_gpu_harness.gd`
   (`hiz_downsample.glsl`: reverse-Z conversion at level 0,
   ceiling-division levels, NaN/inf depth sanitised to far —
   same rules as `DepthPyramid`), with lavapipe dispatch +
-  readback assertions in CI (`SIM_SELFTEST`). The occlusion
-  test and indirect compaction are still CPU references; no
-  cull shader or indirect-draw upload consumes the pyramid
-  yet, and lavapipe is not a real-GPU performance proof.
+  readback assertions in CI (`SIM_SELFTEST`). The instance
+  cull chain (`instance_cull` → `instance_scan` →
+  `instance_compact` → `instance_clear_tail`, executed by
+  `gpu/tork_instancing_rd.gd`, harness `enable_instancing`)
+  mirrors `cull_instances` and is readback-asserted against it
+  on lavapipe in CI (`INSTANCING_SELFTEST`: visible IDs, stats,
+  command layout, zeroed tail, 1,000-instance deterministic
+  compaction order, dirty-range update, tier-cap overflow).
+  Lavapipe is CPU Vulkan: wiring/data proof, not real-GPU
+  performance proof. The compacted indirect buffer is exposed
+  for `draw_list_draw_indirect`, but no demo scene consumes it
+  yet — binding vertex arrays/materials and per-instance
+  transform fetch via the visible-ID buffer is renderer work
+  still owed, as is a real-device run.
 - Standard depth only. A reverse-Z pipeline would need min
   reduction and flipped comparisons; not implemented.
 - The occlusion test uses the previous frame's depth pyramid in a
@@ -66,3 +88,13 @@ Zero dependencies. Modules:
   query at the chosen mip (≤ ~3x3 texels). Fine as a reference and
   for editor/headless use; per-frame culling of large scenes
   belongs on the GPU.
+- The cull shader binds at most 12 pyramid levels (texture
+  array); sampling caps there and the footprint scan widens,
+  which stays conservative. The harness pyramid's level 0 is
+  half resolution, so its footprint mip lands one level coarser
+  than the CPU reference — also conservative (max over a
+  superset footprint), occasionally keeping an occluded
+  instance one extra frame.
+- One indirect command per instance (no per-mesh batching or
+  LOD selection in the cull pass yet); `instance_count` in the
+  record is carried through for records that already batch.

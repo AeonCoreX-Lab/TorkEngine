@@ -21,6 +21,11 @@
 //!   **one call**. The C ABI in [`ffi`] (`tork_bridge_submit`, ...)
 //!   exposes the same contract to C/C++; `include/tork_bridge.h` is
 //!   the matching header.
+//! * [`plan_upload`] is the GPU buffer upload contract: changed
+//!   fixed-size records coalesce into dirty byte ranges for partial
+//!   `buffer_update` uploads (first consumer: the `tork_hiz`
+//!   instance buffer), collapsing to one full upload past a dirty
+//!   threshold.
 //! * A fixed-capacity [`RingBuffer`] backs the submitted-frame
 //!   history and is available for bounded producer/consumer queues.
 //!
@@ -39,6 +44,7 @@ pub mod ffi;
 pub mod handle;
 pub mod ring;
 pub mod transform;
+pub mod upload;
 
 pub use bridge::{BatchView, Bridge, FrameSummary, FRAME_HISTORY};
 pub use buffer::{ArenaCapacities, BufferCapacities, CommandBuffer};
@@ -46,3 +52,4 @@ pub use command::{AudioEvent, BridgeError, CommandHeader, CommandKind, CommandVi
 pub use handle::{Handle, HandleAllocator};
 pub use ring::RingBuffer;
 pub use transform::{pack_transforms, pack_transforms_append, packed_count, Transform};
+pub use upload::{plan_upload, UploadPlan};

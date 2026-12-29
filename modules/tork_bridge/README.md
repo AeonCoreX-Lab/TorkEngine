@@ -27,6 +27,13 @@ it.
  packed into one `u64` for the ABI. A despawned entity's slot is
  recycled with a bumped generation, so stale handles are detected
  instead of aliasing the new entity.
+- **GPU upload contract** (`src/upload.rs`): `plan_upload`
+  coalesces changed fixed-size records into dirty byte ranges
+  for partial `buffer_update` uploads (gap merging, full-upload
+  collapse past a dirty threshold). First consumer is the
+  `tork_hiz` instance buffer (`gpu/tork_instancing_rd.gd`
+  `update_instances`); the same coalescing rules are pinned by
+  tests on both sides.
 - **Ring buffer** (`src/ring.rs`): fixed-capacity FIFO, never
  reallocates; backs the submitted-frame history (last 128 frames)
  and is available for bounded producer/consumer queues.

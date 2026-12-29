@@ -24,6 +24,10 @@
 //!   hemisphere ray march + bilateral denoise (GiMode::Ssgi;
 //!   CascadeSsgi/BrixelSsgi add both) |
 //! | `hiz_build` | `tork_hiz` | depth-pyramid build for occlusion |
+//! | `instance_cull` + `instance_scan` + `instance_compact` +
+//!   `instance_clear_tail` | `tork_hiz` | GPU instancing:
+//!   frustum + Hi-Z cull, prefix-sum scan, deterministic
+//!   indirect-draw compaction (opt-in, `instancing`) |
 //! | `postfx` | `tork_postfx` | post-processing chain |
 //! | `upscale_fsr` | `tork_upscale` | FSR upscale (default backend) |
 //!
@@ -128,6 +132,13 @@ pub struct FrameConfig {
     /// clamped 2..=16; 8 = 64 rays per probe.
     pub gi_brixel_octa_res: u32,
     pub hiz: bool,
+    /// GPU instancing cull chain (tork_hiz::instance). Opt-in:
+    /// needs registered instances, so the default frame (and the
+    /// demo scene) does not dispatch it.
+    pub instancing: bool,
+    /// Registered instance count for dispatch sizing, clamped
+    /// to the desktop tier cap (1,048,576).
+    pub instance_count: u32,
     pub postfx: bool,
     pub upscale: UpscaleBackend,
 }
@@ -156,6 +167,8 @@ impl Default for FrameConfig {
             gi_brixel_probe_tile: 16,
             gi_brixel_octa_res: 8,
             hiz: true,
+            instancing: false,
+            instance_count: 65_536,
             postfx: true,
             upscale: UpscaleBackend::Fsr,
         }
@@ -277,8 +290,11 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
                         .compile_estimate_ms(2.0),
                 )?;
             }
-            GiMode::Cascade | GiMode::Brixel | GiMode::Ssgi
-            | GiMode::CascadeSsgi | GiMode::BrixelSsgi => {
+            GiMode::Cascade
+            | GiMode::Brixel
+            | GiMode::Ssgi
+            | GiMode::CascadeSsgi
+            | GiMode::BrixelSsgi => {
                 let mut world_gi = None;
                 if config.gi_mode.uses_cascade() {
                     // Plan math mirrors tork_gi::gpu_layout: spacing
@@ -608,18 +624,86 @@ pub fn standard_frame(config: &FrameConfig) -> Result<FrameGraph> {
         gi_irradiance = Some(irradiance);
     }
 
-    if config.hiz {
+    if config.hiz || config.instancing {
         // Half-resolution first mip; the harness chains the rest.
         let pyramid = graph.add_resource(ResourceDesc::texture("hiz_pyramid", w / 2, h / 2, 4))?;
-        graph.add_pass(
-            PassDesc::new("hiz_build", "gpu/shaders/hiz_downsample.glsl")
+        if config.hiz {
+            graph.add_pass(
+                PassDesc::new("hiz_build", "gpu/shaders/hiz_downsample.glsl")
+                    .module("tork_hiz")
+                    .workgroup([8, 8, 1])
+                    .extent2d((w / 2).max(1), (h / 2).max(1))
+                    .read(scene_depth)
+                    .write(pyramid)
+                    .priority(PrewarmPriority::Critical),
+            )?;
+        }
+        if config.instancing {
+            // GPU instancing chain (tork_hiz::instance): cull
+            // (frustum + Hi-Z) -> scan -> compact -> clear tail.
+            // Instance/indirect buffers are persistent and owned
+            // by the renderer wiring, hence imported; flags and
+            // group offsets are transient scratch.
+            let count = config.instance_count.clamp(1, 1_048_576);
+            let instances = graph.add_resource(
+                ResourceDesc::buffer("instance_buffer", count as u64 * 64).imported(),
+            )?;
+            let flags =
+                graph.add_resource(ResourceDesc::buffer("instance_flags", count as u64 * 4))?;
+            let group_offsets = graph.add_resource(ResourceDesc::buffer(
+                "instance_group_offsets",
+                (count as u64 / 256 + 1) * 4,
+            ))?;
+            let indirect = graph.add_resource(
+                ResourceDesc::buffer("indirect_commands", count as u64 * 20).imported(),
+            )?;
+            let visible_ids = graph
+                .add_resource(ResourceDesc::buffer("visible_ids", count as u64 * 4).imported())?;
+            graph.add_pass(
+                PassDesc::new("instance_cull", "gpu/shaders/instance_cull.glsl")
+                    .module("tork_hiz")
+                    .workgroup([256, 1, 1])
+                    .extent1d(count)
+                    .read(instances)
+                    .read(pyramid)
+                    .write(flags)
+                    .priority(PrewarmPriority::Critical),
+            )?;
+            graph.add_pass(
+                PassDesc::new("instance_scan", "gpu/shaders/instance_scan.glsl")
+                    .module("tork_hiz")
+                    .workgroup([256, 1, 1])
+                    .extent1d(256)
+                    .read(flags)
+                    .write(group_offsets)
+                    .priority(PrewarmPriority::Critical),
+            )?;
+            graph.add_pass(
+                PassDesc::new("instance_compact", "gpu/shaders/instance_compact.glsl")
+                    .module("tork_hiz")
+                    .workgroup([256, 1, 1])
+                    .extent1d(count)
+                    .read(instances)
+                    .read(flags)
+                    .read(group_offsets)
+                    .write(indirect)
+                    .write(visible_ids)
+                    .priority(PrewarmPriority::Critical),
+            )?;
+            graph.add_pass(
+                PassDesc::new(
+                    "instance_clear_tail",
+                    "gpu/shaders/instance_clear_tail.glsl",
+                )
                 .module("tork_hiz")
-                .workgroup([8, 8, 1])
-                .extent2d((w / 2).max(1), (h / 2).max(1))
-                .read(scene_depth)
-                .write(pyramid)
+                .workgroup([256, 1, 1])
+                .extent1d(count)
+                .read(group_offsets)
+                .write(indirect)
+                .write(visible_ids)
                 .priority(PrewarmPriority::Critical),
-        )?;
+            )?;
+        }
     }
 
     // Output chain: postfx (optional) then upscale (optional).

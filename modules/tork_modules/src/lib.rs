@@ -451,7 +451,7 @@ pub const MODULES: &[Module] = &[
         purpose: "Depth-pyramid occlusion culling, visibility buffer, indirect draw compaction",
         licence: "Own implementation",
         status: Status::Integrated,
-        integration: "modules/tork_hiz (22 tests): CPU reference + RenderingDevice Hi-Z pyramid in gpu/ harness (ceil levels, NaN-safe); lavapipe readback-asserted in CI; occlusion/indirect culling still CPU-only",
+        integration: "modules/tork_hiz (30 tests + doctest): CPU reference + RenderingDevice Hi-Z pyramid in gpu/ harness (ceil levels, NaN-safe) + GPU instancing chain (instance_cull/scan/compact/clear_tail via gpu/tork_instancing_rd.gd: frustum + Hi-Z occlusion, deterministic indirect compaction, tier budgets, dirty-range uploads via tork_bridge::upload); lavapipe readback-asserted against the CPU reference in CI (INSTANCING_SELFTEST); indirect buffer not yet consumed by a demo scene draw, no real-GPU proof",
         tier: ToggleTier::Runtime,
         default_enabled: true,
     },
@@ -879,8 +879,8 @@ pub fn simplify_mesh(
         .iter()
         .flat_map(|p| p.iter().flat_map(|v| v.to_ne_bytes()))
         .collect();
-    let adapter = meshopt::VertexDataAdapter::new(&vertex_positions, 12, 0)
-        .expect("position adapter");
+    let adapter =
+        meshopt::VertexDataAdapter::new(&vertex_positions, 12, 0).expect("position adapter");
     meshopt::simplify(
         indices,
         &adapter,

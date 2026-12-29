@@ -12,6 +12,24 @@ TorkEngine 0.x releases are pre-releases. See
 
 ### Added
 
+- GPU instancing + Hi-Z cull + indirect compaction
+  (`tork_hiz::instance`, `gpu/tork_instancing_rd.gd`,
+  `instance_cull`/`instance_scan`/`instance_compact`/
+  `instance_clear_tail` compute shaders): 64-byte instance
+  records, frustum AABB + Hi-Z occlusion culling on
+  RenderingDevice, prefix-sum scan with deterministic
+  input-order compaction into `VkDrawIndexedIndirectCommand`s
+  + visible IDs, zeroed tail for explicit-count indirect
+  draws without CPU count readback, tier budgets
+  (mobile/balanced/desktop instance + Hi-Z level caps, loud
+  overflow), dirty-range partial uploads
+  (`tork_bridge::upload` contract), harness
+  `enable_instancing` + `register_instances`, and frame-graph
+  passes in `tork_gpu` (opt-in). Lavapipe readback-asserted
+  against the CPU reference in CI (`INSTANCING_SELFTEST`);
+  CPU Vulkan wiring/data proof, not real-GPU performance
+  proof, and no demo scene consumes the indirect buffer yet.
+
 - Foliage/Hi-Z/particle/deform GPU pass proof: per-pass
   readback statistics (`debug_read_sim_stats`) asserted on
   Mesa lavapipe in CI (`SIM_SELFTEST` — pyramid levels/coarsest

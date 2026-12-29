@@ -163,8 +163,13 @@ any claim:
   frustum + depth-pyramid (Hi-Z) occlusion + LOD selection,
   writing indirect draw commands — no CPU per-object draw
   submission. CPU references exist (`tork_hiz`, `tork_meshlet`);
-  the queued work is the real GPU dispatch on RenderingDevice
-  with measured frame-time proof, not a new culling design.
+  the instance form is now dispatched on RenderingDevice
+  (`tork_hiz::instance` + `gpu/tork_instancing_rd.gd`:
+  frustum + Hi-Z cull, scan, deterministic indirect
+  compaction, lavapipe parity-asserted in CI). Queued:
+  LOD selection in the cull pass, meshlet-form dispatch,
+  scene-draw consumption of the indirect buffer, and measured
+  real-device frame-time proof.
   Clustered lighting is NOT rebuilt: Godot Forward+ already
   owns it (see `docs/borealis-study.md`).
 - **Morph / reduced LOD**: morph-target LOD and aggressively

@@ -36,6 +36,21 @@ func _ready() -> void:
 	_effect.enable_postfx = true
 	_register_gi_mesh()
 	_effect.enable_upscale_fsr = true
+	if _selftest:
+		# Exercise the harness instancing path end to end:
+		# registered instances culled against the frame pyramid
+		# every frame, read back in the self-test report.
+		_effect.enable_instancing = true
+		var instancing := preload("res://tork_instancing_rd.gd")
+		var packed := PackedByteArray()
+		for i in 100:
+			var x := -20.0 + float(i % 10) * 4.0
+			var z := -20.0 + float(i / 10) * 4.0
+			packed.append_array(instancing.pack_instance(
+					Vector3(x - 1.0, 0.0, z - 1.0),
+					Vector3(x + 1.0, 2.0, z + 1.0),
+					0, 36, i * 36, 0, 1, [i, 1, 1, i]))
+		_effect.register_instances(packed, 100)
 	_effect.queue_deform_stamp(Vector2(256, 256), 40.0, -0.2, 0.6)
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [_effect]
@@ -188,6 +203,14 @@ func _report_brixel() -> void:
 	if rd != null:
 		var selftest := preload("res://tork_gpu_selftest.gd")
 		var report: Dictionary = selftest.run(rd)
+		print("INSTANCING_SELFTEST ok=%s visible=%d" % [
+				str(report.get("instancing_ok", false)),
+				int(report.get("instancing_visible", -1))])
+		var harness_inst: Dictionary = _effect.debug_read_instancing()
+		print("HARNESS_INSTANCING visible=%d overflow=%d stats=%s" % [
+				int(harness_inst.get("visible_count", -1)),
+				int(harness_inst.get("overflow", -1)),
+				str(harness_inst.get("stats", {}))])
 		print("CHUNK3_SELFTEST ok=%s failures=%s pso_hits=%d "
 				% [str(report["ok"]), str(report["failures"]),
 				int(report.get("pso_hits", 0))]

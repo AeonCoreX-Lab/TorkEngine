@@ -20,6 +20,17 @@ through a `CompositorEffect`.
  reverse-Z depth. The harness chains levels down to 1x1 with a
  barrier between levels. Levels are readable via
  `get_hiz_texture(level)`.
+- `tork_instancing_rd.gd` + `shaders/instance_cull.glsl`,
+  `instance_scan.glsl`, `instance_compact.glsl`,
+  `instance_clear_tail.glsl` — GPU instancing (mirrors
+  `tork_hiz::instance`): frustum AABB + Hi-Z occlusion cull of
+  64-byte instance records, prefix-sum scan, deterministic
+  input-order compaction into indirect draw commands + visible
+  IDs, zeroed tail for explicit-count indirect draws. Tier
+  budgets (mobile/balanced/desktop), dirty-range partial
+  uploads. Harness: `enable_instancing` +
+  `register_instances(...)`; the pyramid tested is this
+  frame's, feeding the next submission.
 - `shaders/foliage_bend.glsl` — foliage bend-field update
  (mirrors `tork_foliage`): persistent per-cell displacement +
  spring velocity, up to 8 interactors with radial falloff,
@@ -94,8 +105,13 @@ there is no FleX pass.
  thresholds. That proves dispatch wiring and non-dark GI output,
  not real-GPU visual quality or performance.
 - CPU contracts are verified by `cargo test` in `tork_gi`
- (49 tests), `tork_postfx` (24 tests + doctest) and `tork_gpu`
- (23 tests + doctest).
+ (49 tests), `tork_postfx` (24 tests + doctest), `tork_gpu`
+ (24 tests + doctest) and `tork_hiz` (30 tests + doctest).
+- The lavapipe job also asserts `INSTANCING_SELFTEST`: the
+ instance cull chain's visible IDs/stats/command layout match
+ the `tork_hiz` CPU reference scene, compaction order is exact
+ over 1,000 instances, and the mobile tier cap reports
+ overflow instead of silently dropping instances.
 
 ## Honest limits
 
@@ -118,3 +134,7 @@ there is no FleX pass.
 - Buffer/texture recreation is handled for render-size and depth
  RID changes; changing particle count or foliage grid at runtime
  after the first frame is not (set them before the effect runs).
+- Instancing produces the compacted indirect buffer but no demo
+ scene draws from it yet; vertex-array/material binding and
+ per-instance transform fetch via visible IDs are renderer work
+ still owed, and no real-GPU instancing run is claimed.

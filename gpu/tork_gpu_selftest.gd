@@ -1,8 +1,10 @@
 class_name TorkGpuSelftest
 extends RefCounted
-## Lavapipe/CI self-test for the chunk-3 GPU wiring: PSO cache,
-## texture streaming, VAT bake/deform, impostor bake and mip
-## feedback, each dispatched on the real RenderingDevice and
+## Lavapipe/CI self-test for the GPU wiring: PSO cache,
+## texture streaming, VAT bake/deform, impostor bake, mip
+## feedback and GPU instance culling (frustum + Hi-Z +
+## indirect compaction, asserted against the tork_hiz CPU
+## reference scene), each dispatched on the real RenderingDevice and
 ## read back with value assertions — dispatching without error
 ## is not proof the wiring produced the right data.
 ##
@@ -15,6 +17,7 @@ extends RefCounted
 const PsoRd := preload("res://tork_pso_rd.gd")
 const TexStreamRd := preload("res://tork_texstream_rd.gd")
 const VatBakeRd := preload("res://tork_vat_bake_rd.gd")
+const InstancingRd := preload("res://tork_instancing_rd.gd")
 
 
 static func run(rd: RenderingDevice) -> Dictionary:
@@ -23,6 +26,7 @@ static func run(rd: RenderingDevice) -> Dictionary:
 	_test_texstream(rd, report)
 	_test_vat(rd, report)
 	_test_impostor(rd, report)
+	_test_instancing(rd, report)
 	report["ok"] = (report["failures"] as Array).is_empty()
 	return report
 
@@ -214,3 +218,128 @@ static func _test_impostor(rd: RenderingDevice, report: Dictionary) -> void:
 	report["impostor_covered"] = covered
 	baker.free_bake(bake)
 	baker.shutdown()
+
+
+static func _test_instancing(rd: RenderingDevice, report: Dictionary) -> void:
+	var failures_before: int = (report["failures"] as Array).size()
+	# Same scene as tork_hiz tests/instance.rs
+	# cull_hiz_occludes_behind_wall + frustum/disabled/no-cull:
+	# wall at tork depth 0.5, camera near 1 far 11 fov 90.
+	var inst = InstancingRd.new()
+	inst.setup(rd, "res://shaders")
+	var depth_data := PackedFloat32Array()
+	depth_data.resize(64 * 64)
+	depth_data.fill(0.5) # Godot reverse-Z raw; converts to 0.5
+	var depth := TorkRdCommon.make_texture(rd, 64, 64,
+			RenderingDevice.DATA_FORMAT_R32_SFLOAT,
+			depth_data.to_byte_array())
+	_check(report, inst.build_hiz_from_depth(depth, Vector2i(64, 64), true),
+			"instancing hiz build")
+	var vp := PackedFloat32Array([
+		1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1.1, -1, 0, 0, -1.1, 0])
+	var packed := PackedByteArray()
+	var scene := [
+		# [min, max, flags, id]
+		[Vector3(-0.2, -0.2, -2.2), Vector3(0.2, 0.2, -2.0), 0, 1],
+		[Vector3(-0.2, -0.2, -2.2), Vector3(0.2, 0.2, -2.0),
+				InstancingRd.FLAG_NO_OCCLUSION, 2],
+		[Vector3(-0.05, -0.05, -1.15), Vector3(0.05, 0.05, -1.05), 0, 3],
+		[Vector3(50, -0.5, -6), Vector3(60, 0.5, -5), 0, 4],
+		[Vector3(-0.5, -0.5, -6), Vector3(0.5, 0.5, -5),
+				InstancingRd.FLAG_DISABLED, 5],
+		[Vector3(500, 0, -6), Vector3(510, 1, -5),
+				InstancingRd.FLAG_NO_CULL, 6],
+	]
+	for entry in scene:
+		packed.append_array(InstancingRd.pack_instance(
+				entry[0], entry[1], entry[2], 36, int(entry[3]) * 36,
+				0, 1, [entry[3], 7, 3, entry[3]]))
+	_check(report, inst.upload_instances(packed, scene.size()),
+			"instancing upload")
+	_check(report, inst.cull(vp, Vector2i(64, 64), 0.0,
+			InstancingRd.MODE_FRUSTUM_AND_HIZ), "instancing cull dispatch")
+	var out: Dictionary = inst.readback()
+	_check(report, out["visible_ids"] == PackedInt32Array([2, 3, 6]),
+			"instancing visible ids %s" % str(out["visible_ids"]))
+	_check(report, int(out["stats"]["frustum_culled"]) == 1
+			and int(out["stats"]["hiz_culled"]) == 1
+			and int(out["stats"]["disabled"]) == 1,
+			"instancing stats %s" % str(out["stats"]))
+	var commands: PackedInt32Array = out["commands"]
+	# Slot 0 = id 2: index_count 36, instance_count 1,
+	# first_index 72, vertex_offset 0, first_instance 0.
+	_check(report, commands.slice(0, 5)
+			== PackedInt32Array([36, 1, 72, 0, 0]),
+			"instancing command0 %s" % str(commands.slice(0, 5)))
+	_check(report, commands[2 * 5 + 4] == 2, "instancing slot2 base")
+	# Zeroed tail: slots 3..5 draw nothing.
+	var tail_zero := true
+	for slot in range(3, 6):
+		if commands[slot * 5] != 0 or commands[slot * 5 + 1] != 0:
+			tail_zero = false
+	_check(report, tail_zero, "instancing tail zeroed")
+	report["instancing_visible"] = int(out["visible_count"])
+
+	# Deterministic compaction across workgroups: 1000 instances,
+	# every third disabled; visible IDs must be the exact
+	# ascending survivor list (scan + scatter order proof).
+	var big := PackedByteArray()
+	for i in 1000:
+		var x := (float(i % 32) - 16.0) * 0.2
+		var y := (float(i / 32) - 16.0) * 0.2
+		var flags := InstancingRd.FLAG_DISABLED if i % 3 == 0 else 0
+		big.append_array(InstancingRd.pack_instance(
+				Vector3(x, y, -5.05), Vector3(x + 0.05, y + 0.05, -5.0),
+				flags, 12, i * 12, 0, 1, [i, 1, 1, i]))
+	_check(report, inst.upload_instances(big, 1000), "instancing big upload")
+	_check(report, inst.cull(vp, Vector2i(64, 64), 0.0,
+			InstancingRd.MODE_FRUSTUM_ONLY), "instancing big cull")
+	out = inst.readback()
+	var expected := PackedInt32Array()
+	for i in 1000:
+		if i % 3 != 0:
+			expected.append(i)
+	_check(report, out["visible_ids"] == expected,
+			"instancing big visible order count=%d" % int(out["visible_count"]))
+	_check(report, int(out["stats"]["disabled"]) == 334,
+			"instancing big disabled")
+
+	# Dirty-range update: move instance 1 out of the frustum;
+	# only its 64-byte record crosses, then it culls away.
+	var moved := InstancingRd.pack_instance(
+			Vector3(500, 0, -5.05), Vector3(500.05, 0.05, -5.0),
+			0, 12, 12, 0, 1, [1, 1, 1, 1])
+	for b in 64:
+		big[64 + b] = moved[b]
+	var bytes: int = inst.update_instances(
+			PackedInt32Array([1]), big, 4)
+	_check(report, bytes == 64, "instancing dirty bytes=%d" % bytes)
+	_check(report, InstancingRd.coalesce_ranges(
+			PackedInt32Array([0, 5]), 100, 4)
+			== [Vector2i(0, 6)], "instancing coalesce gap merge")
+	inst.cull(vp, Vector2i(64, 64), 0.0, InstancingRd.MODE_FRUSTUM_ONLY)
+	out = inst.readback()
+	_check(report, not (out["visible_ids"] as PackedInt32Array).has(1),
+			"instancing dirty move culled")
+
+	# Tier cap: mobile tests at most 65,536; overflow is loud.
+	inst.apply_tier("mobile")
+	var many := PackedByteArray()
+	var record := InstancingRd.pack_instance(
+			Vector3(-0.1, -0.1, -5.1), Vector3(0.1, 0.1, -5.0),
+			InstancingRd.FLAG_DISABLED, 12, 0, 0, 1, [0, 1, 1, 0])
+	for i in 70000:
+		many.append_array(record)
+	_check(report, inst.upload_instances(many, 70000),
+			"instancing tier upload")
+	inst.cull(vp, Vector2i(64, 64), 0.0, InstancingRd.MODE_OFF)
+	out = inst.readback()
+	_check(report, int(out["overflow"]) == 70000 - 65536,
+			"instancing tier overflow=%d" % int(out["overflow"]))
+	_check(report, int(out["stats"]["disabled"]) == 65536,
+			"instancing tier tested cap")
+	inst.apply_tier("desktop")
+	TorkRdCommon.free_rid(rd, depth)
+	inst.shutdown()
+	report["instancing_ok"] = \
+			(report["failures"] as Array).size() == failures_before

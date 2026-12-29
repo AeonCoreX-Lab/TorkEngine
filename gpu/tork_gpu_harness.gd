@@ -15,6 +15,14 @@ extends CompositorEffect
 ##   foliage_bend     (tork_foliage)  persistent bend-field update
 ##   particle_integrate (tork_particle) reads the bend field, so a
 ##                                    barrier precedes it
+##   instance_cull/scan/compact/clear_tail (tork_hiz) GPU
+##                                    instancing: frustum + Hi-Z
+##                                    cull of registered instances
+##                                    against the pyramid above,
+##                                    deterministic indirect-draw
+##                                    compaction (tork_instancing_rd.gd;
+##                                    off by default, register with
+##                                    register_instances)
 ##
 ## GI paths (runtime toggles, off by default):
 ##   gi_update        legacy screen-space interval gather
@@ -76,6 +84,16 @@ extends CompositorEffect
 		enable_ssgi = value
 		_refresh_buffer_needs()
 @export var enable_postfx: bool = false
+## GPU instancing cull (tork_hiz::instance): frustum + Hi-Z
+## occlusion -> indirect draw compaction for instances
+## registered with register_instances(). Off by default; the
+## pyramid it tests against is this frame's (built post-opaque
+## above), so results feed the next frame's submission — the
+## standard one-frame-latency Hi-Z arrangement.
+@export var enable_instancing: bool = false
+@export var instancing_bias: float = 0.0
+## 0 = off, 1 = frustum only, 2 = frustum + Hi-Z.
+@export var instancing_mode: int = 2
 @export var enable_upscale_fsr: bool = false
 ## FSR 3.1 SDK dispatch (TorkFsrUpscaler GDExtension +
 ## patches/0002 driver callback) instead of the own-shader
@@ -294,6 +312,11 @@ var _brixel_probe_dims: Vector2i = Vector2i.ZERO
 var _brixel_frame: int = 0
 var _brixel_reset: bool = true
 
+var _instancing = null # TorkInstancingRd, created on first use
+var _instancing_tier: String = "desktop"
+var _pending_instances: PackedByteArray = PackedByteArray()
+var _pending_instance_count: int = -1
+
 var _time: float = 0.0
 var _frame_index: int = 0
 var _last_interactors: PackedVector4Array = PackedVector4Array()
@@ -378,6 +401,9 @@ func _free_all() -> void:
 		_free_rid(rid)
 	for rid in _ocean_spectra + _ocean_spatial + _ocean_ping:
 		_free_rid(rid)
+	if _instancing != null:
+		_instancing.shutdown()
+		_instancing = null
 	_free_rid(_foliage_uniform_set)
 	_free_rid(_particle_uniform_set)
 	_free_rid(_bend_buffer)
@@ -409,6 +435,63 @@ func get_hiz_size(level: int) -> Vector2i:
 	if level >= 0 and level < _hiz_sizes.size():
 		return _hiz_sizes[level]
 	return Vector2i.ZERO
+
+
+## Register packed GPU instances (64-byte records,
+## TorkInstancingRd.pack_instance) for the instancing cull.
+## Safe before the first frame: the upload is queued until the
+## RenderingDevice is known. Movement patches go through
+## update_instances (dirty ranges only).
+func register_instances(packed: PackedByteArray, count: int) -> void:
+	_pending_instances = packed
+	_pending_instance_count = count
+	if _rd != null:
+		_ensure_instancing()
+		if _instancing != null:
+			_instancing.upload_instances(packed, count)
+			_pending_instance_count = -1
+
+
+func update_instances(changed: PackedInt32Array,
+		packed_all: PackedByteArray) -> int:
+	if _instancing == null:
+		return 0
+	return _instancing.update_instances(changed, packed_all)
+
+
+## Compacted indirect-draw buffer for draw_list_draw_indirect
+## (20 bytes/command, zeroed tail), or invalid RID when
+## instancing has not run.
+func get_instancing_indirect_buffer() -> RID:
+	if _instancing == null:
+		return RID()
+	return _instancing.indirect_buffer()
+
+
+func get_instancing_visible_id_buffer() -> RID:
+	if _instancing == null:
+		return RID()
+	return _instancing.visible_id_buffer()
+
+
+## Synchronous readback of the last cull (tests/debug; stalls).
+func debug_read_instancing() -> Dictionary:
+	if _instancing == null:
+		return {}
+	return _instancing.readback()
+
+
+func _ensure_instancing() -> void:
+	if _instancing != null or _rd == null:
+		return
+	var script := preload("res://tork_instancing_rd.gd")
+	_instancing = script.new()
+	_instancing.setup(_rd, shader_dir)
+	_instancing.apply_tier(_instancing_tier)
+	if _pending_instance_count >= 0:
+		_instancing.upload_instances(_pending_instances,
+				_pending_instance_count)
+		_pending_instance_count = -1
 
 
 ## Persistent particle storage buffer (32 bytes per particle:
@@ -975,6 +1058,9 @@ func _ensure_deform() -> bool:
 ## passes + two blits). Balanced raises sizes; AllOn restores
 ## the original stress test. Runtime toggle, no rebuild.
 func apply_tier(tier: String) -> void:
+	_instancing_tier = tier
+	if _instancing != null:
+		_instancing.apply_tier(tier)
 	match tier:
 		"mobile":
 			# v3 phone test: 12-16 FPS at the sizes below x2.
@@ -2198,6 +2284,8 @@ func _camera_state(render_data: RenderData,
 	if absf(projection.y.y) > 1e-6:
 		tan_half = 1.0 / absf(projection.y.y)
 	return {
+		"transform": cam_transform,
+		"projection": projection,
 		"position": cam_transform.origin,
 		"forward": -basis.z,
 		"right": basis.x,
@@ -2267,6 +2355,17 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 			var groups: Vector3i = step["groups"]
 			_rd.compute_list_dispatch(compute_list, groups.x, groups.y, groups.z)
 		_rd.compute_list_end()
+	# GPU instancing cull against this frame's pyramid; the
+	# compacted indirect buffer feeds the next submission.
+	if enable_instancing and enable_hiz \
+			and not _hiz_textures.is_empty():
+		_ensure_instancing()
+		if _instancing != null and _instancing.instance_count() > 0:
+			_instancing.set_hiz_levels(_hiz_textures, _hiz_sizes)
+			var vp: PackedFloat32Array = _instancing.view_projection(
+					camera["transform"], camera["projection"])
+			_instancing.cull(vp, internal_size,
+					instancing_bias, instancing_mode)
 	# Cascade history: current rays become next frame's bounce /
 	# hysteresis source.
 	if _gi_copy_after_frame and _gi_ray_buffer.is_valid() \

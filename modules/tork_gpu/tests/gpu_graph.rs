@@ -654,3 +654,30 @@ fn brixel_gi_preset_wires_two_level_cache_pipeline() {
         .collect();
     assert!(barrier_pairs.contains(&("gi_brixel_resolve", "ssgi_denoise")));
 }
+
+#[test]
+fn instancing_preset_adds_cull_chain_after_hiz() {
+    // Off by default: the standard frame does not dispatch it.
+    let compiled = compile(&standard_frame(&FrameConfig::default()).unwrap());
+    assert!(compiled.pass_index("instance_cull").is_none());
+    let config = FrameConfig {
+        instancing: true,
+        instance_count: 100_000,
+        ..FrameConfig::default()
+    };
+    let compiled = compile(&standard_frame(&config).unwrap());
+    let names = compiled.pass_names();
+    let pos = |name: &str| names.iter().position(|n| *n == name).unwrap();
+    assert!(pos("hiz_build") < pos("instance_cull"));
+    assert!(pos("instance_cull") < pos("instance_scan"));
+    assert!(pos("instance_scan") < pos("instance_compact"));
+    assert!(pos("instance_compact") < pos("instance_clear_tail"));
+    // Dependent passes are barrier-separated.
+    let barrier_pairs: Vec<(&str, &str)> = compiled
+        .barriers
+        .iter()
+        .map(|b| (b.first_pass.as_str(), b.second_pass.as_str()))
+        .collect();
+    assert!(barrier_pairs.contains(&("instance_cull", "instance_scan")));
+    assert!(barrier_pairs.contains(&("instance_compact", "instance_clear_tail")));
+}

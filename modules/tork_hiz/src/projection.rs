@@ -16,7 +16,11 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    pub const ZERO: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    pub const ZERO: Vec3 = Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
     pub fn new(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3 { x, y, z }
     }
@@ -214,6 +218,20 @@ pub fn project_aabb(aabb: &Aabb, view_proj: &Mat4, viewport: (u32, u32)) -> Proj
 ///
 /// An empty rectangle or non-finite nearest depth is never occluded.
 pub fn is_occluded(pyramid: &DepthPyramid, rect: &ScreenRect, bias: f32) -> bool {
+    is_occluded_capped(pyramid, rect, bias, u32::MAX)
+}
+
+/// [`is_occluded`] with a cap on the sampled pyramid level (tier
+/// gating: a tier that only builds the first N levels must not
+/// sample deeper). The footprint scan widens at the capped level
+/// instead, which stays conservative — it can only find a
+/// farther occluder texel, never miss one.
+pub fn is_occluded_capped(
+    pyramid: &DepthPyramid,
+    rect: &ScreenRect,
+    bias: f32,
+    max_level: u32,
+) -> bool {
     if rect.is_empty() || !rect.nearest_depth.is_finite() {
         return false;
     }
@@ -221,7 +239,7 @@ pub fn is_occluded(pyramid: &DepthPyramid, rect: &ScreenRect, bias: f32) -> bool
     let uv_min = (rect.min_x / bw as f32, rect.min_y / bh as f32);
     let uv_max = (rect.max_x / bw as f32, rect.max_y / bh as f32);
     let footprint = rect.width().max(rect.height());
-    let mip = pyramid.mip_for_footprint(footprint);
+    let mip = pyramid.mip_for_footprint(footprint).min(max_level);
     let occluder_max = pyramid.footprint_max(uv_min, uv_max, mip);
     let bias = if bias.is_finite() { bias.max(0.0) } else { 0.0 };
     rect.nearest_depth > occluder_max + bias

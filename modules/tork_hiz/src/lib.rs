@@ -22,16 +22,26 @@
 //! - [`compact_indirect`]: stream compaction of indexed indirect
 //!   draw commands from per-instance visibility results, in the
 //!   `VkDrawIndexedIndirectCommand` layout the GPU consumes.
+//! - [`cull_instances`]: the full instance-culling pipeline
+//!   (frustum AABB + Hi-Z occlusion -> deterministic indirect
+//!   compaction) over [`GpuInstance`] records, with tier budgets
+//!   ([`CullBudget`]) and the dirty-range upload contract
+//!   ([`upload_ranges`]).
 //!
 //! Honest status: this crate is the CPU reference; the GPU
 //! pyramid build is wired in `gpu/tork_gpu_harness.gd`
 //! (`hiz_downsample.glsl`, ceiling-division levels and
 //! non-finite-depth sanitisation mirroring [`DepthPyramid`]),
 //! dispatched every frame and read back with value assertions
-//! on Mesa lavapipe in CI (`SIM_SELFTEST`). Lavapipe is CPU
-//! Vulkan — wiring/data proof, not real-GPU performance proof.
-//! Occlusion test + indirect compaction remain CPU-only; no
-//! cull shader consumes the pyramid yet. See README for limits.
+//! on Mesa lavapipe in CI (`SIM_SELFTEST`). The instance cull
+//! chain (`instance_cull`/`instance_scan`/`instance_compact`/
+//! `instance_clear_tail` compute shaders, executed by
+//! `gpu/tork_instancing_rd.gd`) mirrors [`cull_instances`] and
+//! is readback-asserted against it on lavapipe in CI
+//! (`INSTANCING_SELFTEST`). Lavapipe is CPU Vulkan —
+//! wiring/data proof, not real-GPU performance proof, and the
+//! indirect buffer is not yet consumed by a scene draw in the
+//! demo project. See README for limits.
 //!
 //! ```rust
 //! use tork_hiz::{is_occluded, DepthPyramid, ScreenRect};
@@ -51,11 +61,19 @@
 #![forbid(unsafe_code)]
 
 pub mod indirect;
+pub mod instance;
 pub mod projection;
 pub mod pyramid;
 pub mod visbuffer;
 
 pub use indirect::{compact_indirect, compact_into, visible_indices, DrawIndexedIndirect};
-pub use projection::{is_occluded, project_aabb, Aabb, Mat4, Projection, ScreenRect, Vec3};
+pub use instance::{
+    cull_instances, pack_instances, upload_ranges, CullBudget, CullMode, CullOutput, CullParams,
+    CullStats, FrustumPlanes, GpuInstance, CULL_WORKGROUP, FLAG_DISABLED, FLAG_NO_CULL,
+    FLAG_NO_OCCLUSION, MAX_SHADER_HIZ_LEVELS,
+};
+pub use projection::{
+    is_occluded, is_occluded_capped, project_aabb, Aabb, Mat4, Projection, ScreenRect, Vec3,
+};
 pub use pyramid::{mip_count, DepthPyramid, PyramidError};
 pub use visbuffer::{VisId, BACKGROUND_32, BACKGROUND_64};
