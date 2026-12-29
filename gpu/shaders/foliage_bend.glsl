@@ -41,7 +41,10 @@ void main() {
 	}
 	float grid_w = pc.grid_width;
 	vec2 cell = vec2(mod(float(index), grid_w), floor(float(index) / grid_w));
-	vec2 world = vec2(pc.origin_x, pc.origin_z) + cell * pc.cell_size;
+	// Cell centres, matching tork_foliage BendingField::cell_center
+	// (origin is the field's min corner, not cell (0,0)'s centre).
+	vec2 world = vec2(pc.origin_x, pc.origin_z)
+			+ (cell + vec2(0.5)) * pc.cell_size;
 
 	vec4 state = bend.cells[index];
 	vec2 disp = state.xy;
@@ -58,9 +61,15 @@ void main() {
 		float dist = length(delta);
 		float radius = max(item.z, 1e-4);
 		if (dist < radius) {
-			float falloff = 1.0 - dist / radius;
+			// Smoothstep falloff, same shape as the CPU reference
+			// (tork_foliage::displacement_at): 1 at centre, 0 at
+			// radius, zero slope at both ends. The temporal model
+			// differs on purpose: GPU integrates a damped spring,
+			// CPU decays + stamps max-magnitude.
+			float t = 1.0 - dist / radius;
+			float falloff = t * t * (3.0 - 2.0 * t);
 			vec2 dir = dist > 1e-4 ? delta / dist : vec2(1.0, 0.0);
-			accel += dir * (falloff * falloff * item.w);
+			accel += dir * (falloff * item.w);
 		}
 	}
 
