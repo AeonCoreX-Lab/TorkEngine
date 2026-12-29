@@ -31,12 +31,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod a11y;
 pub mod colorblind;
 pub mod locale;
 pub mod script;
 pub mod speed;
 pub mod subtitles;
 
+pub use a11y::{A11yAction, A11yError, A11yNode, A11yRole, A11yTree};
 pub use colorblind::{correct, simulate, ColorblindKind};
 pub use locale::{
     format_args, plural_categories_for, plural_category, LocaleError, PluralCategory, StringTable,
