@@ -99,7 +99,7 @@ contract + fixture scene).
 composite over fragments registered with the harness
 (`register_mlab_fragments`, 32-byte records), post-opaque
 after atmosphere compositing. Fixed-point int32 atomics
-(scale 2^16) keep sums exact and order-independent on
+(scale 2^20) keep sums exact and order-independent on
 every Vulkan tier without float-atomic extensions.
 Lavapipe readback asserts parity with the CPU reference,
 the sorted-alpha A/B (exact at <= 3 depths, bounded at 8),

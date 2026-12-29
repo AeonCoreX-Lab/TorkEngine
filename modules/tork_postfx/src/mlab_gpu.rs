@@ -32,9 +32,11 @@
 //! tier is off by default, fragment-capped per quality tier,
 //! and the editor shows the 1080p buffer cost before enabling.
 //! Moments/accum accumulate as fixed-point int32 atomics
-//! (scale 2^16): core Vulkan on every tier (float atomics
+//! (scale 2^20): core Vulkan on every tier (float atomics
 //! need an extension not every mobile GPU exposes), exact
-//! order-independent sums, 1.5e-5 quantisation. The lavapipe
+//! order-independent sums, 9.5e-7 quantisation (2^16 was
+//! measured too coarse: Hankel amplification self-occluded
+//! layers in lavapipe readback). The lavapipe
 //! self-test asserts shuffled fragments composite identically
 //! and readback matches the CPU reference to tolerance.
 //!

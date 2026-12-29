@@ -24,11 +24,15 @@
 //
 // Fragments are registered screen-space records (x, y, view
 // depth m, alpha, rgb, pad; 8 f32). Moments/accum accumulate
-// as fixed-point int32 atomics (scale 2^16, core Vulkan —
+// as fixed-point int32 atomics (scale 2^20, core Vulkan —
 // float atomics need an extension not every mobile GPU
-// exposes): integer sums are exact and order-independent,
-// quantisation 1.5e-5 is far below the reconstruction
-// tolerance. Exact vs sorted alpha at <= 3
+// exposes): integer sums are exact and order-independent.
+// Scale matters: at 2^16 the moment quantisation amplified
+// through the Hankel solve into ~3e-4 node error and every
+// layer self-occluded in lavapipe readback; 2^20 quantises
+// at 9.5e-7 (node error ~1e-5) while still allowing total
+// absorbance / accum channels up to ~2048 before int32
+// overflow. Exact vs sorted alpha at <= 3
 // distinct depths per pixel; bounded approximation beyond.
 //
 // Bindings: 0 fragments SSBO, 1 moments SSBO, 2 accum SSBO,
@@ -59,7 +63,7 @@ layout(push_constant, std430) uniform PushConstants {
 } pc;
 
 const float MAX_ALPHA = 0.999;
-const float FIXED_SCALE = 65536.0; // 2^16 fixed-point atomics
+const float FIXED_SCALE = 1048576.0; // 2^20 fixed-point atomics
 // A fragment must not occlude itself: reconstructed nodes
 // land on fragment depths only to f32 root accuracy, so the
 // strictly-in-front test needs a warped-depth epsilon well
