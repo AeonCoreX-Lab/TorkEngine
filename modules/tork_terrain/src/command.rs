@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use crate::brush::{paint, sculpt, Brush, HeightDelta, PaintDelta, SculptMode};
+use crate::gpu_upload::DirtyChunks;
 use crate::{Terrain, TerrainError};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +42,18 @@ impl TerrainCommand {
         }
     }
 
+    /// Mark every chunk this command can change (apply, undo and
+    /// redo all dirty the same chunks).
+    pub fn mark_dirty(&self, terrain: &Terrain, chunk_samples: usize, dirty: &mut DirtyChunks) {
+        let (heights, paints): (&[HeightDelta], &[PaintDelta]) = match self {
+            TerrainCommand::Sculpt(d) => (d, &[]),
+            TerrainCommand::Paint(d) => (&[], d),
+            TerrainCommand::Stroke { heights, paints } => (heights, paints),
+        };
+        mark_height_deltas(terrain, chunk_samples, heights, dirty);
+        mark_paint_deltas(terrain, chunk_samples, paints, dirty);
+    }
+
     fn apply(&self, terrain: &mut Terrain, forward: bool) {
         let (heights, paints): (&[HeightDelta], &[PaintDelta]) = match self {
             TerrainCommand::Sculpt(d) => (d, &[]),
@@ -58,6 +71,29 @@ impl TerrainCommand {
                 .paint
                 .set_weights(d.x, d.z, if forward { &d.after } else { &d.before });
         }
+    }
+}
+
+fn mark_height_deltas(
+    terrain: &Terrain,
+    chunk_samples: usize,
+    deltas: &[HeightDelta],
+    dirty: &mut DirtyChunks,
+) {
+    let width = terrain.heightfield.width().max(1);
+    for d in deltas {
+        dirty.mark_sample(terrain, chunk_samples, d.index % width, d.index / width);
+    }
+}
+
+fn mark_paint_deltas(
+    terrain: &Terrain,
+    chunk_samples: usize,
+    deltas: &[PaintDelta],
+    dirty: &mut DirtyChunks,
+) {
+    for d in deltas {
+        dirty.mark_sample(terrain, chunk_samples, d.x, d.z);
     }
 }
 
@@ -118,6 +154,9 @@ pub struct TerrainEditor {
     redo_stack: Vec<TerrainCommand>,
     stroke: Option<StrokeBuilder>,
     history_limit: usize,
+    /// Chunk size the dirty set is tracked at (GPU upload).
+    chunk_samples: usize,
+    dirty: DirtyChunks,
 }
 
 impl TerrainEditor {
@@ -126,12 +165,16 @@ impl TerrainEditor {
     }
 
     pub fn with_history_limit(terrain: Terrain, history_limit: usize) -> Self {
+        let mut dirty = DirtyChunks::new();
+        dirty.mark_all(&terrain, 32);
         Self {
             terrain,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             stroke: None,
             history_limit: history_limit.max(1),
+            chunk_samples: 32,
+            dirty,
         }
     }
 
@@ -151,6 +194,28 @@ impl TerrainEditor {
         self.stroke.is_some()
     }
 
+    /// Change the GPU chunk size; every chunk becomes dirty
+    /// (the old buffers no longer match the new chunking).
+    pub fn set_chunk_samples(&mut self, chunk_samples: usize) {
+        self.chunk_samples = chunk_samples.max(1);
+        self.dirty.clear();
+        self.dirty.mark_all(&self.terrain, self.chunk_samples);
+    }
+
+    pub fn chunk_samples(&self) -> usize {
+        self.chunk_samples
+    }
+
+    /// Chunks whose GPU buffers are stale (sculpt/paint dabs,
+    /// undo and redo all mark; first upload starts all-dirty).
+    pub fn dirty_chunks(&self) -> &DirtyChunks {
+        &self.dirty
+    }
+
+    pub fn dirty_chunks_mut(&mut self) -> &mut DirtyChunks {
+        &mut self.dirty
+    }
+
     fn push_command(&mut self, cmd: TerrainCommand) {
         if cmd.is_empty() {
             return;
@@ -166,6 +231,7 @@ impl TerrainEditor {
     pub fn sculpt(&mut self, brush: &Brush, mode: SculptMode) -> Result<usize, TerrainError> {
         let deltas = sculpt(&mut self.terrain, brush, mode)?;
         let n = deltas.len();
+        mark_height_deltas(&self.terrain, self.chunk_samples, &deltas, &mut self.dirty);
         match &mut self.stroke {
             Some(s) => s.add_heights(deltas),
             None => self.push_command(TerrainCommand::Sculpt(deltas)),
@@ -177,6 +243,7 @@ impl TerrainEditor {
     pub fn paint(&mut self, brush: &Brush, layer: usize) -> Result<usize, TerrainError> {
         let deltas = paint(&mut self.terrain, brush, layer)?;
         let n = deltas.len();
+        mark_paint_deltas(&self.terrain, self.chunk_samples, &deltas, &mut self.dirty);
         match &mut self.stroke {
             Some(s) => s.add_paints(deltas),
             None => self.push_command(TerrainCommand::Paint(deltas)),
@@ -213,6 +280,7 @@ impl TerrainEditor {
         }
         match self.undo_stack.pop() {
             Some(cmd) => {
+                cmd.mark_dirty(&self.terrain, self.chunk_samples, &mut self.dirty);
                 cmd.apply(&mut self.terrain, false);
                 self.redo_stack.push(cmd);
                 true
@@ -227,6 +295,7 @@ impl TerrainEditor {
         }
         match self.redo_stack.pop() {
             Some(cmd) => {
+                cmd.mark_dirty(&self.terrain, self.chunk_samples, &mut self.dirty);
                 cmd.apply(&mut self.terrain, true);
                 self.undo_stack.push(cmd);
                 true
