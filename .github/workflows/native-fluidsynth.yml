@@ -53,9 +53,10 @@ jobs:
           TORK_TEST_SOUNDFONT: /usr/share/sounds/sf2/FluidR3_GM.sf2
         run: |
           set -o pipefail
+          ls -la "$TORK_TEST_SOUNDFONT" || echo "::error::soundfont missing at $TORK_TEST_SOUNDFONT"
           cargo test --features fluidsynth-ffi -- --nocapture --test-threads=1 \
             2>&1 | tee /tmp/fluidsynth-test.log || {
-            grep -m 30 -A 3 -E 'error|panicked|FAILED|undefined|FLUIDSYNTH' /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            tail -40 /tmp/fluidsynth-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q FLUIDSYNTH_NATIVE_OK /tmp/fluidsynth-test.log
