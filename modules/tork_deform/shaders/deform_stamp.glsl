@@ -18,15 +18,18 @@ layout(push_constant, std430) uniform Params {
     float darken;        // darkening at centre 0..1
     float max_depth;     // clamp
     float _pad;
+    vec2 bbox_origin;    // texel of dispatch (0,0); the harness
+                         // dispatches only the stamp bounding box
 } params;
 
 void main() {
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 texel = ivec2(params.bbox_origin) + ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = imageSize(deform_image);
     if (texel.x >= size.x || texel.y >= size.y) {
         return;
     }
-    vec2 d = (vec2(texel) - params.center_texel) / params.radius_texel;
+    vec2 d = (vec2(texel) - params.center_texel)
+            / max(params.radius_texel, vec2(1e-4));
     float d2 = dot(d, d);
     if (d2 > 1.0) {
         return;
