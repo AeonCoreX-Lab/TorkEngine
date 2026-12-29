@@ -37,11 +37,12 @@ extends RefCounted
 ##
 ## Honest limits: lavapipe readback in CI proves wiring + data
 ## parity with the CPU reference, not real-GPU performance.
-## Binding the indirect buffer into a scene draw (vertex array,
-## material, per-instance transform fetch via visible_ids) is
-## the caller's renderer code; the demo project does not draw
-## instanced geometry yet. The pyramid base size must match the
-## cull viewport (the harness builds it at internal size).
+## The scene-draw consumer is tork_indirect_draw_rd.gd (vertex
+## array + pipeline + per-instance record fetch via visible_ids,
+## drawn into the scene colour/depth by the harness and into an
+## offscreen target by the self-test). The pyramid base size
+## must match the cull viewport (the harness builds it at
+## internal size).
 
 const CULL_SHADER := "instance_cull.glsl"
 const SCAN_SHADER := "instance_scan.glsl"
@@ -78,6 +79,7 @@ var _pipelines: Dictionary = {} # name -> {shader, pipeline}
 var _sets: Dictionary = {} # name -> {sig, set}
 
 var _capacity: int = 0
+var _generation: int = 0 # bumped when buffers are recreated
 var _instance_count: int = 0
 var _last_count: int = 0
 var last_overflow: int = 0
@@ -119,6 +121,18 @@ func max_instances() -> int:
 
 func instance_count() -> int:
 	return _instance_count
+
+
+## Instances tested by the last cull (commands submitted by
+## draw_indirect, zeroed tail included).
+func last_draw_count() -> int:
+	return _last_count
+
+
+## Bumped whenever the buffer set is recreated (capacity grow),
+## so uniform-set caches keyed on buffer RIDs can invalidate.
+func buffer_generation() -> int:
+	return _generation
 
 
 # --- packing (byte-identical to tork_hiz::instance) ---
@@ -279,7 +293,12 @@ func set_capacity(capacity: int) -> bool:
 	_flags = _rd.storage_buffer_create(capacity * 4)
 	_group_counts = _rd.storage_buffer_create(groups * 4)
 	_group_offsets = _rd.storage_buffer_create(groups * 4)
-	_indirect = _rd.storage_buffer_create(capacity * COMMAND_BYTES)
+	# DISPATCH_INDIRECT usage is what makes this buffer legal
+	# as a draw_list_draw_indirect argument on strict drivers;
+	# a plain storage buffer there is a validation error.
+	_indirect = _rd.storage_buffer_create(capacity * COMMAND_BYTES,
+			PackedByteArray(),
+			RenderingDevice.STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT)
 	_visible_ids = _rd.storage_buffer_create(capacity * 4)
 	_visible_count = _rd.storage_buffer_create(4)
 	_stats = _rd.storage_buffer_create(16)
@@ -622,6 +641,7 @@ func readback() -> Dictionary:
 
 
 func _free_buffers() -> void:
+	_generation += 1
 	for name in _sets:
 		TorkRdCommon.free_rid(_rd, _sets[name]["set"])
 	_sets.clear()
