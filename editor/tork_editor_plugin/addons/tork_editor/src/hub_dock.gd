@@ -1,6 +1,6 @@
 @tool
 extends VBoxContainer
-## "Tork Hub" dock: download-on-demand view over the project
+## "Hub" dock (Tork Hub): download-on-demand view over the project
 ## tork.lock and the offline module cache.
 ##
 ## Honest scope: this dock reads the lockfile and the cache
@@ -30,12 +30,57 @@ var _http: HTTPRequest
 
 
 func _init() -> void:
-	name = "Tork Hub"
+	name = "Hub"
 
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	add_child(TorkTheme.build_header("Tork Module Hub"))
+
+	# Store first: on a phone the dock is one narrow column, so
+	# the Tork Store catalogue (and the Godot Asset Library link
+	# beside it) must be visible without scrolling past the
+	# lockfile plan. The index loads automatically; Browse is a
+	# retry/refresh, not a gate.
+	var store_title := Label.new()
+	store_title.text = "Tork Store (decentralised index)"
+	add_child(store_title)
+
+	_store_status = Label.new()
+	_store_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_store_status.text = "Browse plugins, assets and modules published " \
+			+ "from their authors' own repositories."
+	add_child(_store_status)
+
+	_store_list = ItemList.new()
+	_store_list.custom_minimum_size.y = 140
+	_store_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_store_list)
+
+	var store_buttons := HFlowContainer.new()
+	store_buttons.add_theme_constant_override("h_separation", 6)
+	store_buttons.add_theme_constant_override("v_separation", 6)
+	add_child(store_buttons)
+
+	var browse := Button.new()
+	browse.text = "Browse Tork Store"
+	browse.custom_minimum_size.y = 36
+	browse.pressed.connect(_browse_store)
+	store_buttons.add_child(browse)
+
+	var store_web := Button.new()
+	store_web.text = "Tork Store Website"
+	store_web.custom_minimum_size.y = 36
+	store_web.pressed.connect(func() -> void: OS.shell_open(STORE_WEB_URL))
+	store_buttons.add_child(store_web)
+
+	var godot_lib := Button.new()
+	godot_lib.text = "Godot Asset Library"
+	godot_lib.custom_minimum_size.y = 36
+	godot_lib.pressed.connect(
+			func() -> void: OS.shell_open(GODOT_ASSET_LIBRARY_URL))
+	store_buttons.add_child(godot_lib)
+
 	var registry_line := Label.new()
 	registry_line.text = Registry.summary_text() + ". " \
 		+ "Only enabled modules are downloaded; export ships " \
@@ -50,6 +95,7 @@ func _ready() -> void:
 	add_child(_status)
 
 	_list = ItemList.new()
+	_list.custom_minimum_size.y = 80
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_list)
 
@@ -59,44 +105,12 @@ func _ready() -> void:
 	refresh.pressed.connect(refresh_plan)
 	add_child(refresh)
 
-	var store_title := Label.new()
-	store_title.text = "Tork Store (decentralised index)"
-	add_child(store_title)
-
-	_store_status = Label.new()
-	_store_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_store_status.text = "Browse plugins, assets and modules published " \
-			+ "from their authors' own repositories."
-	add_child(_store_status)
-
-	_store_list = ItemList.new()
-	_store_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(_store_list)
-
-	var browse := Button.new()
-	browse.text = "Browse Tork Store"
-	browse.custom_minimum_size.y = 36
-	browse.pressed.connect(_browse_store)
-	add_child(browse)
-
-	var store_web := Button.new()
-	store_web.text = "Open Tork Store Website"
-	store_web.custom_minimum_size.y = 36
-	store_web.pressed.connect(func() -> void: OS.shell_open(STORE_WEB_URL))
-	add_child(store_web)
-
-	var godot_lib := Button.new()
-	godot_lib.text = "Godot Asset Library"
-	godot_lib.custom_minimum_size.y = 36
-	godot_lib.pressed.connect(
-			func() -> void: OS.shell_open(GODOT_ASSET_LIBRARY_URL))
-	add_child(godot_lib)
-
 	_http = HTTPRequest.new()
 	_http.request_completed.connect(_on_store_index_loaded)
 	add_child(_http)
 
 	refresh_plan()
+	_browse_store()
 
 
 func _browse_store() -> void:
@@ -125,8 +139,14 @@ func _on_store_index_loaded(result: int, response_code: int,
 			% parsed.packages.size() \
 			+ "through the Module Hub with checksum verification."
 	for pkg in parsed.packages:
-		var label := "%s %s [%s, %s]" % [pkg.title, pkg.version,
-				pkg.kind, pkg.licence]
+		# Badge before kind/licence: ItemList rows ellipsise on a
+		# phone-width dock, and the trust badge must stay visible.
+		var label := "%s %s" % [pkg.title, pkg.version]
+		if pkg.signed:
+			label += " · signed"
+		if not String(pkg.publisher).is_empty():
+			label += " · by " + String(pkg.publisher)
+		label += " [%s, %s]" % [pkg.kind, pkg.licence]
 		if pkg.never_default:
 			label += " — opt-in only"
 		_store_list.add_item(label)
