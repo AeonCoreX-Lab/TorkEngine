@@ -10,6 +10,24 @@ TorkEngine 0.x releases are pre-releases. See
 
 ## [Unreleased]
 
+### Fixed
+
+- Phone editor dock discoverability + Tork Store source: all
+  seven Tork docks now default to the upper-left slot as one
+  tab strip (Modules, Terrain, Render, Hub, PCG, ECS,
+  Sequencer, short tab names), so Terrain/Render are findable
+  in the Android editor instead of hiding in bottom-left/right
+  slots; the Hub dock opens with the Tork Store catalogue
+  (auto-loaded, schema 2 with signed badges — the parser only
+  accepted schema 1 while the live index is schema 2) beside
+  the Godot Asset Library link, and the Asset Store tab
+  carries Tork Store beside the Godot official source by
+  default (patch-layer default plus a one-time EditorSettings
+  merge for existing installs; Godot stays the selected
+  source). Harness covers the source merge, schema 2 parsing
+  and dock tab order. Phone-width screenshot and on-device
+  confirmation still pending.
+
 ### Added
 
 - Terrain GPU upload + 3D brush editor wiring:
