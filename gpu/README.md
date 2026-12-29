@@ -163,6 +163,13 @@ there is no FleX pass.
  GPU pass vs the CPU fixture and sorted-alpha A/B,
  including shuffled-order identity; `MLAB_HARNESS` proves
  both dispatched inside the demo frame.
+- The lavapipe job also asserts `TERRAIN_SELFTEST`
+ (`tork_terrain_rd.gd`, the RenderingDevice consumer of
+ `tork_terrain::gpu_upload`): dirty-chunk packing into
+ 48-byte interleaved vertex/index buffers, byte-exact
+ readback, budgeted deferral, one-chunk dirty re-upload via
+ `buffer_update`, and offscreen rasterisation pixel counts
+ before/after a paint+sculpt change.
 - The lavapipe job also asserts `INSTANCING_SELFTEST`: the
  instance cull chain's visible IDs/stats/command layout match
  the `tork_hiz` CPU reference scene, compaction order is exact
