@@ -86,13 +86,31 @@ buffering + tight budget with byte-exact slot verification.
 
 Numbers vary on the shared VM; upload byte counts are exact.
 
+## RenderingDevice consumer
+
+`gpu/tork_vram_rd.gd` (`TorkVramRd`) is the executor half:
+same staging / per-slot dirty-range / fence / budget / realloc
+semantics against real RenderingDevice storage buffers
+(`buffer_update` per copy), feeding
+`gpu/tork_indirect_draw_rd.gd`, which draws the GPU-compacted
+indirect commands with per-instance records fetched from the
+committed slot buffer. The lavapipe self-test asserts fence
+gating, budget deferral, growth realloc, a dirty-only 32-byte
+update, byte-exact slot readback, and indirect-draw pixel
+counts (visible cubes rasterise; disabled/culled do not); the
+demo scene submits the draw into the scene colour/depth every
+frame. Godot exposes no fence object, so completion there is
+caller-reported (bounded-latency ring model on the main
+device), matching this crate's contract.
+
 ## Honest limits
 
 - **No GPU dispatch in this crate.** It is the staging /
   planning / transport layer; the RenderingDevice consumer
-  applies plans (`buffer_update`), owns the actual GPU buffers
-  and reports fences. No frame-time or GPU performance claim
-  until that consumer is measured on a real device.
+  above applies plans and owns the GPU buffers. Lavapipe
+  proves wiring + byte/pixel parity, not frame cost: no
+  frame-time, real-GPU or phone-FPS claim until measured on a
+  real device.
 - ECS sync is O(n) CPU per call by design (correctness
   baseline); tick-gated partial sync is future work for huge
   mostly-static populations.
