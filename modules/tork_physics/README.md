@@ -1,12 +1,15 @@
 # tork_physics — modular physics backends (Rust trait)
 
-**Default physics: Jolt.** Other backends are chosen per game type
-when needed. One `PhysicsWorld` trait is the
-contract, so game code does not change when the backend does.
+**Default physics: Jolt** for general rigid bodies, **ARSA**
+(`modules/tork_arsa`) for characters/active ragdolls alongside it.
+Other backends are chosen per game type when needed. One
+`PhysicsWorld` trait is the contract, so game code does not change
+when the backend does.
 
 | Backend | Licence | Status | Best for |
 |---|---|---|---|
 | Jolt (default) | MIT | Godot built-in, project setting `physics/3d/physics_engine="Jolt Physics"` | scene-tree action, vehicles |
+| ARSA (default, characters) | own code, MIT (concepts from thecapibara/ARSA, Apache-2.0 verified, no code copied) | **Implemented** in `modules/tork_arsa` (13 tests), standalone XPBD + Jolt host-motor mode | active ragdoll, balance, reflexes |
 | Rapier | Apache-2.0 | **Implemented here** (`RapierWorld`), 3 tests | simulation-heavy, deterministic |
 | Avian-style XPBD | own code, MIT (this crate) | **Implemented here** (`AvianStyleWorld`, feature `avian`), 5 tests — see below | ECS-driven |
 | Bullet-style | own code, MIT (this crate) | **Implemented here** (`BulletStyleWorld`, feature `bullet`), 7 tests | soft-body/robotics-style solver concepts |
