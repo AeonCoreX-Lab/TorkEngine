@@ -1,0 +1,9 @@
+[package]
+name = "tork_framegraph"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Data-driven render frame graph for TorkEngine: pass scheduling, culling, barriers and transient memory aliasing, own implementation"
+
+[profile.release]
+opt-level = 3
