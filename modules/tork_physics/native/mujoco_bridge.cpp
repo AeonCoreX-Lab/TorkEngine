@@ -332,8 +332,10 @@ float tork_mujoco_raycast_down(TorkMuJoCoWorld* w,
     const mjtNum pnt[3] = {origin[0], origin[1], origin[2]};
     const mjtNum vec[3] = {0.0, -1.0, 0.0};
     int geomid = -1;
-    const mjtNum dist =
-        mj_ray(w->model, w->data, pnt, vec, nullptr, 1, -1, &geomid);
+    mjtNum normal[3] = {0.0, 0.0, 0.0};
+    // MuJoCo 4.x mj_ray also returns the hit normal.
+    const mjtNum dist = mj_ray(w->model, w->data, pnt, vec, nullptr,
+                               1, -1, &geomid, normal);
     if (dist < 0.0 || dist > max_distance) return -1.0f;
     return static_cast<float>(dist);
 }
