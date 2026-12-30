@@ -297,3 +297,9 @@ stay safe under trilinear interpolation error.
  for Independent Unit Vectors", JCGT 3(2), 2014:
  http://faculty.digipen.edu/~gherron/references/References/EnvironmentMapping/Cigolle2014Vector.pdf
  — octahedral (`oct`) direction mapping.
+
+- Gaijin Entertainment, "Scalable Real-Time Global Illumination
+  for Large Scenes", GDC 2019: https://enlisted.net/en/news/show/25/current/
+  — daGI clipmap design, implemented here as `clipmap` +
+  `ambient_cube` in own style; Dagor is BSD-3-Clause, no code
+  reused. See `docs/dagi-study.md`.
