@@ -44,13 +44,21 @@
 //!   `gi_cascade.glsl`, `gi_cascade_sample.glsl`) consumes. Plan
 //!   structure mirrors the CPU solver exactly (test-asserted).
 //!
+//! - **Toroidal clipmap GI** (`clipmap`, `ambient_cube`): the
+//!   large-world path after the published daGI design (nested
+//!   camera-centred clipmaps, lit-voxel feedback, ambient cubes,
+//!   budgeted stochastic refresh; docs/dagi-study.md). CPU
+//!   reference; RenderingDevice wiring queued.
+//!
 //! Honest status: CPU solver + mesh voxelisation are tested
 //! references; the GPU port is shader + harness wiring whose
 //! proof level (SPIR-V compile / lavapipe dispatch / device) is
 //! stated in `docs/gpu-wiring.md`, not claimed here. See README
 //! for limits and citations.
 
+pub mod ambient_cube;
 pub mod brick;
+pub mod clipmap;
 pub mod brick_map;
 pub mod brixel_gi;
 pub mod brixel_gpu_layout;
@@ -71,6 +79,7 @@ pub mod solver;
 pub mod trace;
 pub mod voxelise;
 
+pub use ambient_cube::AmbientCube;
 pub use brick::{Brick, BrickGrid, BRICK_EDGE, BRICK_VOXELS};
 pub use cascade::{
     ray_direction, CascadeLevel, CascadeOccluder, CascadeSettings, ProbeRay, RadianceCascades,
@@ -111,3 +120,4 @@ pub use screen_probe::{
     SCREEN_PROBE_OCTA_RES,
 };
 pub use sh::{sh_basis, ShCoeffs, SH_COEFFS};
+pub use clipmap::{ClipmapGi, ClipmapSettings, ClipmapStats};
