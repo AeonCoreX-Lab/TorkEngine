@@ -3,7 +3,9 @@
 //! Every add-on is a module with a verified licence, an honest
 //! integration status, and an integration path. Nothing is claimed
 //! working until its status says Integrated with tests behind it.
-//! Default physics stays Jolt (see tork_physics).
+//! Default physics stays Jolt for general rigid bodies
+//! (see tork_physics); ARSA (tork_arsa) is the default
+//! character/ragdoll physics alongside it.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -538,10 +540,10 @@ pub const MODULES: &[Module] = &[
     },
     Module {
         name: "Active Ragdoll",
-        purpose: "PD joint motors toward animation pose, balance recovery, hit blending",
-        licence: "Own implementation (Euphoria concept only)",
+        purpose: "ARSA active ragdoll: XPBD articulated solver, Stable-PD muscles, capture-point balance, reflexes, get-up; default character physics alongside Jolt",
+        licence: "Own implementation (ARSA/Euphoria concepts only; upstream thecapibara/ARSA Apache-2.0 verified, no code copied)",
         status: Status::Integrated,
-        integration: "modules/tork_ragdoll (9 tests) over Jolt + tork_anim; get-up controller queued",
+        integration: "modules/tork_arsa (13 tests) default ragdoll backend, standalone + Jolt host-motor mode; modules/tork_ragdoll (9 tests) legacy PD fallback",
         tier: ToggleTier::Runtime,
         default_enabled: true,
     },
