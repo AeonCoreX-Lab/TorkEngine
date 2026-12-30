@@ -93,7 +93,7 @@ jobs:
           set -o pipefail
           cargo test --no-default-features --features mujoco-upstream \
             --test upstream -- --nocapture 2>&1 | tee /tmp/mujoco-test.log || {
-            grep -m 30 -A 3 -E 'panicked|FAILED|y=' /tmp/mujoco-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            grep -m 40 -A 3 -E 'panicked|FAILED|y=|error|Error' /tmp/mujoco-test.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
           grep -q "test result: ok" /tmp/mujoco-test.log

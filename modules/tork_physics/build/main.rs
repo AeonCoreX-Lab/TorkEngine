@@ -302,7 +302,9 @@ fn build_mujoco() {
  &bridge("mujoco"),
  &[include_dir, fetch::manifest_dir().join("native")],
  &[],
- &[],
+ // MuJoCo 4.x public headers need C++20 (compile.rs
+ // defaults to C++17; the later -std flag wins).
+ &["-std=c++20"],
  &[],);
  println!("cargo:rustc-link-lib=mujoco");
  // MuJoCo ships as a shared library; make test/example
