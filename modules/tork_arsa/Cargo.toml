@@ -1,0 +1,9 @@
+[package]
+name = "tork_arsa"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "ARSA active-ragdoll layer for TorkEngine: XPBD articulated solver, Stable-PD muscles, capture-point balance and procedural reflexes. Default character/ragdoll physics alongside Jolt (general rigid-body default). Own implementation of published concepts; no upstream code."
+
+[profile.release]
+opt-level = 3
