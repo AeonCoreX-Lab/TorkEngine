@@ -1,0 +1,8 @@
+[package]
+name = "tork_rd_deep"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "RenderingDevice deep-level planning/reference layer: GI probe hysteresis, shadow cascades/PCSS, GTAO/exposure, foliage wind/LOD, water shading"
+
+[dependencies]
