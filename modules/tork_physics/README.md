@@ -21,6 +21,7 @@ when the backend does.
 | ReactPhysics3D upstream | zlib | **Real engine** (`ReactPhysics3DUpstreamWorld`, feature `reactphysics3d-upstream`, tag v0.10.2, C++ FFI) | lightweight rigid-body |
 | Newton upstream | zlib | **Real engine** (`NewtonUpstreamWorld`, feature `newton-upstream`, tag v4.02, C++ FFI) | stack/joint-heavy |
 | PhysX upstream | Apache-2.0 (`physx/` source; binaries under NVIDIA Omniverse terms — source build only) | **Real engine, conditional** (`PhysXUpstreamWorld`, feature `physx-upstream`, tag ovphysx-0.8.1 / SDK 5.13.0, needs `TORK_PHYSX_DIR` SDK built from source; optional only, never default) | large-scale/TGS |
+| MuJoCo upstream | Apache-2.0 (Google DeepMind; ship the Apache notice) | **Real engine** (`MuJoCoUpstreamWorld`, feature `mujoco-upstream`, tag 4.2.0, C FFI bridge, needs `TORK_MUJOCO_DIR` install tree built from source; optional only, never default) | articulated bodies, robotics, active ragdoll, contact-rich control |
 
 Upstream pins, licences, source resolution
 (`TORK_<ENGINE>_DIR` / `vendor/<engine>/` / pinned clone) and

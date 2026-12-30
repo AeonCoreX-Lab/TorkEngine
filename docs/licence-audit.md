@@ -111,6 +111,13 @@ acceptance needed for TorkEngine.
  requires a user-built-from-source SDK via TORK_PHYSX_DIR);
  bridge compiled against pinned headers + Rust FFI type-checked, SDK not
  build-verified in this environment.
+- MuJoCo: Apache-2.0 (verified, google-deepmind/mujoco tag 4.2.0
+ LICENSE, Copyright 2021 DeepMind Technologies Limited; doc/ is
+ CC BY 4.0, unused; Menagerie models per-model licences, excluded).
+ Integrated as `mujoco-upstream` (C FFI bridge, requires a
+ source-built install tree via TORK_MUJOCO_DIR; ship the Apache
+ notice + libmujoco with games that enable it). Optional only,
+ never default. Build-verified in native-mujoco CI.
 
 ## Add-on modules (see modules/tork_modules)
 - meshoptimizer MIT (verified) — integrated via Rust meshopt crate.

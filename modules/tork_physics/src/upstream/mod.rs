@@ -9,6 +9,7 @@
 //! | `reactphysics3d-upstream` | ReactPhysics3D C++ via FFI bridge | tag `v0.10.2` | zlib |
 //! | `newton-upstream` | Newton Dynamics C++ via FFI bridge | tag `v4.02` | zlib |
 //! | `physx-upstream` | NVIDIA PhysX C++ via FFI bridge | tag `ovphysx-0.8.1` (SDK 5.13.0) | `physx/` source Apache-2.0; prebuilt binaries under NVIDIA Omniverse terms — source build only, never default |
+//! | `mujoco-upstream` | MuJoCo C API via FFI bridge | tag `4.2.0` | Apache-2.0 (Google DeepMind) |
 //!
 //! The C/C++ bridges in `native/` are original TorkEngine code
 //! against each engine's public headers; no upstream code is
@@ -33,18 +34,22 @@ pub mod bullet;
 pub mod newton;
 #[cfg(feature = "physx-upstream")]
 pub mod physx;
+#[cfg(feature = "mujoco-upstream")]
+pub mod mujoco;
 #[cfg(feature = "reactphysics3d-upstream")]
 pub mod reactphysics3d;
 
 #[cfg(any(feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream"))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream"))]
 mod ffi_world;
 #[cfg(any(feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream"))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream"))]
 pub use ffi_world::{FfiVtable, FfiWorld};
 
 /// Generate a typed upstream world wrapper (e.g.
@@ -54,7 +59,8 @@ pub use ffi_world::{FfiVtable, FfiWorld};
 #[cfg(any(feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream"))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream"))]
 macro_rules! upstream_world {
  ($name:ident, $backend:expr, $vtable:expr) => {
  pub struct $name {
@@ -110,5 +116,6 @@ macro_rules! upstream_world {
 #[cfg(any(feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream"))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream"))]
 pub(crate) use upstream_world;

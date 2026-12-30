@@ -123,6 +123,39 @@ licence notice with the game.
  in `checked` or `release` config. Then
  `TORK_PHYSX_DIR=<checkout> cargo test --features physx-upstream`.
 
+## MuJoCo — Apache-2.0
+
+- Source: https://github.com/google-deepmind/mujoco — `LICENSE`
+  at tag `4.2.0`: Apache License 2.0, Copyright 2021 DeepMind
+  Technologies Limited. Documentation under `doc/` is CC BY 4.0
+  and is not used; Menagerie robot models carry per-model
+  licences and are not included.
+- Pin: tag `4.2.0` (latest upstream release at integration).
+- Integration: `mujoco-upstream` feature,
+  `native/mujoco_bridge.cpp` over MuJoCo's public C API
+  (`mj_loadXML` / `mj_step` / `mj_ray`). MuJoCo models are
+  compiled from MJCF with a fixed body set, so the bridge keeps
+  the body list and recompiles the MJCF in memory (mjVFS) on
+  add/remove, carrying position/orientation/velocity across.
+  Y-up is kept by setting the gravity vector as given and
+  rotating capsule geoms onto Y. Restitution maps onto the
+  contact solver's damping ratio (`solref`) — an approximation,
+  not a native MuJoCo parameter. Recommended backend for
+  `GameType::Robotics` (articulated contact dynamics).
+- Source resolution: like PhysX, the CMake build fetches
+  dependencies via FetchContent, so the build requires
+  `TORK_MUJOCO_DIR` pointing at an install tree built from the
+  pinned source (`include/mujoco/mujoco.h` + `lib/libmujoco.*`).
+  Build it with upstream's flow:
+  `cmake -S mujoco -B build -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_INSTALL_PREFIX=<dir> -DMUJOCO_BUILD_EXAMPLES=OFF
+  -DMUJOCO_BUILD_SIMULATE=OFF -DMUJOCO_BUILD_TESTS=OFF
+  -DMUJOCO_TEST_PYTHON_UTIL=OFF -DMUJOCO_WITH_USD=OFF`, then
+  `cmake --build build --target mujoco` and
+  `cmake --install build`. Then
+  `TORK_MUJOCO_DIR=<dir> cargo test --features mujoco-upstream`.
+  A shipped game bundles `libmujoco` with the Apache-2.0 notice.
+
 ## Build verification status (this environment)
 
 Honest per-engine status; "verified" means the upstream code
@@ -136,6 +169,7 @@ was compiled here and the contract tests in
 | ReactPhysics3D upstream | **build-verified**: tag v0.10.2 compiled, 5/5 contract tests pass |
 | Newton upstream | **build-verified**: tag v4.02 compiled (portable solver), 5/5 contract tests pass |
 | PhysX upstream | **build-verified**: SDK built from pinned source (`ovphysx-0.8.1`, linux-gcc-cpu-only static libs) in `.github/workflows/native-physx.yml` (ubuntu-24.04); bridge linked and upstream contract tests pass there. Optional only, NVIDIA binaries never shipped, default stays Jolt. |
+| MuJoCo upstream | **build-verified**: tag `4.2.0` built from source and installed in `.github/workflows/native-mujoco.yml` (ubuntu-24.04 x64 + arm64); bridge linked against `libmujoco` and upstream contract tests pass there. Optional only, default stays Jolt. |
 | Default (Jolt + Rapier, no upstream feature) | `cargo test` passes; build script is a no-op, nothing fetched or compiled |
 
 ## Sources
@@ -151,3 +185,5 @@ was compiled here and the contract tests in
 - NVIDIA PhysX: https://github.com/NVIDIA-Omniverse/PhysX
  (tag ovphysx-0.8.1, `physx/LICENSE.md`,
  `physx/THIRD_PARTY_NOTICES.md`, README component licences)
+- MuJoCo: https://github.com/google-deepmind/mujoco
+ (tag 4.2.0, `LICENSE`)

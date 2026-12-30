@@ -3,7 +3,7 @@ name = "tork_physics"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian/Bullet/ReactPhysics3D/Newton/PhysX-style own solvers and real upstream engines (all opt-in)"
+description = "Modular physics backends for TorkEngine: Jolt (default, Godot built-in), Rapier (Rust), Avian/Bullet/ReactPhysics3D/Newton/PhysX-style own solvers and real upstream engines incl. MuJoCo (all opt-in)"
 build = "build/main.rs"
 
 # One feature per backend; a game compiles only the engines it uses.
@@ -68,6 +68,14 @@ newton-upstream = []
 # default. Needs a PhysX SDK built from the pinned source:
 # TORK_PHYSX_DIR (see docs/upstream-backends.md).
 physx-upstream = []
+# MuJoCo tag 4.2.0, Apache-2.0 (Google DeepMind). Its CMake
+# build (FetchContent dependencies) is too heavy for a Cargo
+# build script, so like PhysX this needs a MuJoCo install tree
+# built from the pinned source: TORK_MUJOCO_DIR with
+# include/mujoco/mujoco.h + lib/libmujoco.* (see
+# docs/upstream-backends.md). Optional only, never default;
+# articulated/robotics contact dynamics is its niche.
+mujoco-upstream = []
 
 [dependencies]
 rapier3d = { version = "0.22", optional = true }

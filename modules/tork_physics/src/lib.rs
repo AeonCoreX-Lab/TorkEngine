@@ -28,9 +28,11 @@
 //!   following NVIDIA PhysX's concepts. Not upstream.
 //! - **Real upstream engines** (features `avian-upstream`,
 //!   `bullet-upstream`, `reactphysics3d-upstream`,
-//!   `newton-upstream`, `physx-upstream`, all opt-in, never
-//!   default): the actual Avian crate / Bullet / ReactPhysics3D /
-//!   Newton Dynamics / NVIDIA PhysX at pinned versions, licences
+//!   `newton-upstream`, `physx-upstream`, `mujoco-upstream`,
+//!   all opt-in, never default): the actual Avian crate /
+//!   Bullet / ReactPhysics3D / Newton Dynamics / NVIDIA PhysX /
+//!   MuJoCo (articulated contact dynamics, Apache-2.0) at
+//!   pinned versions, licences
 //!   verified from each official repo (see [`upstream`] and
 //!   `docs/upstream-backends.md`). When both a style and an
 //!   upstream feature for one engine are on, [`create_world`]
@@ -99,7 +101,8 @@ pub use physx_backend::PhysXStyleWorld;
     feature = "bullet-upstream",
     feature = "reactphysics3d-upstream",
     feature = "newton-upstream",
-    feature = "physx-upstream"
+    feature = "physx-upstream",
+    feature = "mujoco-upstream"
 ))]
 pub mod upstream;
 #[cfg(feature = "avian-upstream")]
@@ -112,6 +115,8 @@ pub use upstream::newton::NewtonUpstreamWorld;
 pub use upstream::physx::PhysXUpstreamWorld;
 #[cfg(feature = "reactphysics3d-upstream")]
 pub use upstream::reactphysics3d::ReactPhysics3DUpstreamWorld;
+#[cfg(feature = "mujoco-upstream")]
+pub use upstream::mujoco::MuJoCoUpstreamWorld;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vec3(pub f32, pub f32, pub f32);

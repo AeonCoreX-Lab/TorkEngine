@@ -863,6 +863,15 @@ pub const MODULES: &[Module] = &[
         default_enabled: true,
     },
     Module {
+        name: "MuJoCo Physics",
+        purpose: "Articulated multi-joint contact dynamics (robotics, active ragdoll, biomechanics) as an optional physics backend beside Jolt",
+        licence: "Apache-2.0 (verified, google-deepmind/mujoco tag 4.2.0 LICENSE; ship Apache notice; Menagerie models excluded)",
+        status: Status::Integrated,
+        integration: "modules/tork_physics mujoco-upstream feature: MuJoCoUpstreamWorld via native/mujoco_bridge.cpp C FFI (MJCF recompile on add/remove, state carried across), Backend::MuJoCo recommended for GameType::Robotics, needs TORK_MUJOCO_DIR source-built install tree; contract tests in native-mujoco CI; optional only, default physics stays Jolt",
+        tier: ToggleTier::CompileTime,
+        default_enabled: false,
+    },
+    Module {
         name: "BufferedVRAM Mirror",
         purpose: "ECS-to-GPU buffer mirror: per-slot dirty ranges, double/triple buffering, budgeted uploads",
         licence: "Own implementation (BufferedVRAM design idea from RavEngine study; no code copied)",

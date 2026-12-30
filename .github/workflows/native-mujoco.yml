@@ -1,0 +1,104 @@
+name: native-mujoco
+# Manual / path-scoped: builds MuJoCo from pinned source and
+# link-tests tork_physics (mujoco-upstream) against it.
+# MuJoCo at this tag is Apache-2.0 (Google DeepMind); the
+# install tree built here is a CI artifact for the link test,
+# games that enable the backend bundle libmujoco with the
+# Apache notice. Optional backend only; default physics
+# stays Jolt. Examples/simulate/studio/tests are off so no
+# Filament/GL dependency enters the build.
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths:
+      - ".github/workflows/native-mujoco.yml"
+      - "modules/tork_physics/**"
+permissions:
+  contents: read
+concurrency:
+  group: native-mujoco
+  cancel-in-progress: false
+jobs:
+  build-and-link-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      # MuJoCo pin: tag 4.2.0, LICENSE Apache-2.0 verified.
+      MUJOCO_TAG: "4.2.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch MuJoCo source (pinned tag)
+        uses: actions/checkout@v4
+        with:
+          repository: google-deepmind/mujoco
+          ref: ${{ env.MUJOCO_TAG }}
+          path: mujoco-src
+
+      - name: Verify licence file at the pin
+        run: |
+          grep -q "Apache License" mujoco-src/LICENSE
+          grep -q "Version 2.0" mujoco-src/LICENSE
+          test -f mujoco-src/include/mujoco/mujoco.h
+
+      - name: Build and install MuJoCo from source (release)
+        run: |
+          set -o pipefail
+          cmake -S mujoco-src -B mujoco-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/mujoco-install" \
+            -DMUJOCO_BUILD_EXAMPLES=OFF \
+            -DMUJOCO_BUILD_SIMULATE=OFF \
+            -DMUJOCO_BUILD_STUDIO=OFF \
+            -DMUJOCO_BUILD_TESTS=OFF \
+            -DMUJOCO_TEST_PYTHON_UTIL=OFF \
+            -DMUJOCO_WITH_USD=OFF 2>&1 | tee /tmp/mujoco-configure.log || {
+            echo "::error::MuJoCo configure failed; tail:"
+            tail -30 /tmp/mujoco-configure.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cmake --build mujoco-build --target mujoco --parallel 4 2>&1 | tee /tmp/mujoco-build.log || {
+            echo "::error::MuJoCo build failed; errors:"
+            grep -m 20 -E 'error:' /tmp/mujoco-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cmake --install mujoco-build
+          ls -la mujoco-install/include/mujoco/mujoco.h
+          ls mujoco-install/lib/libmujoco.*
+          cp mujoco-src/LICENSE mujoco-install/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmujoco-linux-${{ matrix.arch }}-4.2.0-source-built-apache2
+          path: mujoco-install/
+          if-no-files-found: error
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Link-test tork_physics (mujoco-upstream, optional only)
+        working-directory: modules/tork_physics
+        env:
+          TORK_MUJOCO_DIR: ${{ github.workspace }}/mujoco-install
+        run: |
+          set -o pipefail
+          cargo test --no-default-features --features mujoco-upstream \
+            --test upstream -- --nocapture 2>&1 | tee /tmp/mujoco-test.log || {
+            grep -m 30 -A 3 -E 'panicked|FAILED|y=' /tmp/mujoco-test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -q "test result: ok" /tmp/mujoco-test.log
+          echo "MUJOCO_NATIVE_OK upstream contract tests passed"
+
+      - name: Backend selection tests (default build, no upstream)
+        working-directory: modules/tork_physics
+        run: cargo test --lib

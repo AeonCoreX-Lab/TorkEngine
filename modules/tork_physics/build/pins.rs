@@ -75,6 +75,21 @@ pub const PINS: &[Pin] = &[
  // never a default.
  licence: "Apache-2.0 (physx/ source; binaries excluded)",
  },
+ Pin {
+ name: "mujoco",
+ feature: "mujoco-upstream",
+ repo: "https://github.com/google-deepmind/mujoco.git",
+ tag: "4.2.0",
+ env_dir: "TORK_MUJOCO_DIR",
+ marker: "include/mujoco/mujoco.h",
+ // LICENSE at tag 4.2.0: Apache License 2.0,
+ // Copyright 2021 DeepMind Technologies Limited.
+ // Docs under doc/ are CC BY 4.0 and are not used.
+ // Menagerie robot models carry per-model licences
+ // and are not included. Ship the Apache notice
+ // with games that enable this backend.
+ licence: "Apache-2.0",
+ },
 ];
 
 pub fn feature_enabled(feature: &str) -> bool {

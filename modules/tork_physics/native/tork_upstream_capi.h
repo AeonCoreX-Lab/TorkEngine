@@ -1,10 +1,11 @@
 // TorkEngine's own C ABI over the optional upstream physics engines.
 //
 // Each bridge translation unit (bullet_bridge.cpp,
-// reactphysics3d_bridge.cpp, newton_bridge.cpp, physx_bridge.cpp)
-// implements this same shape of API under its own symbol prefix
-// (tork_bullet_*, tork_reactphysics3d_*, tork_newton_*,
-// tork_physx_*), so several upstream backends can be linked into
+// reactphysics3d_bridge.cpp, newton_bridge.cpp, physx_bridge.cpp,
+// mujoco_bridge.cpp) implements this same shape of API under its
+// own symbol prefix (tork_bullet_*, tork_reactphysics3d_*,
+// tork_newton_*, tork_physx_*, tork_mujoco_*), so several
+// upstream backends can be linked into
 // one binary without symbol collisions. The bridges are original
 // TorkEngine code written against each engine's public headers;
 // no upstream code is copied into this repository. Upstream

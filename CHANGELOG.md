@@ -10,6 +10,21 @@ TorkEngine 0.x releases are pre-releases. See
 
 ## [Unreleased]
 
+### Added
+
+- MuJoCo optional physics backend: `mujoco-upstream` feature in
+  `tork_physics` (tag 4.2.0, Apache-2.0 verified from the
+  official repo LICENSE), `MuJoCoUpstreamWorld` behind the
+  `PhysicsWorld` trait via a C FFI bridge (MJCF recompiled in
+  memory on body add/remove, state carried across),
+  `Backend::MuJoCo` recommended for robotics/articulated
+  contact dynamics, registry entry 93. Needs a source-built
+  MuJoCo install tree (`TORK_MUJOCO_DIR`); build + contract
+  tests in the `native-mujoco` workflow. Optional only —
+  default physics stays Jolt. Also fixes the
+  `reactphysics3d-upstream` build-script call, which was a
+  bare function reference and compiled nothing.
+
 ### Fixed
 
 - Phone editor dock discoverability + Tork Store source: all

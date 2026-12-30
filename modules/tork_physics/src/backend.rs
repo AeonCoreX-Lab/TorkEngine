@@ -17,6 +17,7 @@
 //! | `reactphysics3d-upstream` | ReactPhysics3D (real) | upstream tag `v0.10.2` (zlib) via C++ FFI bridge |
 //! | `newton-upstream` | Newton Dynamics (real) | upstream tag `v4.02` (zlib) via C++ FFI bridge |
 //! | `physx-upstream` | NVIDIA PhysX (real) | upstream tag `ovphysx-0.8.1`, SDK 5.13.0 (`physx/` Apache-2.0, source build only) via C++ FFI bridge; optional only, never default |
+//! | `mujoco-upstream` | MuJoCo (real) | upstream tag `4.2.0` (Apache-2.0, Google DeepMind) via C FFI bridge; articulated contact dynamics for robotics/ragdoll; optional only, never default |
 //!
 //! When both the style and upstream feature for one engine are
 //! enabled, [`create_world`] constructs the upstream world.
@@ -44,6 +45,7 @@ pub enum Backend {
  ReactPhysics3D,
  Newton,
  PhysX,
+ MuJoCo,
 }
 
 impl Default for Backend {
@@ -90,7 +92,7 @@ impl fmt::Display for BackendError {
 impl std::error::Error for BackendError {}
 
 impl Backend {
- pub const ALL: [Backend; 7] = [
+ pub const ALL: [Backend; 8] = [
  Backend::Jolt,
  Backend::Rapier,
  Backend::Avian,
@@ -98,6 +100,7 @@ impl Backend {
  Backend::ReactPhysics3D,
  Backend::Newton,
  Backend::PhysX,
+ Backend::MuJoCo,
  ];
 
  pub fn name(&self) -> &'static str {
@@ -109,6 +112,7 @@ impl Backend {
  Backend::ReactPhysics3D => "ReactPhysics3D",
  Backend::Newton => "Newton",
  Backend::PhysX => "PhysX",
+ Backend::MuJoCo => "MuJoCo",
  }
  }
 
@@ -122,6 +126,7 @@ impl Backend {
  Backend::ReactPhysics3D => "reactphysics3d",
  Backend::Newton => "newton",
  Backend::PhysX => "physx",
+ Backend::MuJoCo => "mujoco-upstream",
  }
  }
 
@@ -136,6 +141,7 @@ impl Backend {
  "reactphysics3d" | "react" | "rp3d" => Some(Backend::ReactPhysics3D),
  "newton" | "newton dynamics" => Some(Backend::Newton),
  "physx" | "nvidia physx" => Some(Backend::PhysX),
+ "mujoco" | "mujoco-upstream" => Some(Backend::MuJoCo),
  _ => None,
  }
  }
@@ -152,6 +158,7 @@ impl Backend {
  Backend::ReactPhysics3D => cfg!(feature = "reactphysics3d"),
  Backend::Newton => cfg!(feature = "newton"),
  Backend::PhysX => cfg!(feature = "physx"),
+ Backend::MuJoCo => cfg!(feature = "mujoco-upstream"),
  }
  }
 
@@ -169,6 +176,7 @@ impl Backend {
  }
  Backend::Newton => cfg!(feature = "newton-upstream"),
  Backend::PhysX => cfg!(feature = "physx-upstream"),
+ Backend::MuJoCo => cfg!(feature = "mujoco-upstream"),
  }
  }
 
@@ -199,7 +207,8 @@ impl Backend {
  | Backend::Bullet
  | Backend::ReactPhysics3D
  | Backend::Newton
- | Backend::PhysX => Ok(()),
+ | Backend::PhysX
+ | Backend::MuJoCo => Ok(()),
  // Godot's built-in engine; the `jolt` feature is a
  // marker recording that the game targets it.
  Backend::Jolt => Err(BackendError::External(*self)),
@@ -219,7 +228,10 @@ impl Backend {
  GameType::SimulationHeavy | GameType::Deterministic => Backend::Rapier,
  GameType::EcsDriven => Backend::Avian,
  GameType::SceneTreeAction | GameType::Vehicle => Backend::Jolt,
- GameType::SoftBody | GameType::Robotics => Backend::Bullet,
+ GameType::SoftBody => Backend::Bullet,
+ // Articulated bodies + contact-rich control is MuJoCo's
+ // home ground (robotics, active ragdoll, biomechanics).
+ GameType::Robotics => Backend::MuJoCo,
  }
  }
 
@@ -240,6 +252,9 @@ impl Backend {
  Backend::Newton => "zlib (tag v4.02)",
  Backend::PhysX => {
  "Apache-2.0 for physx/ source (tag ovphysx-0.8.1, SDK 5.13.0); prebuilt binaries under NVIDIA Omniverse terms -- source build only, optional, never default"
+ }
+ Backend::MuJoCo => {
+ "Apache-2.0 (tag 4.2.0, Google DeepMind; ship the Apache notice)"
  }
  }
  }
@@ -274,7 +289,8 @@ pub fn create_world(backend: Backend,
  feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream")))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream")))]
  let _ = gravity;
  match backend {
  #[cfg(feature = "rapier")]
@@ -316,6 +332,10 @@ pub fn create_world(backend: Backend,
  #[cfg(all(feature = "physx", not(feature = "physx-upstream")))]
  Backend::PhysX => {
  Ok(Box::new(crate::PhysXStyleWorld::new(gravity)))
+ }
+ #[cfg(feature = "mujoco-upstream")]
+ Backend::MuJoCo => {
+ Ok(Box::new(crate::MuJoCoUpstreamWorld::new(gravity)))
  }
  // ensure_available above already rejected every other
  // backend; this arm exists for exhaustiveness when a
@@ -366,6 +386,7 @@ mod tests {
  Backend::ReactPhysics3D,
  Backend::Newton,
  Backend::PhysX,
+ Backend::MuJoCo,
  ] {
  if backend.any_feature_enabled() {
  assert_eq!(backend.ensure_available(), Ok(()));
@@ -390,6 +411,7 @@ mod tests {
  Backend::ReactPhysics3D,
  Backend::Newton,
  Backend::PhysX,
+ Backend::MuJoCo,
  ] {
  if backend.any_feature_enabled() {
  let world = create_world(backend, gravity).unwrap();
@@ -430,7 +452,8 @@ mod tests {
  feature = "bullet-upstream",
  feature = "reactphysics3d-upstream",
  feature = "newton-upstream",
- feature = "physx-upstream")))]
+ feature = "physx-upstream",
+ feature = "mujoco-upstream")))]
  assert_eq!(Backend::available().count, 0);
  }
 }

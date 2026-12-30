@@ -141,3 +141,5 @@ upstream_tests!(newton_upstream, NewtonUpstreamWorld, Backend::Newton);
 upstream_tests!(physx_upstream, PhysXUpstreamWorld, Backend::PhysX);
 #[cfg(feature = "avian-upstream")]
 upstream_tests!(avian_upstream, AvianUpstreamWorld, Backend::Avian);
+#[cfg(feature = "mujoco-upstream")]
+upstream_tests!(mujoco_upstream, MuJoCoUpstreamWorld, Backend::MuJoCo);

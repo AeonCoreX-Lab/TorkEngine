@@ -57,6 +57,7 @@ jobs:
           - tork_synth
           - tork_access
           - tork_soundfont
+          - tork_physics
           - tork_arsa
     env:
       # sccache (Mozilla, Apache-2.0) with the GitHub Actions

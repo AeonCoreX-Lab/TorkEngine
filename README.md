@@ -181,8 +181,8 @@ conflicts stay small. See
 Every add-on is recorded in the registry at
 [`modules/tork_modules/src/lib.rs`](modules/tork_modules/src/lib.rs)
 with its purpose, verified licence, integration status, toggle tier,
-and default state. The registry holds **92 modules:
-88 integrated** (real implementation in this repo, tests passing),
+and default state. The registry holds **93 modules:
+89 integrated** (real implementation in this repo, tests passing),
 **3 Godot addons** (LimboAI, Yarn Spinner, Terrain3D — pinned
 GDExtension/addon installs, smoke-verified headless), and **1 queued**
 (Intel XeSS).
@@ -192,14 +192,14 @@ GDExtension/addon installs, smoke-verified headless), and **1 queued**
 | Core runtime & data | 14 | 14 | FFI batch bridge, enkiTS-style task scheduler, LZ4, zstd, FlatBuffers, Assimp import, meshoptimizer, mimalloc (opt-in), encrypted VFS, session/save/replication, Tracy profiler, debug overlay, sandboxed modding VM |
 | Rendering & GPU | 17 | 16 | BufferedVRAM ECS-GPU mirror, GPU frame graph, Hi-Z occlusion, contact shadows/CAS/SSGI, Brixelizer-style SDF GI, radiance cascades, FSR 3.1, XeSS (queued), Basis/KTX2, PSO cache, async texture streaming, material parameters, RVT deformation, NPR shading, VAT/impostor crowd, GPU particles |
 | World, terrain & procedural | 11 | 10 | WaveFunctionCollapse, FastNoiseLite, PCG graph, FFT ocean (CPU + compute), Terrain3D (addon), terrain sculpt/paint with undo, procedural city/traffic, mega-city streaming, foliage/fire, flight-sim profile |
-| Physics, fluids & destruction | 11 | 11 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction |
+| Physics, fluids & destruction | 12 | 12 | Own PBF/XPBD solvers, SPH fluid, Blast-style fracture, Flow-style grid fluid (CPU reference), vehicle & tire, structural integrity, active ragdoll, cloth/hair spring-bones, crash deformation, tactical destruction, MuJoCo articulated contact dynamics (optional backend, Apache-2.0) |
 | Character, animation & traversal | 9 | 9 | ozz-animation pipeline, learned motion matching, IK retargeting, quadruped locomotion, camera rig, parkour/grapple, qinggong, martial combat timing, kinesthetic combat |
 | AI, crowd & living world | 10 | 9 | LimboAI (addon), ORCA crowd, Detour-style tile navmesh, perception/EQS, living ecosystem, persistent world/encounters, social memory/bounty, witness/wanted AI, living ecology, base automation/creatures |
 | Networking & competitive | 4 | 4 | UDP transport (own implementation), rollback netcode, 128-tick competitive netcode, replay/observer/voice framing |
 | Audio, narrative & music | 7 | 6 | Steam Audio spatial fallback + FFI feature, own synth (libpd/SoLoud concepts), FluidSynth SoundFont (LGPL, dynamic opt-in, never default), interactive music, Ink runtime, Yarn Spinner (addon) |
 | Editor & production tools | 6 | 6 | Tork editor plugin, in-editor modeling, cinematic sequencer, unified input/haptics, localization/accessibility, scene diff/asset locks |
 | Scripting | 3 | 3 | daslang (default enabled, GDScript alongside), Quirrel and Lua hosts (optional) |
-| **Total** | **92** | **88** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
+| **Total** | **93** | **89** | Full list with per-module licence and status: `modules/tork_modules/src/lib.rs` |
 
 "Integrated" means the module's own implementation and tests live in
 this repo. Where a module is currently a CPU reference or logic layer
@@ -211,7 +211,7 @@ so explicitly — see [Honest limits](#honest-limits).
 Every registry module carries a toggle tier and a default state
 (full rule: [`docs/module-toggles.md`](docs/module-toggles.md)):
 
-1. **Compile-time tier** (20 modules) — heavy native/GPU backends and
+1. **Compile-time tier** (21 modules) — heavy native/GPU backends and
  GDExtension addons (Steam Audio, ozz-animation, Basis, FSR, XeSS,
  Terrain3D, the optional scripting hosts, …). Controlled by a build
  feature flag; off means **not built** — no binary weight, no

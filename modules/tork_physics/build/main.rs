@@ -6,7 +6,8 @@
 //! (see `fetch.rs` / `pins.rs`), compiles the licence-clean
 //! core plus our bridge in `native/`, and links it statically.
 //!
-//! PhysX is the exception: its SDK build (CMake presets +
+//! PhysX and MuJoCo are the exceptions: their SDK builds
+//! (CMake presets +
 //! Packman-downloaded dependencies) is too heavy and too
 //! network-dependent to run inside a Cargo build script, and
 //! NVIDIA's prebuilt binaries are under Omniverse terms (not
@@ -244,6 +245,78 @@ fn build_physx() {
  }
 }
 
+/// MuJoCo (tag 4.2.0, Apache-2.0): like PhysX, its CMake
+/// build fetches dependencies (ccd, tinyxml2, ...) via
+/// FetchContent, too network-heavy for a Cargo build script.
+/// `mujoco-upstream` therefore requires `TORK_MUJOCO_DIR`
+/// pointing at an install tree built from the pinned source
+/// (`cmake -DCMAKE_INSTALL_PREFIX=...` then `cmake --install`):
+/// `include/mujoco/mujoco.h` plus `lib/libmujoco.*`. Only our
+/// bridge is compiled here; it links that library. Build
+/// steps: docs/upstream-backends.md; CI proof:
+/// .github/workflows/native-mujoco.yml.
+fn build_mujoco() {
+ let pin = pin("mujoco");
+ println!("cargo:rerun-if-env-changed={}", pin.env_dir);
+ let dir = std::env::var(pin.env_dir).unwrap_or_else(|_| {
+ panic!("mujoco-upstream requires {} pointing at a MuJoCo \
+ install tree built from source at tag {} ({}). Build steps: \
+ docs/upstream-backends.md",
+ pin.env_dir, pin.tag, pin.repo)
+ });
+ let dir = PathBuf::from(dir);
+ let include_dir = dir.join("include");
+ assert!(
+ dir.join(pin.marker).is_file(),
+ "{}={} does not look like a MuJoCo install tree (missing {}); \
+ expected tag {} built from {}",
+ pin.env_dir,
+ dir.display(),
+ pin.marker,
+ pin.tag,
+ pin.repo
+ );
+ // lib/ on Linux/macOS installs, lib64/ on some distros,
+ // bin/ + lib/ split on Windows.
+ let lib_dir = ["lib", "lib64"]
+ .iter()
+ .map(|d| dir.join(d))
+ .find(|d| {
+ std::fs::read_dir(d).is_ok_and(|mut it| {
+ it.any(|e| {
+ e.is_ok_and(|e| {
+ let n = e.file_name().to_string_lossy().to_string();
+ n.starts_with("libmujoco.") || n == "mujoco.lib"
+ })
+ })
+ })
+ })
+ .unwrap_or_else(|| {
+ panic!("no libmujoco.* under {}/lib; build and install \
+ MuJoCo {} from source first (docs/upstream-backends.md)",
+ dir.display(), pin.tag)
+ });
+ println!("cargo:rustc-link-search=native={}", lib_dir.display());
+ compile::build_static_lib("mujoco",
+ pin.tag,
+ &bridge("mujoco"),
+ &[include_dir, fetch::manifest_dir().join("native")],
+ &[],
+ &[],
+ &[],);
+ println!("cargo:rustc-link-lib=mujoco");
+ // MuJoCo ships as a shared library; make test/example
+ // binaries find it without LD_LIBRARY_PATH. Shipping games
+ // bundle libmujoco beside the executable instead.
+ let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+ if target_os == "linux" || target_os == "macos" {
+ println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib_dir.display());
+ println!("cargo:rustc-link-lib=pthread");
+ println!("cargo:rustc-link-lib=dl");
+ println!("cargo:rustc-link-lib=m");
+ }
+}
+
 fn main() {
  // Re-run when the bridge headers change; per-engine source
  // resolution adds its own rerun-if-env-changed lines.
@@ -256,13 +329,16 @@ fn main() {
  build_bullet();
  }
  if feature_enabled("reactphysics3d-upstream") {
- build_reactphysics3d;
+ build_reactphysics3d();
  }
  if feature_enabled("newton-upstream") {
  build_newton();
  }
  if feature_enabled("physx-upstream") {
  build_physx();
+ }
+ if feature_enabled("mujoco-upstream") {
+ build_mujoco();
  }
  // avian-upstream is a plain Cargo dependency (avian3d);
  // nothing to do here.
